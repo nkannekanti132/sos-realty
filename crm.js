@@ -8,6 +8,9 @@
 
 export const LEAD_STAGES = ['New', 'Contacted', 'Nurturing', 'Touring', 'Under contract', 'Closed', 'Lost'];
 export const LEAD_TYPES = ['Buyer', 'Seller', 'Buyer & seller', 'Renter', 'Investor'];
+// Transaction type: what the lead needs from us. Blank means not known yet.
+export const TRANSACTION_TYPES = ['Home', 'Loan', 'Both Home and Loans'];
+const txn = v => TRANSACTION_TYPES.includes(v) ? v : null;
 export const NOTE_KINDS = ['note', 'call', 'email', 'text', 'meeting'];
 // Kinds the system writes on its own. People cannot log these by hand.
 const SYSTEM_KINDS = ['inquiry', 'status', 'task', 'created'];
@@ -24,7 +27,7 @@ const LEAD_COLUMNS = [
   ['lead_type', 'TEXT'], ['tags', "TEXT NOT NULL DEFAULT '[]'"], ['starred', 'INTEGER NOT NULL DEFAULT 0'],
   ['archived', 'INTEGER NOT NULL DEFAULT 0'], ['assigned_to', 'TEXT'], ['next_follow_up', 'TEXT'],
   ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
-  ['profile', "TEXT NOT NULL DEFAULT '{}'"]
+  ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT']
 ];
 
 let crmMigrated = false;
@@ -89,7 +92,7 @@ export function leadOut(r, signal) {
   return {
     id: r.id, name: r.name || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
-    type: r.lead_type || typeFromIntent(r.intent), tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
+    type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
     updatedAt: r.updated_at || r.submitted_at, userId: r.user_id || null, registered: !!r.user_id, profile: parse(r.profile, {}),
     ...(signal || { score: 0, heat: 'Cold', views: 0, saves: 0, searches: 0, alerts: 0, inquiries: 1, notes: 0, lastActivity: r.submitted_at })
@@ -137,7 +140,7 @@ export async function crmState(env, isAdmin) {
       };
       return leadOut(r, { ...sig, ...score(sig, now) });
     }),
-    crm: { stages: LEAD_STAGES, types: LEAD_TYPES }
+    crm: { stages: LEAD_STAGES, types: LEAD_TYPES, transactionTypes: TRANSACTION_TYPES }
   };
 }
 
@@ -217,6 +220,7 @@ function leadPatch(p) {
   if ('phone' in p) put('phone', text(p.phone, 40));
   if ('status' in p && LEAD_STAGES.includes(p.status)) put('status', p.status, 'stage:' + p.status);
   if ('type' in p && LEAD_TYPES.includes(p.type)) put('lead_type', p.type);
+  if ('transactionType' in p) put('transaction_type', txn(p.transactionType));
   if ('tags' in p) put('tags', JSON.stringify(cleanTags(p.tags)));
   if ('starred' in p) put('starred', p.starred ? 1 : 0);
   if ('archived' in p) put('archived', p.archived ? 1 : 0, p.archived ? 'archived' : 'restored');
@@ -252,6 +256,7 @@ export async function crmAction(env, ctx, action, payload) {
       .bind(id, text(payload.name, 120), email, text(payload.phone, 40), 'info', text(payload.source, 60) || 'manual', '—', text(payload.message, 2000),
         LEAD_STAGES.includes(payload.status) ? payload.status : 'New', now, LEAD_TYPES.includes(payload.type) ? payload.type : 'Buyer',
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
+    if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
     await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
     return json({ ok: true, id });
   }
@@ -281,6 +286,7 @@ export async function crmAction(env, ctx, action, payload) {
       }
       if (payload.addTag) stmts.push(env.DB.prepare('UPDATE leads SET tags = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(cleanTags([...parse(row.tags, []), payload.addTag])), now, id));
       if ('archived' in payload) stmts.push(env.DB.prepare('UPDATE leads SET archived = ?, updated_at = ? WHERE id = ?').bind(payload.archived ? 1 : 0, now, id));
+      if ('transactionType' in payload) stmts.push(env.DB.prepare('UPDATE leads SET transaction_type = ?, updated_at = ? WHERE id = ?').bind(txn(payload.transactionType), now, id));
       if ('assignedTo' in payload) stmts.push(env.DB.prepare('UPDATE leads SET assigned_to = ?, updated_at = ? WHERE id = ?').bind(text(payload.assignedTo, 120), now, id));
     }
     if (stmts.length) await env.DB.batch(stmts);
