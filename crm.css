@@ -153,3 +153,9 @@
 @media(max-width:1200px){.crm-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.crm-dash{grid-template-columns:repeat(2,minmax(0,1fr))}.crm-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:900px){.crm-lead-body{grid-template-columns:1fr}.crm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.crm-kpis,.crm-dash{grid-template-columns:1fr 1fr}.crm-dash{grid-template-columns:1fr}.crm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.crm-grid,.crm-grid.two{grid-template-columns:1fr}.crm-lead-side{justify-items:start}.crm-bars button{grid-template-columns:90px 1fr 24px}}
+/* Task list: link to the lead */
+.tk-lead{all:unset;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;color:#0a1830}
+.tk-lead span{padding:1px 7px;border-radius:999px;background:#e7f3ec;color:#1f7a52;font:700 10px 'DM Sans',sans-serif;letter-spacing:.04em;text-transform:uppercase}
+.tk-lead:hover{text-decoration:underline}
+.tk-lead:focus-visible{outline:2px solid #c9a24e;outline-offset:2px;border-radius:4px}
+.crm-txn{display:inline-block;padding:1px 8px;border-radius:999px;background:#eef1f6;color:#0a1830;font:600 12px 'DM Sans',sans-serif;white-space:nowrap}
