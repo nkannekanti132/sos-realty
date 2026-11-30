@@ -11,6 +11,11 @@
   // (6:00 AM Pacific in winter, 7:00 AM in summer), once TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET are set.
   // Admins can also force a pull from Admin → Assumable for review → Pull live feed now.
   "triggers": { "crons": ["0 14 * * *"] },
+  // Plain-text settings, matched to the Cloudflare dashboard so deployments stay in sync.
+  // The Google client ID is public by design. GOOGLE_CLIENT_SECRET stays a Cloudflare secret, never here.
+  "vars": {
+    "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com"
+  },
   "d1_databases": [
     {
       "binding": "DB",
