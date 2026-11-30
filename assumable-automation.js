@@ -54,6 +54,11 @@ export const FLAGS = [
     confirmText: 'Emails will go to listing agents without review. Continue?' },
   { key: 'outreach_email', group: 'Agent Emails', name: 'Email', type: 'gmail', def: 'realtorjanardhan@gmail.com',
     info: 'The Gmail account that agent emails are drafted in or sent from. Replies come here, and automation error alerts are sent here. Gmail accounts only.' },
+  { key: 'production', group: 'Agent Emails', name: 'Production', type: 'yesno', def: 'No', confirm: 'Yes',
+    info: 'No = test mode: every agent email goes to the To Email below, never to a real listing agent. The subject starts with [TEST] and the email says which agent it would have gone to. Yes = emails go to the listing agent email from the listing.',
+    confirmText: 'Agent emails will now go to the real listing agents from the listings. Continue?' },
+  { key: 'to_email', group: 'Agent Emails', name: 'To Email', type: 'email', def: 'realtorjanardhan@gmail.com',
+    info: 'Used only while Production is No: every agent email is addressed here instead of to the listing agent. Any email address works.' },
   { key: 'sender_name', group: 'Agent Emails', name: 'Sender name', type: 'text', def: 'Janardhan Vangala',
     info: 'Used for {SenderName} in the email template.' },
   { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
@@ -84,6 +89,7 @@ export const FLAGS = [
 ];
 const FLAG_BY_KEY = Object.fromEntries(FLAGS.map(f => [f.key, f]));
 const GMAIL_RE = /^[a-z0-9.+_-]+@(gmail|googlemail)\.com$/i;
+const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
 
 export async function readFlags(env) {
   const rows = await env.DB.prepare('SELECT key, value FROM settings').all();
@@ -101,6 +107,10 @@ export function validateFlag(key, raw) {
   if (f.type === 'gmail') {
     const v = value.trim().toLowerCase();
     return GMAIL_RE.test(v) ? { value: v } : { error: 'Enter a Gmail address, like name@gmail.com. Other providers are not supported.' };
+  }
+  if (f.type === 'email') {
+    const v = value.trim().toLowerCase();
+    return EMAIL_RE.test(v) ? { value: v } : { error: 'Enter a valid email address, like name@example.com.' };
   }
   if (f.type === 'text') {
     const v = value.trim();
@@ -309,9 +319,17 @@ function fill(template, vars) {
 async function emailAgent(env, flags, row) {
   const set = (status, extra = {}) => env.DB.prepare('UPDATE assumable_review SET email_status = ?, email_sent_at = ?, email_draft_id = ?, email_error = ? WHERE listing_key = ?')
     .bind(status, extra.at || null, extra.id || null, extra.error || null, row.listing_key).run();
-  const to = String(row.agent_email || '').trim();
-  if (!to || !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(to)) { await set('No agent email'); return {}; }
-  const blocked = await env.DB.prepare('SELECT email FROM do_not_contact WHERE email = ?').bind(to.toLowerCase()).first();
+  const agent = String(row.agent_email || '').trim();
+  if (!agent || !EMAIL_RE.test(agent)) { await set('No agent email'); return {}; }
+  // Production = No: everything goes to the To Email in Configuration, never to the real agent.
+  const production = flags.production === 'Yes';
+  const to = production ? agent : String(flags.to_email || '').trim();
+  if (!production && !EMAIL_RE.test(to)) {
+    const message = 'Production is set to No, but To Email in Configuration is not a valid address.';
+    await set('Failed', { error: message });
+    return { error: message };
+  }
+  const blocked = await env.DB.prepare('SELECT email FROM do_not_contact WHERE email = ?').bind(agent.toLowerCase()).first();
   if (blocked) { await set('Do not contact'); return {}; }
   const vars = {
     AgentFirstName: row.agent_first_name || 'there',
@@ -321,10 +339,12 @@ async function emailAgent(env, flags, row) {
     SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
   };
   const draft = flags.review_and_send_email === 'Yes';
+  const subject = (production ? '' : '[TEST] ') + fill(flags.email_subject, vars);
+  const body = (production ? '' : 'TEST MODE: Production is set to No in Configuration. In production this email goes to the listing agent, ' + agent + '.\n\n') + fill(flags.email_body, vars);
   try {
-    const result = await deliver(env, flags, { to, subject: fill(flags.email_subject, vars), body: fill(flags.email_body, vars), draft });
-    await set(draft ? 'Draft created' : 'Sent', { at: new Date().toISOString(), id: result.id });
-    await audit(env, 'Automation', draft ? 'email.draft' : 'email.sent', row.listing_key, null, to);
+    const result = await deliver(env, flags, { to, subject, body, draft });
+    await set(production ? (draft ? 'Draft created' : 'Sent') : (draft ? 'Test draft created' : 'Test sent'), { at: new Date().toISOString(), id: result.id });
+    await audit(env, 'Automation', (production ? '' : 'test.') + (draft ? 'email.draft' : 'email.sent'), row.listing_key, null, production ? to : to + ' (agent: ' + agent + ')');
     return {};
   } catch (err) {
     const message = (draft ? 'Could not create the Gmail draft to ' : 'Could not send the email to ') + to + ': ' + (err.message || String(err));
