@@ -95,3 +95,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings ( key TEXT PRIMARY KEY, value TEXT, updated_by TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS assumable_review ( listing_key TEXT PRIMARY KEY, mls_number TEXT, address TEXT, city TEXT, list_price REAL, mls_status TEXT, match_type TEXT, matched_field TEXT, matched_term TEXT, matched_snippet TEXT, remarks_hash TEXT, keyword_removed INTEGER NOT NULL DEFAULT 0, review_status TEXT NOT NULL DEFAULT 'New', reject_reason TEXT, reviewed_by TEXT, reviewed_at TEXT, verified INTEGER, verified_by TEXT, verified_at TEXT, agent_name TEXT, agent_first_name TEXT, agent_email TEXT, email_status TEXT NOT NULL DEFAULT 'Not sent', email_sent_at TEXT, email_draft_id TEXT, email_error TEXT, first_detected_at TEXT NOT NULL, last_checked_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS automation_errors ( id INTEGER PRIMARY KEY AUTOINCREMENT, automation TEXT NOT NULL, listing_key TEXT, message TEXT NOT NULL, created_at TEXT NOT NULL, notified INTEGER NOT NULL DEFAULT 0, notify_error TEXT, dismissed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS audit_log ( id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, action TEXT NOT NULL, target TEXT, old_value TEXT, new_value TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS do_not_contact ( email TEXT PRIMARY KEY, added_by TEXT, added_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gmail_auth ( id INTEGER PRIMARY KEY CHECK (id = 1), email TEXT NOT NULL, refresh_token TEXT NOT NULL, connected_at TEXT NOT NULL);

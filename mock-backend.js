@@ -100,9 +100,11 @@
   const TASK_STATUSES=['Not started','In progress','Waiting','Done'];
   const TASK_CATEGORIES=['Personal Tasks','Loans','Homes','Both Home and Loan','Personal Finances','Other'];
   const TASK_OWNERS=['Janardhan Vangala','Neetha Vangala'];
-  const remote={on:false,users:null,leads:null,favorites:null,searches:null,alerts:null,events:null,tasks:[],session:null};
+  const remote={on:false,users:null,leads:null,favorites:null,searches:null,alerts:null,events:null,tasks:[],session:null,review:[],flags:[],gmail:null,autoErrors:[],audit:[],dnc:[]};
+  /* Assumable review, feature flags, Gmail status and automation errors. The Worker sends the full set only to an admin session. */
+  const takeAutomation=s=>{remote.review=s.assumable_review||[];remote.flags=s.flags||[];remote.gmail=s.gmail||null;remote.autoErrors=s.automation_errors||[];remote.audit=s.audit_log||[];remote.dnc=s.do_not_contact||[];remote.feed=s.feed||null;};
   const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));return (!r.ok||data.ok===false)?{ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
-  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];if(s.user)remote.session=s.user;rebuild();return {ok:true};}
+  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
   const localDay=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   const clientId=()=>{const m=document.cookie.match(/(?:^|; )sos_client=([^;]+)/);return m?decodeURIComponent(m[1]):'';};
   Object.assign(window.MockAPI,{
@@ -112,7 +114,7 @@
     async createCategory(input){const res=await DataPorts.db.categories.create(input);if(!res||res.ok===false){await pull();return res||offline;}rebuild();return res;},
     async createField(input){const res=await DataPorts.db.fields.create(input);if(!res||res.ok===false){await pull();return res||offline;}rebuild();return res;},
     currentUser(){return remote.on?remote.session:null;},
-    async signIn(email,password){if(!remote.on)return offline;const res=await fetch('/api/auth/sign-in',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const data=await res.json();if(!data.ok)return data;remote.session=data.user;const state=await (await fetch('/api/state',{credentials:'include'})).json();remote.favorites=state.favorites;remote.searches=state.savedSearches;remote.alerts=state.alerts;remote.tasks=state.tasks||[];this.track('sign-in',{role:data.user.role});return data;},
+    async signIn(email,password){if(!remote.on)return offline;const res=await fetch('/api/auth/sign-in',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const data=await res.json();if(!data.ok)return data;remote.session=data.user;const state=await (await fetch('/api/state',{credentials:'include'})).json();remote.favorites=state.favorites;remote.searches=state.savedSearches;remote.alerts=state.alerts;remote.tasks=state.tasks||[];await pull();this.track('sign-in',{role:data.user.role});return data;},
     async signUp({name,email,phone,password}){if(!remote.on)return offline;const res=await fetch('/api/auth/sign-up',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({name,email,phone,password})});const data=await res.json();if(!data.ok)return data;remote.users=[...remote.users,data.user];remote.session=data.user;this.track('sign-up',{});return data;},
     signOut(){if(!remote.on)return;remote.session=null;remote.tasks=[];fetch('/api/auth/sign-out',{method:'POST',credentials:'include'}).then(()=>fetch('/api/state',{credentials:'include'}).then(r=>r.json())).then(state=>{remote.favorites=state.favorites;remote.searches=state.savedSearches;remote.alerts=state.alerts;});},
     getUsers(){return users().map(publicUser);},
@@ -148,6 +150,27 @@
     async resetListing(id){const h=homeById(id);if(!h)return {ok:false,error:'That listing is not in the admin list.'};if(!remote.on)return offline;const res=await DataPorts.db.assumable.reset(h.listingKey);if(!res||res.ok===false){await pull();return res||offline;}rebuild();return {ok:true};},
     isEdited(id){const h=homeById(id);return h?DataPorts.db.assumable.isEdited(h.listingKey):false;},
     getLeads(){return remote.on?remote.leads:[];},
+    /* ---------- Assumable review, configuration and automation ---------- */
+    isAdminSession(){return remote.on&&remote.session?.role==='admin';},
+    getReview(){return this.isAdminSession()?remote.review:[];},
+    getFlags(){return this.isAdminSession()?remote.flags:[];},
+    flag(key){const f=remote.flags.find(x=>x.key===key);return f?f.value:null;},
+    getGmail(){return remote.gmail;},
+    getAutomationErrors(){return this.isAdminSession()?remote.autoErrors:[];},
+    getAudit(){return this.isAdminSession()?remote.audit:[];},
+    getDoNotContact(){return remote.dnc;},
+    getFeed(){return remote.feed;},
+    /* Force a pull of the live Trestle feed. Until Trestle is connected, the mock feed is scanned instead. */
+    async pullFeed(){if(!remote.on)return offline;const res=await mutate('feed.pull',{});if(res&&res.ok&&res.notConnected){const mock=await this.runDetection();return {...mock,mock:true};}await pull();return res;},
+    refresh(){return pull();},
+    async runDetection(){if(!remote.on)return offline;let listings;try{listings=await DataPorts.feedForScan();}catch(err){return {ok:false,error:'The listing feed could not be read: '+(err.message||err)};}
+      const res=await mutate('assumable.scan',{listings});await pull();return res;},
+    async reviewAction(op,keys,extra={}){if(!remote.on)return offline;const res=await mutate('assumable.review',{op,keys:[].concat(keys),...extra});await pull();return res;},
+    async saveFlag(key,value){if(!remote.on)return offline;const res=await mutate('flag.save',{key,value});await pull();return res;},
+    async resetFlag(key){if(!remote.on)return offline;const res=await mutate('flag.reset',{key});await pull();return res;},
+    async dismissAutomationError(id){if(!remote.on)return offline;const res=await mutate('automation.dismiss',id==='all'?{all:true}:{id});await pull();return res;},
+    async sendTestAlert(){if(!remote.on)return offline;const res=await mutate('alert.test',{});await pull();return res;},
+    async disconnectGmail(){if(!remote.on)return offline;const res=await mutate('gmail.disconnect',{});await pull();return res;},
     TASK_PRIORITIES,TASK_FREQUENCIES,TASK_STATUSES,TASK_CATEGORIES,TASK_OWNERS,
     /* Tasks are admin-only. The Worker sends them only to an admin session and rejects edits from anyone else. */
     getTasks(){return remote.on&&remote.session?.role==='admin'?remote.tasks:[];},
@@ -162,13 +185,13 @@
       this.getLeads().forEach(l=>{const k=localDay(l.submittedAt);if(k)leadsBy[k]=(leadsBy[k]||0)+1;});
       for(let i=days*2-1;i>=0;i--){const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()-i),k=localDay(d),r=realBy[k]||{views:0,searches:0,saves:0,people:new Set()};out.push({date:k,visitors:r.people.size,views:r.views,searches:r.searches,saves:r.saves,leads:leadsBy[k]||0});}
       return out;},
-    exportAll(){const tables=DataPorts.db.tables();return {trestle_properties:DataPorts.catalog().map(h=>({listingKey:h.listingKey,reference:h.reference,name:h.name,city:h.city,price:h.price,beds:h.beds,baths:h.baths,sqft:h.sqft,status:h.status,address:h.address})),assumable_data:tables.assumable_data,custom_categories:tables.custom_categories,custom_fields:tables.custom_fields,custom_values:tables.custom_values,listings:[...listings,...soldListings].map(h=>({id:h.id,listingKey:h.listingKey,name:h.name,city:h.city,price:h.price,status:h.status,assumable:h.assumable,assumableRate:h.assumableRate,loanBalance:h.loanBalance,downPayment:h.downPayment,rentalRestrictions:h.rentalRestrictions,loanTermMonths:h.loanTermMonths,loanType:h.loanType})),users:this.getUsers(),leads:this.getLeads(),tasks:this.getTasks(),savedSearches:this.getSavedSearches(),alerts:this.getAlerts(),favorites:this.getFavorites(),events:this.getEvents()};},
+    exportAll(){const tables=DataPorts.db.tables();const T=DataPorts.trestleRecords?DataPorts.trestleRecords():{Property:[],Member:[]},S=DataPorts.trestleSchema||{Property:[],Member:[]},TYPES={S:'String',SLS:'Pick list (single)',SLM:'Pick list (multi)',N:'Number',B:'Boolean',D:'Date',T:'Timestamp',R:'Expandable resource',C:'Expandable collection'},schemaRows=(res,fields)=>fields.map((f,i)=>({resource:res,position:i+1,field:f.name,type:TYPES[f.type]||f.type,expandOnly:f.type==='R'||f.type==='C'}));return {trestle_properties:T.Property,trestle_members:T.Member,trestle_schema_property:schemaRows('Property',S.Property),trestle_schema_member:schemaRows('Member',S.Member),assumable_data:tables.assumable_data,custom_categories:tables.custom_categories,custom_fields:tables.custom_fields,custom_values:tables.custom_values,listings:[...listings,...soldListings].map(h=>({id:h.id,listingKey:h.listingKey,name:h.name,city:h.city,price:h.price,status:h.status,assumable:h.assumable,assumableRate:h.assumableRate,loanBalance:h.loanBalance,downPayment:h.downPayment,rentalRestrictions:h.rentalRestrictions,loanTermMonths:h.loanTermMonths,loanType:h.loanType})),users:this.getUsers(),leads:this.getLeads(),tasks:this.getTasks(),savedSearches:this.getSavedSearches(),alerts:this.getAlerts(),favorites:this.getFavorites(),events:this.getEvents()};},
     resetDemoData(){if(remote.on)fetch('/api/reset',{method:'POST',credentials:'include'}).then(()=>location.reload());}
   });
   DataPorts.ready.then(connected=>{
     if(!connected||!DataPorts.remoteState)return;
     const s=DataPorts.remoteState;
-    remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.session=s.user||null;
+    remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.session=s.user||null;takeAutomation(s);
     rebuild();
   });
 })();

@@ -1,0 +1,630 @@
+/**
+ * Assumable listing automation for SOS Realty.
+ *
+ *  - Feature flags (one registry, shown on the admin Configuration page).
+ *  - Keyword detection in Public Remarks and Agent Remarks (PrivateRemarks).
+ *  - The "Assumable Listing for Review" queue and the per-listing Verified tag.
+ *  - Emails to listing agents through Gmail: a draft or a direct send.
+ *  - Error alerts: any automation failure is emailed to the configured address.
+ *
+ * Agent Remarks are used here only to detect and verify. They are never sent to the public site.
+ */
+
+/* ---------- Tables ---------- */
+export const AUTOMATION_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY, value TEXT, updated_by TEXT, updated_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS assumable_review (
+    listing_key TEXT PRIMARY KEY, mls_number TEXT, address TEXT, city TEXT, list_price REAL, mls_status TEXT,
+    match_type TEXT, matched_field TEXT, matched_term TEXT, matched_snippet TEXT, remarks_hash TEXT,
+    keyword_removed INTEGER NOT NULL DEFAULT 0,
+    review_status TEXT NOT NULL DEFAULT 'New', reject_reason TEXT, reviewed_by TEXT, reviewed_at TEXT,
+    verified INTEGER, verified_by TEXT, verified_at TEXT,
+    agent_name TEXT, agent_first_name TEXT, agent_email TEXT,
+    email_status TEXT NOT NULL DEFAULT 'Not sent', email_sent_at TEXT, email_draft_id TEXT, email_error TEXT,
+    first_detected_at TEXT NOT NULL, last_checked_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS automation_errors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, automation TEXT NOT NULL, listing_key TEXT, message TEXT NOT NULL,
+    created_at TEXT NOT NULL, notified INTEGER NOT NULL DEFAULT 0, notify_error TEXT, dismissed INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, action TEXT NOT NULL, target TEXT,
+    old_value TEXT, new_value TEXT, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS do_not_contact (
+    email TEXT PRIMARY KEY, added_by TEXT, added_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS gmail_auth (
+    id INTEGER PRIMARY KEY CHECK (id = 1), email TEXT NOT NULL, refresh_token TEXT NOT NULL, connected_at TEXT NOT NULL)`
+];
+/** Tables cleared by "Reset database". The Gmail connection is kept. */
+export const AUTOMATION_RESET_TABLES = ['assumable_review', 'automation_errors', 'audit_log', 'do_not_contact', 'settings'];
+
+/* ---------- Feature flag registry ----------
+ * Add a flag here and the Configuration page shows it in its group. No new screen is needed.
+ * type: yesno | text | longtext | gmail
+ * confirm: the value that asks the admin to confirm before saving.
+ */
+export const FLAGS = [
+  { key: 'review_and_post', group: 'Assumable Listings', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'Yes = assumable listings wait in "Assumable Listing for Review" until an admin approves them. No = exact keyword matches post to the website straight away. "Not assumable" mentions and related wording always wait for review.',
+    confirmText: 'Assumable listings will post to the website without review. Continue?' },
+  { key: 'verified_definition', group: 'Assumable Listings', name: 'Verified — definition', type: 'longtext',
+    def: 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.',
+    info: 'The text shown in the ⓘ next to the Verified tag, in the admin portal and on the website.' },
+  { key: 'review_and_send_email', group: 'Agent Emails', name: 'Review and Send Email', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'An email to the listing agent is created automatically when a listing is detected. Yes = it is saved as a draft in the Gmail account below for you to review and send. No = it is sent directly.',
+    confirmText: 'Emails will go to listing agents without review. Continue?' },
+  { key: 'outreach_email', group: 'Agent Emails', name: 'Email', type: 'gmail', def: 'realtorjanardhan@gmail.com',
+    info: 'The Gmail account that agent emails are drafted in or sent from. Replies come here, and automation error alerts are sent here. Gmail accounts only.' },
+  { key: 'sender_name', group: 'Agent Emails', name: 'Sender name', type: 'text', def: 'Janardhan Vangala',
+    info: 'Used for {SenderName} in the email template.' },
+  { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
+    info: 'Used for {SenderPhone} in the email template.' },
+  { key: 'email_subject', group: 'Agent Emails', name: 'Email subject', type: 'text',
+    def: 'Assumable loan details — {Address} (MLS #{MLSNumber})',
+    info: 'Placeholders: {AgentFirstName} {Address} {MLSNumber} {ListPrice} {SenderName} {SenderPhone} {SenderEmail}' },
+  { key: 'email_body', group: 'Agent Emails', name: 'Email body', type: 'longtext',
+    def: [
+      'Hi {AgentFirstName},',
+      '',
+      'I saw that your listing at {Address} (MLS #{MLSNumber}) mentions an assumable loan. I have buyers interested in assumable financing. Could you share:',
+      '',
+      '- Loan type (FHA, VA, USDA or other)',
+      '- Current interest rate',
+      '- Remaining loan balance and remaining term',
+      '- Monthly payment (principal and interest, and whether taxes and insurance are included)',
+      '- Loan servicer, and any assumption fee or seller requirements',
+      '- For VA loans, whether the seller needs a VA-eligible buyer to restore their entitlement',
+      '',
+      'Thank you,',
+      '{SenderName}, SOS Realty Group LLC',
+      '{SenderPhone} · {SenderEmail}'
+    ].join('\n'),
+    info: 'Same placeholders as the subject.' },
+  { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
+    info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
+];
+const FLAG_BY_KEY = Object.fromEntries(FLAGS.map(f => [f.key, f]));
+const GMAIL_RE = /^[a-z0-9.+_-]+@(gmail|googlemail)\.com$/i;
+
+export async function readFlags(env) {
+  const rows = await env.DB.prepare('SELECT key, value FROM settings').all();
+  const saved = Object.fromEntries(rows.results.map(r => [r.key, r.value]));
+  const out = {};
+  FLAGS.forEach(f => { out[f.key] = saved[f.key] != null ? saved[f.key] : f.def; });
+  return out;
+}
+
+export function validateFlag(key, raw) {
+  const f = FLAG_BY_KEY[key];
+  if (!f) return { error: 'That setting does not exist.' };
+  const value = String(raw == null ? '' : raw);
+  if (f.type === 'yesno') return ['Yes', 'No'].includes(value) ? { value } : { error: f.name + ' must be Yes or No.' };
+  if (f.type === 'gmail') {
+    const v = value.trim().toLowerCase();
+    return GMAIL_RE.test(v) ? { value: v } : { error: 'Enter a Gmail address, like name@gmail.com. Other providers are not supported.' };
+  }
+  if (f.type === 'text') {
+    const v = value.trim();
+    if (!v) return { error: f.name + ' cannot be empty.' };
+    if (/[\r\n]/.test(v)) return { error: f.name + ' must be one line.' };
+    return v.length > 200 ? { error: f.name + ' must be 200 characters or fewer.' } : { value: v };
+  }
+  if (f.type === 'longtext') {
+    const v = value.replace(/\r\n/g, '\n').trim();
+    if (!v) return { error: f.name + ' cannot be empty.' };
+    return v.length > 5000 ? { error: f.name + ' must be 5,000 characters or fewer.' } : { value: v };
+  }
+  return { error: 'Unknown setting type.' };
+}
+
+export async function saveFlag(env, user, key, raw) {
+  const checked = validateFlag(key, raw);
+  if (checked.error) return { ok: false, error: checked.error };
+  const flags = await readFlags(env);
+  const now = new Date().toISOString();
+  await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
+    .bind(key, checked.value, user.name, now).run();
+  await audit(env, user.name, 'setting.change', key, flags[key], checked.value);
+  return { ok: true, value: checked.value };
+}
+
+export async function resetFlag(env, user, key) {
+  const f = FLAG_BY_KEY[key];
+  if (!f) return { ok: false, error: 'That setting does not exist.' };
+  const flags = await readFlags(env);
+  await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(key).run();
+  await audit(env, user.name, 'setting.reset', key, flags[key], f.def);
+  return { ok: true, value: f.def };
+}
+
+async function audit(env, actor, action, target, oldValue, newValue) {
+  const s = v => v == null ? null : String(v).slice(0, 2000);
+  await env.DB.prepare('INSERT INTO audit_log (actor, action, target, old_value, new_value, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(actor || 'System', action, target || null, s(oldValue), s(newValue), new Date().toISOString()).run();
+}
+
+/* ---------- Keyword detection ---------- */
+const SPELLING = '(?:assum(?:e?able|ible|abel)|asumable)';
+const PATTERNS = [
+  // A mention that means the loan is NOT assumable. Checked first.
+  { type: 'Possible negative mention', rank: 0,
+    re: new RegExp('\\b(?:not|non|no|never|isn\'?t|is\\s+not|cannot\\s+be|can\'?t\\s+be|un)[\\s-]*(?:an?\\s+)?' + SPELLING, 'i') },
+  // The keyword itself, in any capitalisation and surrounded by any punctuation (#ASSUMABLE, *Assumable*, assumable-loan).
+  { type: 'Exact', rank: 1, re: /assumable/i },
+  { type: 'Misspelling', rank: 2, re: /assum(?:eable|ible|abel)|asumable/i },
+  // Related wording.
+  { type: 'Related term', rank: 3,
+    re: /\bassum(?:e|es|ing)\s+(?:(?:the|my|our|his|her|their|this|a|an|seller'?s?|sellers'?|owner'?s?)\s+){0,2}(?:(?:existing|current|low)\s+)?(?:\d+(?:\.\d+)?\s*%\s+)?(?:(?:va|fha|usda|conventional)\s+)?(?:loan|mortgage|rate|note|financing|payments?)\b|\bassumptions?\b|\btake\s+over\s+(?:the\s+|my\s+|seller'?s?\s+)?(?:payments|loan|mortgage)\b/i }
+];
+
+export function normalizeRemarks(text) {
+  return String(text == null ? '' : text)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/assum-\s*able/gi, 'assumable')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function snippetAround(text, index, length) {
+  const start = Math.max(0, index - 60), end = Math.min(text.length, index + length + 60);
+  return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+}
+
+function matchField(text) {
+  const t = normalizeRemarks(text);
+  if (!t) return null;
+  for (const p of PATTERNS) {
+    const m = p.re.exec(t);
+    if (m) return { type: p.type, rank: p.rank, term: m[0], snippet: snippetAround(t, m.index, m[0].length) };
+  }
+  return null;
+}
+
+/** Returns null when neither field mentions an assumable loan. */
+export function detectAssumable(publicRemarks, agentRemarks) {
+  const pub = matchField(publicRemarks), agent = matchField(agentRemarks);
+  if (!pub && !agent) return null;
+  const best = !pub ? agent : !agent ? pub : (agent.rank < pub.rank ? agent : pub);
+  return {
+    matchType: best.type,
+    matchedField: pub && agent ? 'Both' : pub ? 'Public' : 'Agent',
+    matchedTerm: best.term,
+    snippet: best.snippet
+  };
+}
+
+function hashText(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16);
+}
+
+/* ---------- Scan and review queue ---------- */
+const ACTIVE = new Set(['Active', 'Coming Soon', 'Active Under Contract']);
+const POSTED = new Set(['Posted', 'Posted automatically']);
+const AUTO_POST_TYPES = new Set(['Exact', 'Misspelling']);
+const EMAILS_PER_RUN = 20;
+
+function cleanListing(l) {
+  const s = (v, n = 500) => v == null ? '' : String(v).slice(0, n);
+  return {
+    key: s(l.ListingKey, 80).trim(),
+    mls: s(l.ListingId, 80),
+    address: s(l.UnparsedAddress, 300),
+    city: s(l.City, 100),
+    price: l.ListPrice == null || Number.isNaN(Number(l.ListPrice)) ? null : Number(l.ListPrice),
+    status: s(l.StandardStatus, 60),
+    pub: s(l.PublicRemarks, 10000),
+    agent: s(l.PrivateRemarks, 10000),
+    agentName: s(l.ListAgentFullName, 200),
+    agentFirst: s(l.ListAgentFirstName, 100) || s(l.ListAgentFullName, 200).split(/\s+/)[0] || '',
+    agentEmail: s(l.ListAgentEmail, 254).trim().toLowerCase()
+  };
+}
+
+async function ensureLoanRow(env, key) {
+  await env.DB.prepare("INSERT OR IGNORE INTO assumable_data (unique_id, listing_key, rental_restrictions) VALUES (?, ?, 'Not known')").bind('AD-' + key, key).run();
+}
+
+/**
+ * Scan feed listings. Creates review rows, posts when allowed, queues and sends agent emails,
+ * and emails one alert for any errors.
+ */
+export async function scanListings(env, listings, source) {
+  const summary = { scanned: 0, detected: 0, autoPosted: 0, updated: 0, emails: 0, errors: 0 };
+  const errors = [];
+  let flags;
+  try {
+    flags = await readFlags(env);
+    if (!Array.isArray(listings)) throw new Error('The feed did not return a list of listings.');
+    const rows = await env.DB.prepare('SELECT * FROM assumable_review').all();
+    const existing = new Map(rows.results.map(r => [r.listing_key, r]));
+    const now = new Date().toISOString();
+    for (const raw of listings) {
+      const l = cleanListing(raw || {});
+      if (!l.key) continue;
+      summary.scanned++;
+      try {
+        const m = detectAssumable(l.pub, l.agent);
+        const hash = hashText(l.pub + '\u0000' + l.agent);
+        const row = existing.get(l.key);
+        const active = ACTIVE.has(l.status);
+        if (!row) {
+          if (!m || !active) continue;
+          const auto = flags.review_and_post === 'No' && AUTO_POST_TYPES.has(m.matchType);
+          const status = auto ? 'Posted automatically' : 'New';
+          const emailStatus = m.matchType === 'Possible negative mention' ? 'Not sent' : 'Queued';
+          await env.DB.prepare(`INSERT INTO assumable_review (listing_key, mls_number, address, city, list_price, mls_status, match_type, matched_field,
+              matched_term, matched_snippet, remarks_hash, review_status, reviewed_by, reviewed_at, agent_name, agent_first_name, agent_email,
+              email_status, first_detected_at, last_checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(l.key, l.mls, l.address, l.city, l.price, l.status, m.matchType, m.matchedField, m.matchedTerm, m.snippet, hash, status,
+              auto ? 'Automatic' : null, auto ? now : null, l.agentName, l.agentFirst, l.agentEmail, emailStatus, now, now).run();
+          if (auto) { await ensureLoanRow(env, l.key); summary.autoPosted++; }
+          await audit(env, source, 'assumable.detected', l.key, null, m.matchType + ' · ' + status);
+          summary.detected++;
+          continue;
+        }
+        let status = row.review_status;
+        if (!active && status !== 'Off market') status = 'Off market';
+        else if (active && status === 'Off market') status = 'New';
+        else if (m && status === 'Rejected' && row.remarks_hash !== hash) status = 'New';
+        await env.DB.prepare(`UPDATE assumable_review SET mls_number = ?, address = ?, city = ?, list_price = ?, mls_status = ?, agent_name = ?,
+            agent_first_name = ?, agent_email = ?, match_type = COALESCE(?, match_type), matched_field = COALESCE(?, matched_field),
+            matched_term = COALESCE(?, matched_term), matched_snippet = COALESCE(?, matched_snippet), keyword_removed = ?, remarks_hash = ?,
+            review_status = ?, last_checked_at = ? WHERE listing_key = ?`)
+          .bind(l.mls, l.address, l.city, l.price, l.status, l.agentName, l.agentFirst, l.agentEmail,
+            m ? m.matchType : null, m ? m.matchedField : null, m ? m.matchedTerm : null, m ? m.snippet : null,
+            m ? 0 : 1, hash, status, now, l.key).run();
+        if (status !== row.review_status) await audit(env, source, 'assumable.status', l.key, row.review_status, status);
+        summary.updated++;
+      } catch (err) {
+        errors.push({ automation: 'Assumable detection', listing: l.key, message: err.message || String(err) });
+      }
+    }
+    summary.emails = await processQueuedEmails(env, flags, errors);
+  } catch (err) {
+    errors.push({ automation: 'Assumable detection', listing: null, message: err.message || String(err) });
+  }
+  summary.errors = errors.length;
+  await recordErrors(env, flags, errors);
+  return summary;
+}
+
+async function processQueuedEmails(env, flags, errors, onlyKey) {
+  const rows = onlyKey
+    ? await env.DB.prepare("SELECT * FROM assumable_review WHERE listing_key = ? AND email_status = 'Queued'").bind(onlyKey).all()
+    : await env.DB.prepare("SELECT * FROM assumable_review WHERE email_status = 'Queued' ORDER BY first_detected_at LIMIT ?").bind(EMAILS_PER_RUN).all();
+  let done = 0;
+  for (const row of rows.results) {
+    const res = await emailAgent(env, flags, row);
+    if (res.error) errors.push({ automation: 'Agent email', listing: row.listing_key, message: res.error });
+    else done++;
+  }
+  return done;
+}
+
+function fill(template, vars) {
+  return String(template).replace(/\{(\w+)\}/g, (all, k) => vars[k] != null ? String(vars[k]) : all);
+}
+
+async function emailAgent(env, flags, row) {
+  const set = (status, extra = {}) => env.DB.prepare('UPDATE assumable_review SET email_status = ?, email_sent_at = ?, email_draft_id = ?, email_error = ? WHERE listing_key = ?')
+    .bind(status, extra.at || null, extra.id || null, extra.error || null, row.listing_key).run();
+  const to = String(row.agent_email || '').trim();
+  if (!to || !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(to)) { await set('No agent email'); return {}; }
+  const blocked = await env.DB.prepare('SELECT email FROM do_not_contact WHERE email = ?').bind(to.toLowerCase()).first();
+  if (blocked) { await set('Do not contact'); return {}; }
+  const vars = {
+    AgentFirstName: row.agent_first_name || 'there',
+    Address: row.address || row.listing_key,
+    MLSNumber: row.mls_number || row.listing_key,
+    ListPrice: row.list_price != null ? '$' + Math.round(row.list_price).toLocaleString('en-US') : '',
+    SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
+  };
+  const draft = flags.review_and_send_email === 'Yes';
+  try {
+    const result = await deliver(env, flags, { to, subject: fill(flags.email_subject, vars), body: fill(flags.email_body, vars), draft });
+    await set(draft ? 'Draft created' : 'Sent', { at: new Date().toISOString(), id: result.id });
+    await audit(env, 'Automation', draft ? 'email.draft' : 'email.sent', row.listing_key, null, to);
+    return {};
+  } catch (err) {
+    const message = (draft ? 'Could not create the Gmail draft to ' : 'Could not send the email to ') + to + ': ' + (err.message || String(err));
+    await set('Failed', { error: message });
+    return { error: message };
+  }
+}
+
+/** Admin actions on the review list. */
+export async function reviewAction(env, user, payload) {
+  const keys = Array.isArray(payload.keys) ? payload.keys.map(String) : payload.key ? [String(payload.key)] : [];
+  if (!keys.length) return { ok: false, error: 'Choose a listing first.' };
+  const now = new Date().toISOString();
+  const op = payload.op;
+  const flags = await readFlags(env);
+  const errors = [];
+  for (const key of keys) {
+    const row = await env.DB.prepare('SELECT * FROM assumable_review WHERE listing_key = ?').bind(key).first();
+    if (!row) return { ok: false, error: key + ' is not in the review list.' };
+    try {
+      if (op === 'approve') {
+        if (row.review_status === 'Off market') return { ok: false, error: key + ' is off market and cannot be posted.' };
+        await ensureLoanRow(env, key);
+        await env.DB.prepare("UPDATE assumable_review SET review_status = 'Posted', reject_reason = NULL, reviewed_by = ?, reviewed_at = ? WHERE listing_key = ?").bind(user.name, now, key).run();
+        await audit(env, user.name, 'assumable.approve', key, row.review_status, 'Posted');
+      } else if (op === 'reject') {
+        const reason = String(payload.reason || '').trim().slice(0, 500) || null;
+        await env.DB.prepare("UPDATE assumable_review SET review_status = 'Rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE listing_key = ?").bind(reason, user.name, now, key).run();
+        await audit(env, user.name, 'assumable.reject', key, row.review_status, 'Rejected' + (reason ? ': ' + reason : ''));
+      } else if (op === 'unpublish') {
+        await env.DB.prepare("UPDATE assumable_review SET review_status = 'Unpublished', reviewed_by = ?, reviewed_at = ? WHERE listing_key = ?").bind(user.name, now, key).run();
+        await audit(env, user.name, 'assumable.unpublish', key, row.review_status, 'Unpublished');
+      } else if (op === 'verify') {
+        const on = !!payload.on;
+        await env.DB.prepare('UPDATE assumable_review SET verified = ?, verified_by = ?, verified_at = ? WHERE listing_key = ?').bind(on ? 1 : null, user.name, now, key).run();
+        await audit(env, user.name, 'assumable.verified', key, row.verified ? 'On' : 'Off', on ? 'On' : 'Off');
+      } else if (op === 'email') {
+        await env.DB.prepare("UPDATE assumable_review SET email_status = 'Queued', email_error = NULL WHERE listing_key = ?").bind(key).run();
+        await audit(env, user.name, 'email.requested', key, row.email_status, flags.review_and_send_email === 'Yes' ? 'Draft' : 'Send');
+        await processQueuedEmails(env, flags, errors, key);
+      } else if (op === 'dnc') {
+        if (row.agent_email) await env.DB.prepare('INSERT OR IGNORE INTO do_not_contact (email, added_by, added_at) VALUES (?, ?, ?)').bind(row.agent_email.toLowerCase(), user.name, now).run();
+        await env.DB.prepare("UPDATE assumable_review SET email_status = 'Do not contact' WHERE agent_email = ? OR listing_key = ?").bind(row.agent_email || '', key).run();
+        await audit(env, user.name, 'email.do_not_contact', key, null, row.agent_email);
+      } else {
+        return { ok: false, error: 'Unknown review action.' };
+      }
+    } catch (err) {
+      errors.push({ automation: 'Assumable review', listing: key, message: err.message || String(err) });
+    }
+  }
+  if (errors.length) {
+    await recordErrors(env, flags, errors);
+    return { ok: false, error: errors.map(e => e.message).join(' ') };
+  }
+  return { ok: true };
+}
+
+/* ---------- Errors and alerts ---------- */
+export async function recordErrors(env, flags, errors) {
+  if (!errors || !errors.length) return;
+  const now = new Date().toISOString();
+  const ids = [];
+  for (const e of errors) {
+    try {
+      const res = await env.DB.prepare('INSERT INTO automation_errors (automation, listing_key, message, created_at) VALUES (?, ?, ?, ?)')
+        .bind(e.automation, e.listing || null, String(e.message).slice(0, 2000), now).run();
+      ids.push({ id: res.meta && res.meta.last_row_id, ...e });
+    } catch { /* the database itself is failing; nothing more we can store */ }
+  }
+  try {
+    flags = flags || await readFlags(env);
+    if (flags.error_alerts !== 'Yes') return;
+    // Email each distinct error at most once a day.
+    const dayAgo = new Date(Date.now() - 864e5).toISOString();
+    const fresh = [];
+    for (const e of ids) {
+      const seen = await env.DB.prepare('SELECT id FROM automation_errors WHERE automation = ? AND message = ? AND notified = 1 AND created_at > ? LIMIT 1')
+        .bind(e.automation, String(e.message).slice(0, 2000), dayAgo).first();
+      if (seen) { if (e.id) await env.DB.prepare('UPDATE automation_errors SET notified = 2 WHERE id = ?').bind(e.id).run(); }
+      else fresh.push(e);
+    }
+    if (!fresh.length) return;
+    await sendAlert(env, flags, fresh);
+    for (const e of fresh) if (e.id) await env.DB.prepare('UPDATE automation_errors SET notified = 1 WHERE id = ?').bind(e.id).run();
+  } catch (err) {
+    const why = 'The alert email could not be sent: ' + (err.message || String(err));
+    for (const e of ids) if (e.id) await env.DB.prepare('UPDATE automation_errors SET notify_error = ? WHERE id = ?').bind(why, e.id).run().catch(() => {});
+  }
+}
+
+async function sendAlert(env, flags, errors, test) {
+  const lines = test ? ['This is a test alert from the SOS Realty website. Automation error alerts will arrive at this address.'] : [
+    errors.length + ' automation error' + (errors.length === 1 ? '' : 's') + ' on the SOS Realty website:',
+    '',
+    ...errors.map(e => '- ' + e.automation + (e.listing ? ' · ' + e.listing : '') + ': ' + e.message),
+    '',
+    'Open the admin portal → Configuration → Automation errors for details.'
+  ];
+  const subject = test ? 'Test alert — SOS Realty website' : 'SOS Realty website: ' + errors.length + ' automation error' + (errors.length === 1 ? '' : 's');
+  return deliver(env, flags, { to: flags.outreach_email, subject, body: lines.join('\n'), draft: false });
+}
+
+export async function sendTestAlert(env) {
+  const flags = await readFlags(env);
+  try { await sendAlert(env, flags, [], true); return { ok: true }; }
+  catch (err) { return { ok: false, error: 'The test alert could not be sent: ' + (err.message || String(err)) }; }
+}
+
+/* ---------- Gmail ---------- */
+const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
+const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+const GMAIL_SCOPE = 'openid email https://www.googleapis.com/auth/gmail.compose';
+let tokenCache = { token: null, exp: 0, email: null };
+
+export async function gmailStatus(env, flags) {
+  const row = await env.DB.prepare('SELECT email, connected_at FROM gmail_auth WHERE id = 1').first();
+  return {
+    setUp: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    connected: !!row,
+    email: row ? row.email : null,
+    connectedAt: row ? row.connected_at : null,
+    matches: !!row && row.email.toLowerCase() === String(flags.outreach_email).toLowerCase()
+  };
+}
+
+export function gmailConnectUrl(env, origin, state, hint) {
+  const q = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: origin + '/api/gmail/callback', response_type: 'code',
+    scope: GMAIL_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state, login_hint: hint || ''
+  });
+  return GOOGLE_AUTH + '?' + q.toString();
+}
+
+function jwtEmail(idToken) {
+  try {
+    const part = idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(part + '='.repeat((4 - part.length % 4) % 4))).email || null;
+  } catch { return null; }
+}
+
+export async function gmailCallback(env, origin, code, user) {
+  const res = await fetch(GOOGLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: origin + '/api/gmail/callback', grant_type: 'authorization_code' })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.refresh_token) throw new Error(data.error_description || data.error || 'Google did not return a refresh token.');
+  let email = data.id_token ? jwtEmail(data.id_token) : null;
+  if (!email) {
+    const p = await fetch(GMAIL_API + 'profile', { headers: { authorization: 'Bearer ' + data.access_token } }).then(r => r.json()).catch(() => ({}));
+    email = p.emailAddress || null;
+  }
+  if (!email) throw new Error('Google did not say which account was connected.');
+  const now = new Date().toISOString();
+  await env.DB.prepare('INSERT INTO gmail_auth (id, email, refresh_token, connected_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET email = excluded.email, refresh_token = excluded.refresh_token, connected_at = excluded.connected_at')
+    .bind(email.toLowerCase(), data.refresh_token, now).run();
+  tokenCache = { token: data.access_token, exp: Date.now() + (Number(data.expires_in || 3600) - 60) * 1000, email: email.toLowerCase() };
+  await audit(env, user.name, 'gmail.connect', null, null, email);
+  return email.toLowerCase();
+}
+
+export async function gmailDisconnect(env, user) {
+  const row = await env.DB.prepare('SELECT email FROM gmail_auth WHERE id = 1').first();
+  await env.DB.prepare('DELETE FROM gmail_auth').run();
+  tokenCache = { token: null, exp: 0, email: null };
+  await audit(env, user.name, 'gmail.disconnect', null, row ? row.email : null, null);
+  return { ok: true };
+}
+
+async function accessToken(env) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) throw new Error('Gmail is not set up on the server. Add the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET secrets.');
+  const row = await env.DB.prepare('SELECT * FROM gmail_auth WHERE id = 1').first();
+  if (!row) throw new Error('Gmail is not connected. Open Admin → Configuration and click Connect Gmail.');
+  if (tokenCache.token && tokenCache.email === row.email && Date.now() < tokenCache.exp) return { token: tokenCache.token, email: row.email };
+  const res = await fetch(GOOGLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: row.refresh_token, grant_type: 'refresh_token' })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    if (data.error === 'invalid_grant') throw new Error('Gmail access expired or was revoked. Reconnect Gmail in Configuration.');
+    throw new Error('Google sign-in failed: ' + (data.error_description || data.error || res.status));
+  }
+  tokenCache = { token: data.access_token, exp: Date.now() + (Number(data.expires_in || 3600) - 60) * 1000, email: row.email };
+  return { token: data.access_token, email: row.email };
+}
+
+function utf8B64(s) {
+  const bytes = new TextEncoder().encode(s);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+export function buildMime({ from, to, subject, body }) {
+  [from, to].forEach(v => { if (/[\r\n]/.test(v)) throw new Error('An email address contains a line break.'); });
+  const head = s => /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8B64(s) + '?=';
+  const encodedBody = utf8B64(String(body).replace(/\r?\n/g, '\r\n')).replace(/.{1,76}/g, '$&\r\n');
+  const msg = ['From: ' + from, 'To: ' + to, 'Subject: ' + head(String(subject).replace(/[\r\n]+/g, ' ')), 'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', encodedBody].join('\r\n');
+  return utf8B64(msg).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function deliver(env, flags, { to, subject, body, draft }) {
+  const { token, email } = await accessToken(env);
+  if (email.toLowerCase() !== String(flags.outreach_email).toLowerCase()) {
+    throw new Error('The connected Gmail account (' + email + ') is not the Email in Configuration (' + flags.outreach_email + '). Reconnect Gmail with ' + flags.outreach_email + ', or change the Email setting.');
+  }
+  const raw = buildMime({ from: email, to, subject, body });
+  const res = await fetch(GMAIL_API + (draft ? 'drafts' : 'messages/send'), {
+    method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify(draft ? { message: { raw } } : { raw })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error('Gmail answered ' + res.status + (data.error && data.error.message ? ': ' + data.error.message : '.'));
+  return { id: data.id || null };
+}
+
+/* ---------- Live Trestle feed (runs on the schedule once credentials are added) ---------- */
+const TRESTLE_TOKEN = 'https://api-trestle.corelogic.com/trestle/oidc/connect/token';
+const TRESTLE_PROPERTY = 'https://api-trestle.corelogic.com/trestle/odata/Property';
+const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp';
+
+async function setInternal(env, key, value) {
+  const now = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, 'System', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(key, value, now).run();
+}
+export const FEED_SCHEDULE = 'Daily at 6:00 AM Pacific (7:00 AM during daylight saving time)';
+export function feedConfigured(env) { return !!(env.TRESTLE_CLIENT_ID && env.TRESTLE_CLIENT_SECRET); }
+
+/** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */
+export async function runScheduled(env, source = 'Daily feed pull') {
+  if (!feedConfigured(env)) return { skipped: 'The live Trestle feed is not connected yet. Add the TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET secrets.' };
+  // One pull at a time. A pull that started more than 15 minutes ago is treated as finished.
+  const running = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_running'").first();
+  if (running && running.value && Date.now() - Date.parse(running.value) < 15 * 60 * 1000) return { skipped: 'A feed pull is already running. Try again in a few minutes.' };
+  const startedAt = new Date().toISOString();
+  await setInternal(env, '_trestle_running', startedAt);
+  try {
+    const tok = await fetch(TRESTLE_TOKEN, {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
+    }).then(r => r.json());
+    if (!tok.access_token) throw new Error('Trestle sign-in failed: ' + (tok.error_description || tok.error || 'no token'));
+    const last = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_scan'").first();
+    const started = new Date().toISOString();
+    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'Coming Soon'";
+    // OData wants spaces as %20, not "+".
+    let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(TRESTLE_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$top=1000';
+    const all = [];
+    for (let page = 0; url && page < 20; page++) {
+      const res = await fetch(url, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+      if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for the Property feed.');
+      const data = await res.json();
+      all.push(...(data.value || []));
+      url = data['@odata.nextLink'] || null;
+    }
+    const summary = await scanListings(env, all, source);
+    await setInternal(env, '_trestle_last_scan', started);
+    await setInternal(env, '_trestle_last_run', JSON.stringify({ at: startedAt, source, ok: true, summary }));
+    return summary;
+  } catch (err) {
+    await setInternal(env, '_trestle_last_run', JSON.stringify({ at: startedAt, source, ok: false, error: err.message || String(err) })).catch(() => {});
+    await recordErrors(env, null, [{ automation: 'Trestle feed pull', listing: null, message: err.message || String(err) }]);
+    return { error: err.message || String(err) };
+  } finally {
+    await setInternal(env, '_trestle_running', '').catch(() => {});
+  }
+}
+
+/* ---------- State sent to the browser ---------- */
+export async function automationState(env, isAdmin) {
+  const flags = await readFlags(env);
+  const review = await env.DB.prepare('SELECT * FROM assumable_review ORDER BY first_detected_at DESC').all();
+  // The public site only learns which listings are posted and verified. No remarks, no agent details.
+  const publicRows = review.results.map(r => ({ listing_key: r.listing_key, review_status: r.review_status, verified: !!r.verified }));
+  const out = { assumable_review: publicRows, site_flags: { verified_definition: flags.verified_definition } };
+  if (!isAdmin) return out;
+  const [meta, errs, auditRows, dnc] = await Promise.all([
+    env.DB.prepare('SELECT key, updated_by, updated_at FROM settings').all(),
+    env.DB.prepare('SELECT * FROM automation_errors WHERE dismissed = 0 ORDER BY id DESC LIMIT 100').all(),
+    env.DB.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all(),
+    env.DB.prepare('SELECT email FROM do_not_contact').all()
+  ]);
+  const metaBy = Object.fromEntries(meta.results.map(r => [r.key, r]));
+  out.assumable_review = review.results.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
+  out.flags = FLAGS.map(f => ({
+    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null,
+    value: flags[f.key], updatedBy: metaBy[f.key] ? metaBy[f.key].updated_by : null, updatedAt: metaBy[f.key] ? metaBy[f.key].updated_at : null
+  }));
+  out.gmail = await gmailStatus(env, flags);
+  const lastRun = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_run'").first();
+  let last = null;
+  try { last = lastRun && lastRun.value ? JSON.parse(lastRun.value) : null; } catch { last = null; }
+  out.feed = { configured: feedConfigured(env), schedule: FEED_SCHEDULE, lastRun: last };
+  out.automation_errors = errs.results.map(r => ({ id: r.id, automation: r.automation, listingKey: r.listing_key, message: r.message, at: r.created_at, notified: r.notified, notifyError: r.notify_error }));
+  out.audit_log = auditRows.results.map(r => ({ id: r.id, actor: r.actor, action: r.action, target: r.target, oldValue: r.old_value, newValue: r.new_value, at: r.created_at }));
+  out.do_not_contact = dnc.results.map(r => r.email);
+  return out;
+}
+
+export { POSTED };

@@ -1,4 +1,7 @@
 worker.js
+assumable-automation.js
+app-secrets.js
+.dev.vars
 schema.sql
 wrangler.jsonc
 .git

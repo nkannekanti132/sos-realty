@@ -1,0 +1,89 @@
+/* Assumable Listing for Review, Configuration page, and the public Verified tag. */
+.studio-badges b.st-verified{background:#1f7a52;color:#fff}
+
+/* Info icon with its definition. Opens on hover and on keyboard focus. */
+.cfg-info{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;margin-left:6px;border-radius:50%;background:#f0ece2;color:#5b6475;font:700 12px/1 'DM Sans',sans-serif;cursor:help;vertical-align:middle}
+.cfg-info:focus{outline:2px solid #c9a24e;outline-offset:2px}
+.cfg-tip{position:absolute;z-index:30;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:300px;padding:10px 12px;border-radius:10px;background:#0a1830;color:#fff;font:500 12.5px/1.45 'DM Sans',sans-serif;text-align:left;white-space:normal;box-shadow:0 8px 24px rgba(10,24,48,.25);opacity:0;visibility:hidden;transition:opacity .15s}
+.cfg-info:hover .cfg-tip,.cfg-info:focus .cfg-tip{opacity:1;visibility:visible}
+th .cfg-tip{bottom:auto;top:calc(100% + 8px)}
+.rv-vhead{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px}
+.rv-vhead .cfg-info{margin-left:0}
+
+/* On/off switch */
+.cfg-switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font:600 13px 'DM Sans',sans-serif;color:#0a1830}
+.cfg-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.cfg-switch span{position:relative;width:40px;height:22px;border-radius:999px;background:#d9d3c4;transition:background .15s}
+.cfg-switch span::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s}
+.cfg-switch input:checked+span{background:#1f7a52}
+.cfg-switch input:checked+span::after{transform:translateX(18px)}
+.cfg-switch input:focus-visible+span{outline:2px solid #c9a24e;outline-offset:2px}
+
+/* Review list */
+.rv-modes{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-bottom:14px;padding:12px 16px;border-radius:12px;background:#fff;border:1px solid #e6e1d5;font:500 13.5px 'DM Sans',sans-serif;color:#5b6475}
+.rv-modes b{color:#0a1830}
+.rv-run{margin-left:auto;display:flex;align-items:center;gap:10px}
+.rv-pipeline{grid-template-columns:repeat(6,1fr)}
+.rv-pipeline button.on{border-color:#c9a24e;background:#fffaf0}
+.rv-bulk{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:#fffaf0;border:1px solid #ecd9ad}
+.rv-table td{vertical-align:top}
+.rv-table tr.is-picked td{background:#fffaf0}
+.rv-match{max-width:340px}
+.rv-match q{display:block;margin:6px 0;padding:8px 10px;border-left:3px solid #c9a24e;background:#fdfbf6;font-size:13px;line-height:1.45;quotes:none}
+.rv-match mark{background:#ffe7a3;padding:0 2px;border-radius:3px}
+.rv-type,.rv-st,.rv-mail{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#f0ece2;color:#0a1830;white-space:nowrap}
+.rv-type.t-exact{background:#e5f3ec;color:#1f7a52}
+.rv-type.t-misspelling,.rv-type.t-related-term{background:#e7f1fb;color:#1d5fa0}
+.rv-type.t-possible-negative-mention{background:#fdecec;color:#a12828}
+.rv-st.s-new{background:#fff4dc;color:#8a5a00}
+.rv-st.s-posted,.rv-st.s-posted-automatically{background:#e5f3ec;color:#1f7a52}
+.rv-st.s-rejected,.rv-st.s-unpublished{background:#fdecec;color:#a12828}
+.rv-mail.m-sent,.rv-mail.m-draft-created{background:#e5f3ec;color:#1f7a52}
+.rv-mail.m-queued{background:#e7f1fb;color:#1d5fa0}
+.rv-mail.m-failed{background:#fdecec;color:#a12828}
+.rv-warn{color:#a12828!important;font-weight:600}
+.rv-actions{white-space:nowrap}
+.rv-actions>*{display:block;margin:0 0 6px}
+.rv-go{background:#0a1830!important;color:#fff!important;border-color:#0a1830!important}
+.rv-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#c03636;color:#fff;font-size:11.5px}
+
+/* Configuration */
+.cfg-gmail{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;padding:16px 20px;border-radius:14px;border:1px solid #e6e1d5;background:#fff}
+.cfg-gmail h3{margin:0 0 4px;font:700 15px 'DM Sans',sans-serif}
+.cfg-gmail p{margin:0;font-size:14px;color:#5b6475}
+.cfg-gmail.ok{border-color:#b9dfc9;background:#f4fbf7}
+.cfg-gmail.warn{border-color:#ecd9ad;background:#fffaf0}
+.cfg-gmail.bad{border-color:#f1c4c4;background:#fff7f7}
+.cfg-gmail-actions{display:flex;align-items:center;gap:10px}
+.cfg-gmail-actions a.adm-mini{text-decoration:none}
+.cfg-group{margin-bottom:16px;border:1px solid #e6e1d5;border-radius:14px;background:#fff}
+.cfg-group>summary{display:flex;align-items:baseline;gap:10px;padding:14px 20px;cursor:pointer;list-style:none}
+.cfg-group>summary::-webkit-details-marker{display:none}
+.cfg-group>summary::before{content:'▸';color:#a8792a;transition:transform .15s}
+.cfg-group[open]>summary::before{transform:rotate(90deg)}
+.cfg-group h3{margin:0;font:700 15px 'DM Sans',sans-serif}
+.cfg-row{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:16px;padding:14px 20px;border-top:1px solid #f0ece2}
+.cfg-label{display:grid;gap:3px;align-content:start}
+.cfg-label .adm-link{justify-self:start;padding:2px 0}
+.cfg-name{font:700 14px 'DM Sans',sans-serif;color:#0a1830}
+.cfg-control{min-width:0}
+.cfg-form{display:flex;gap:8px;align-items:flex-start}
+.cfg-form input,.cfg-form textarea{flex:1;min-width:0;padding:9px 12px;border:1px solid #d9d3c4;border-radius:10px;font:14px 'DM Sans',sans-serif;color:#0a1830;background:#fff}
+.cfg-form textarea{resize:vertical;line-height:1.45}
+.cfg-form input:focus,.cfg-form textarea:focus{outline:none;border-color:#c9a24e;box-shadow:0 0 0 3px rgba(201,162,78,.18)}
+.cfg-form [aria-invalid=true]{border-color:#c03636;box-shadow:0 0 0 3px rgba(192,54,54,.15)}
+.cfg-errors{margin-bottom:16px}
+.cfg-errors ul{list-style:none;margin:0;padding:0}
+.cfg-errors li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #f0ece2}
+.cfg-errors li p{margin:4px 0 0;font-size:13.5px}
+.cfg-errors small{display:block}
+.cfg-audit>summary{display:flex;align-items:baseline;gap:10px;cursor:pointer}
+.cfg-audit h3{display:inline}
+@media (max-width:760px){.cfg-row{grid-template-columns:1fr}.rv-pipeline{grid-template-columns:repeat(3,1fr)}.rv-run{margin-left:0}}
+.cfg-tip{text-transform:none;letter-spacing:normal;font-weight:500}
+.cfg-info:hover,.cfg-info:focus{z-index:50}
+.rv-table thead th{position:relative;z-index:3}
+.rv-table .adm-st{display:inline-block}
+.rv-feed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:-6px 0 14px;padding:10px 16px;border-radius:12px;background:#fdfbf6;border:1px dashed #e0d6bf;font:500 13.5px 'DM Sans',sans-serif;color:#5b6475}
+.rv-feed b{color:#0a1830}
+.rv-feed button{margin-left:auto}
