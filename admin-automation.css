@@ -87,3 +87,4 @@ th .cfg-tip{bottom:auto;top:calc(100% + 8px)}
 .rv-feed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:-6px 0 14px;padding:10px 16px;border-radius:12px;background:#fdfbf6;border:1px dashed #e0d6bf;font:500 13.5px 'DM Sans',sans-serif;color:#5b6475}
 .rv-feed b{color:#0a1830}
 .rv-feed button{margin-left:auto}
+.rv-modes .rv-test{color:#8a5a00;background:#fff6e5;border-radius:999px;padding:2px 10px}
