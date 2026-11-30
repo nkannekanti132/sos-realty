@@ -6,6 +6,7 @@
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
   gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
+import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
 function withSecrets(env) {
@@ -47,7 +48,8 @@ const SCHEMA = [
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
     category TEXT, client TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  ...AUTOMATION_SCHEMA
+  ...AUTOMATION_SCHEMA,
+  ...CRM_SCHEMA
 ];
 
 // Mock data: one assumable listing, so the detection and review flow can be tested end to end.
@@ -136,6 +138,7 @@ async function migrate(env) {
   if (migrated) return;
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
+  await crmMigrate(env);
   migrated = true;
 }
 async function ensure(env) {
@@ -155,6 +158,7 @@ async function ensure(env) {
   const seeded = new Date().toISOString();
   for (const row of TASKS) stmts.push(env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...row, seeded, seeded));
   for (const row of LEADS) stmts.push(env.DB.prepare("INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, 1)").bind(...row));
+  stmts.push(...crmSeed(env, seeded));
   if (stmts.length) await env.DB.batch(stmts);
 }
 async function currentUser(env, request) {
@@ -171,7 +175,7 @@ async function readState(env, request) {
     env.DB.prepare('SELECT * FROM custom_fields').all(),
     env.DB.prepare('SELECT * FROM custom_values').all(),
     env.DB.prepare('SELECT id, name, email, role, phone, created_at FROM users ORDER BY id').all(),
-    env.DB.prepare('SELECT * FROM leads ORDER BY submitted_at DESC').all(),
+    Promise.resolve(null),
     user
       ? env.DB.prepare('SELECT home_id FROM favorites WHERE user_id = ?').bind(user.id).all()
       : env.DB.prepare('SELECT home_id FROM favorites WHERE client_id = ? AND user_id IS NULL').bind(client).all(),
@@ -186,6 +190,7 @@ async function readState(env, request) {
   const isAdmin = !!user && user.role === 'admin';
   const tasks = isAdmin ? await env.DB.prepare('SELECT * FROM tasks ORDER BY due_date IS NULL, due_date, created_at').all() : { results: [] };
   const automation = await automationState(env, isAdmin);
+  const crm = await crmState(env, isAdmin);
   const num = v => v == null ? null : Number(v);
   return {
     mode: 'database',
@@ -195,7 +200,8 @@ async function readState(env, request) {
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
     custom_values: values.results,
     users: users.results.map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at })),
-    leads: leads.results.map(r => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, intent: r.intent, source: r.source, home: r.home, message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample })),
+    leads: crm.leads,
+    crm: crm.crm,
     favorites: favorites.results.map(r => r.home_id),
     savedSearches: searches.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, createdAt: r.created_at })),
     alerts: alerts.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, active: !!r.active, createdAt: r.created_at })),
@@ -205,7 +211,7 @@ async function readState(env, request) {
   };
 }
 function taskOut(r) {
-  return { id: r.id, task: r.task, owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
 }
 function cleanTask(input) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
@@ -232,6 +238,8 @@ async function mutate(env, request, body) {
   const admin = user && user.role === 'admin';
   const { action, payload = {} } = body || {};
   const own = owner(user, client);
+  const crmResult = await crmAction(env, { user, client, admin }, action, payload);
+  if (crmResult) return crmResult;
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;
@@ -304,14 +312,8 @@ async function mutate(env, request, body) {
     return json({ ok: true });
   }
   if (action === 'lead.add') {
-    const id = payload.id || ('L-' + Date.now());
-    await env.DB.prepare('INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)').bind(id, payload.name || '', payload.email || '', payload.phone || '', payload.intent || 'info', payload.source || '', payload.home || '—', payload.message || '', payload.status || 'New', payload.submittedAt || new Date().toISOString()).run();
-    return json({ ok: true, id });
-  }
-  if (action === 'lead.status') {
-    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    await env.DB.prepare('UPDATE leads SET status = ? WHERE id = ?').bind(payload.status, String(payload.id)).run();
-    return json({ ok: true });
+    const res = await captureLead(env, payload, user, client);
+    return json({ ok: true, ...res });
   }
   if (action === 'favorite.toggle') {
     const homeId = Number(payload.homeId);
@@ -355,7 +357,7 @@ async function mutate(env, request, body) {
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, now, now).run();
+    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, lead_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, lead_id = COALESCE(excluded.lead_id, tasks.lead_id), updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, payload.leadId ? String(payload.leadId) : null, now, now).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     return json({ ok: true, task: taskOut(row) });
   }
@@ -411,7 +413,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -437,6 +439,7 @@ async function signUp(env, request, body) {
   await env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, name, email, await hashPassword(body.password), 'user', body.phone || '', created).run();
   const sid = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, id, created).run();
+  await leadFromSignUp(env, { id, name, email, phone: body.phone || '' }, cookie(request, 'sos_client'));
   return json({ ok: true, user: { id, name, email, role: 'user', phone: body.phone || '', createdAt: created } }, 200, [setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request)]);
 }
 

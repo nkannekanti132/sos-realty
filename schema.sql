@@ -51,8 +51,30 @@ CREATE TABLE IF NOT EXISTS leads (
   message TEXT,
   status TEXT NOT NULL DEFAULT 'New',
   submitted_at TEXT NOT NULL,
-  sample INTEGER NOT NULL DEFAULT 0
+  sample INTEGER NOT NULL DEFAULT 0,
+  -- CRM columns (added by crm.js on start-up when missing)
+  lead_type TEXT,
+  tags TEXT NOT NULL DEFAULT '[]',
+  starred INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  assigned_to TEXT,
+  next_follow_up TEXT,
+  last_contacted_at TEXT,
+  updated_at TEXT,
+  user_id INTEGER,
+  client_id TEXT,
+  profile TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS lead_notes (
+  id TEXT PRIMARY KEY,
+  lead_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  body TEXT,
+  outcome TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lead_notes_lead ON lead_notes (lead_id, created_at);
 CREATE TABLE IF NOT EXISTS favorites (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER,
@@ -92,6 +114,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   due_date TEXT,
   category TEXT,
   client TEXT,
+  lead_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

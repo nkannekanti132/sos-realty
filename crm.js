@@ -1,0 +1,327 @@
+/**
+ * CRM for SOS Realty: lead records, activity log, tasks linked to leads,
+ * site-activity tracking per lead and a simple engagement score.
+ *
+ * Every read and write here is for admins only. Visitors can still create a
+ * lead (contact forms, sign-up); they can never read one back.
+ */
+
+export const LEAD_STAGES = ['New', 'Contacted', 'Nurturing', 'Touring', 'Under contract', 'Closed', 'Lost'];
+export const LEAD_TYPES = ['Buyer', 'Seller', 'Buyer & seller', 'Renter', 'Investor'];
+export const NOTE_KINDS = ['note', 'call', 'email', 'text', 'meeting'];
+// Kinds the system writes on its own. People cannot log these by hand.
+const SYSTEM_KINDS = ['inquiry', 'status', 'task', 'created'];
+
+export const CRM_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS lead_notes (
+    id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT, outcome TEXT,
+    created_by TEXT, created_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS lead_notes_lead ON lead_notes (lead_id, created_at)'
+];
+
+// Columns added to existing tables. Each is added once, only if missing.
+const LEAD_COLUMNS = [
+  ['lead_type', 'TEXT'], ['tags', "TEXT NOT NULL DEFAULT '[]'"], ['starred', 'INTEGER NOT NULL DEFAULT 0'],
+  ['archived', 'INTEGER NOT NULL DEFAULT 0'], ['assigned_to', 'TEXT'], ['next_follow_up', 'TEXT'],
+  ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
+  ['profile', "TEXT NOT NULL DEFAULT '{}'"]
+];
+
+let crmMigrated = false;
+export async function crmMigrate(env) {
+  if (crmMigrated) return;
+  const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
+  const leadCols = await have('leads');
+  for (const [name, type] of LEAD_COLUMNS) {
+    if (!leadCols.includes(name)) await env.DB.prepare(`ALTER TABLE leads ADD COLUMN ${name} ${type}`).run();
+  }
+  const taskCols = await have('tasks');
+  if (!taskCols.includes('lead_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN lead_id TEXT').run();
+  // Older rows: fill a lead type from the original form intent.
+  await env.DB.prepare("UPDATE leads SET lead_type = CASE WHEN intent IN ('sell','valuation') THEN 'Seller' ELSE 'Buyer' END WHERE lead_type IS NULL").run();
+  crmMigrated = true;
+}
+
+/* Sample CRM history for the six sample leads, written only on a fresh database. */
+export function crmSeed(env, now) {
+  const day = n => new Date(Date.parse(now) - n * 86400000).toISOString();
+  const date = n => day(-n).slice(0, 10);
+  const rows = [
+    ['L-1001', { tags: ['VA buyer', 'Hot'], starred: 1, next: date(1), stage: 'Contacted', profile: { priceMax: 650000, beds: 4, areas: 'North Las Vegas, Henderson', timeframe: '0-3 months', financing: 'VA', preApproved: 'Yes' } }],
+    ['L-1002', { tags: ['Assumable'], starred: 1, next: date(0), stage: 'Nurturing', profile: { priceMax: 620000, areas: 'Boulder City', timeframe: '0-3 months', financing: 'Assume existing loan', preApproved: 'In progress' } }],
+    ['L-1003', { tags: ['Listing lead'], next: date(7), stage: 'New', profile: { areas: 'Henderson', timeframe: '3-6 months' } }],
+    ['L-1004', { tags: [], next: date(-2), stage: 'Contacted', profile: { financing: 'Not sure' } }],
+    ['L-1005', { tags: ['Relocation'], next: null, stage: 'Touring', profile: { priceMin: 450000, priceMax: 700000, areas: 'Boulder City', timeframe: '3-6 months', preApproved: 'Yes' } }],
+    ['L-1006', { tags: ['FHA'], next: date(3), stage: 'New', profile: { financing: 'FHA', preApproved: 'No' } }]
+  ];
+  const notes = [
+    ['N-s1', 'L-1001', 'call', 'Talked about the North Star. Wants a Saturday showing; has a VA certificate.', 'Connected', day(2)],
+    ['N-s2', 'L-1002', 'email', 'Sent the assumable loan checklist and servicer contact steps.', 'Sent', day(3)],
+    ['N-s3', 'L-1004', 'call', 'Left a voicemail about the equity gap estimate.', 'Left voicemail', day(4)],
+    ['N-s4', 'L-1005', 'meeting', 'Toured 3 homes in Boulder City. Liked the single-story layouts.', 'Completed', day(1)]
+  ];
+  const stmts = rows.map(([id, r]) => env.DB.prepare('UPDATE leads SET tags = ?, starred = ?, next_follow_up = ?, status = ?, profile = ?, updated_at = ? WHERE id = ?')
+    .bind(JSON.stringify(r.tags), r.starred || 0, r.next, r.stage, JSON.stringify(r.profile), now, id));
+  for (const n of notes) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(n[0], n[1], n[2], n[3], n[4], 'Janardhan Vangala', n[5]));
+  for (const n of notes) if (n[2] === 'call' || n[2] === 'meeting' || n[2] === 'email') stmts.push(env.DB.prepare('UPDATE leads SET last_contacted_at = ? WHERE id = ? AND (last_contacted_at IS NULL OR last_contacted_at < ?)').bind(n[5], n[1], n[5]));
+  return stmts;
+}
+
+/* ---------- helpers ---------- */
+const text = (v, max = 500) => String(v == null ? '' : v).trim().slice(0, max);
+const parse = (v, fallback) => { try { const x = JSON.parse(v); return x == null ? fallback : x; } catch { return fallback; } };
+const cleanTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(t => text(t, 40)).filter(Boolean))].slice(0, 20);
+const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+const PROFILE_KEYS = ['priceMin', 'priceMax', 'beds', 'baths', 'areas', 'homeType', 'timeframe', 'financing', 'preApproved', 'lender', 'motivation'];
+function cleanProfile(p) {
+  const out = {};
+  for (const k of PROFILE_KEYS) {
+    if (p == null || p[k] == null || p[k] === '') continue;
+    out[k] = ['priceMin', 'priceMax', 'beds', 'baths'].includes(k) ? (Number(p[k]) || null) : text(p[k], 200);
+    if (out[k] == null) delete out[k];
+  }
+  return out;
+}
+const typeFromIntent = intent => ['sell', 'valuation'].includes(intent) ? 'Seller' : 'Buyer';
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+
+export function leadOut(r, signal) {
+  return {
+    id: r.id, name: r.name || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
+    message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
+    type: r.lead_type || typeFromIntent(r.intent), tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
+    assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
+    updatedAt: r.updated_at || r.submitted_at, userId: r.user_id || null, registered: !!r.user_id, profile: parse(r.profile, {}),
+    ...(signal || { score: 0, heat: 'Cold', views: 0, saves: 0, searches: 0, alerts: 0, inquiries: 1, notes: 0, lastActivity: r.submitted_at })
+  };
+}
+const noteOut = r => ({ id: r.id, leadId: r.lead_id, kind: r.kind, body: r.body || '', outcome: r.outcome || '', by: r.created_by || '', at: r.created_at });
+
+/* Engagement score, 0 to 100, from what the lead did on the site in the last 90 days. */
+function score(s, now) {
+  const raw = Math.min(30, s.views * 2) + Math.min(24, s.saves * 8) + Math.min(15, s.searches * 5) + Math.min(10, s.alerts * 10) + Math.min(30, s.inquiries * 15);
+  const age = (now - Date.parse(s.lastActivity || 0)) / 86400000;
+  const value = Math.round(raw * (age > 90 ? 0.2 : age > 30 ? 0.5 : 1));
+  return { score: value, heat: value >= 50 ? 'Hot' : value >= 25 ? 'Warm' : 'Cold' };
+}
+
+/* Admin-only lead list with signals. Visitors get an empty list. */
+export async function crmState(env, isAdmin) {
+  if (!isAdmin) return { leads: [], crm: { stages: LEAD_STAGES, types: LEAD_TYPES } };
+  const [leads, events, favs, searches, alerts, notes] = await Promise.all([
+    env.DB.prepare('SELECT * FROM leads ORDER BY submitted_at DESC').all(),
+    env.DB.prepare("SELECT json_extract(payload, '$.clientId') AS cid, type, COUNT(*) AS n, MAX(created_at) AS last FROM events WHERE created_at >= ? GROUP BY cid, type").bind(new Date(Date.now() - 90 * 86400000).toISOString()).all(),
+    env.DB.prepare('SELECT user_id, client_id, COUNT(*) AS n, MAX(created_at) AS last FROM favorites GROUP BY user_id, client_id').all(),
+    env.DB.prepare('SELECT user_id, client_id, COUNT(*) AS n, MAX(created_at) AS last FROM saved_searches GROUP BY user_id, client_id').all(),
+    env.DB.prepare('SELECT user_id, client_id, COUNT(*) AS n, MAX(created_at) AS last FROM alerts GROUP BY user_id, client_id').all(),
+    env.DB.prepare("SELECT lead_id, SUM(kind = 'inquiry') AS inquiries, SUM(kind IN ('note','call','email','text','meeting')) AS logged, MAX(created_at) AS last FROM lead_notes GROUP BY lead_id").all()
+  ]);
+  const byCid = {};
+  for (const e of events.results) { if (!e.cid) continue; (byCid[e.cid] = byCid[e.cid] || []).push(e); }
+  const owned = (rows, lead) => rows.results.filter(r => (lead.user_id && r.user_id === lead.user_id) || (lead.client_id && r.client_id === lead.client_id && r.user_id == null));
+  const noteBy = Object.fromEntries(notes.results.map(n => [n.lead_id, n]));
+  const now = Date.now();
+  const latest = (...xs) => xs.filter(Boolean).sort().pop() || null;
+  return {
+    leads: leads.results.map(r => {
+      const ev = r.client_id ? (byCid[r.client_id] || []) : [];
+      const f = owned(favs, r), s = owned(searches, r), a = owned(alerts, r), nb = noteBy[r.id] || {};
+      const sig = {
+        views: ev.filter(e => e.type === 'view').reduce((t, e) => t + e.n, 0),
+        saves: f.reduce((t, x) => t + x.n, 0),
+        searches: s.reduce((t, x) => t + x.n, 0) + ev.filter(e => e.type === 'search').reduce((t, e) => t + e.n, 0),
+        alerts: a.reduce((t, x) => t + x.n, 0),
+        inquiries: 1 + Number(nb.inquiries || 0),
+        notes: Number(nb.logged || 0),
+        lastActivity: latest(r.submitted_at, ...ev.map(e => e.last), ...f.map(x => x.last), ...s.map(x => x.last), ...a.map(x => x.last), nb.last)
+      };
+      return leadOut(r, { ...sig, ...score(sig, now) });
+    }),
+    crm: { stages: LEAD_STAGES, types: LEAD_TYPES }
+  };
+}
+
+/* A visitor sends a form. Same email as an open lead: log it on that lead instead of making a duplicate. */
+export async function captureLead(env, payload, user, client) {
+  const now = new Date().toISOString();
+  const email = text(payload.email, 200).toLowerCase();
+  const existing = email ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
+  const body = [payload.home && payload.home !== '—' ? 'About: ' + text(payload.home, 200) : '', text(payload.message, 2000)].filter(Boolean).join('\n');
+  if (existing) {
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), existing.id, 'inquiry', body || 'Sent another inquiry.', text(payload.source, 60), 'Website', now),
+      env.DB.prepare('UPDATE leads SET updated_at = ?, phone = CASE WHEN phone IS NULL OR phone = \'\' THEN ? ELSE phone END, user_id = COALESCE(user_id, ?), client_id = COALESCE(client_id, ?) WHERE id = ?')
+        .bind(now, text(payload.phone, 40), user ? user.id : null, client || null, existing.id)
+    ]);
+    return { id: existing.id, merged: true };
+  }
+  const id = 'L-' + crypto.randomUUID().slice(0, 8);
+  await env.DB.prepare('INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, user_id, client_id, updated_at, tags, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
+    .bind(id, text(payload.name, 120), email, text(payload.phone, 40), text(payload.intent, 30) || 'info', text(payload.source, 60), text(payload.home, 200) || '—', text(payload.message, 2000),
+      'New', now, typeFromIntent(payload.intent), user ? user.id : null, client || null, now, '[]', '{}').run();
+  return { id, merged: false };
+}
+
+/* Someone made an account: link an existing lead with that email, or start a new one. */
+export async function leadFromSignUp(env, user, client) {
+  const existing = await env.DB.prepare('SELECT id FROM leads WHERE lower(email) = ? ORDER BY submitted_at DESC').bind(String(user.email).toLowerCase()).first();
+  const now = new Date().toISOString();
+  if (existing) {
+    await env.DB.prepare('UPDATE leads SET user_id = ?, client_id = COALESCE(client_id, ?), updated_at = ? WHERE id = ?').bind(user.id, client || null, now, existing.id).run();
+    await addNote(env, existing.id, 'created', 'Created a website account.', '', 'Website', now);
+    return;
+  }
+  await captureLead(env, { name: user.name, email: user.email, phone: user.phone, intent: 'buy', source: 'sign-up', message: 'Created a website account.' }, user, client);
+}
+
+async function addNote(env, leadId, kind, body, outcome, by, at) {
+  const id = 'N-' + crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, leadId, kind, text(body, 4000), text(outcome, 60), text(by, 120), at || new Date().toISOString()).run();
+  return id;
+}
+
+/* Everything known about one lead, for the lead page. */
+async function leadDetail(env, id) {
+  const lead = await env.DB.prepare('SELECT * FROM leads WHERE id = ?').bind(id).first();
+  if (!lead) return null;
+  const mine = (table, extra = '') => (lead.user_id
+    ? env.DB.prepare(`SELECT * FROM ${table} WHERE user_id = ?${extra}`).bind(lead.user_id)
+    : env.DB.prepare(`SELECT * FROM ${table} WHERE client_id = ? AND user_id IS NULL${extra}`).bind(lead.client_id || '\u0000')).all();
+  const [notes, tasks, events, favorites, searches, alerts, related] = await Promise.all([
+    env.DB.prepare('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC').bind(id).all(),
+    env.DB.prepare('SELECT * FROM tasks WHERE lead_id = ? ORDER BY status = \'Done\', due_date IS NULL, due_date').bind(id).all(),
+    lead.client_id ? env.DB.prepare("SELECT type, payload, created_at FROM events WHERE json_extract(payload, '$.clientId') = ? ORDER BY id DESC LIMIT 300").bind(lead.client_id).all() : { results: [] },
+    mine('favorites', ' ORDER BY created_at DESC'),
+    mine('saved_searches', ' ORDER BY created_at DESC'),
+    mine('alerts', ' ORDER BY created_at DESC'),
+    lead.email ? env.DB.prepare('SELECT id, status, submitted_at, archived FROM leads WHERE lower(email) = ? AND id != ?').bind(String(lead.email).toLowerCase(), id).all() : { results: [] }
+  ]);
+  return {
+    lead: leadOut(lead),
+    notes: notes.results.map(noteOut),
+    tasks: tasks.results.map(r => ({ id: r.id, task: r.task, owner: r.owner || '', priority: r.priority, status: r.status, dueDate: r.due_date || '', category: r.category || '', createdAt: r.created_at })),
+    activity: events.results.map(r => ({ type: r.type, ...parse(r.payload, {}), at: r.created_at })),
+    favorites: favorites.results.map(r => ({ homeId: r.home_id, at: r.created_at })),
+    searches: searches.results.map(r => ({ id: r.id, ...parse(r.payload, {}), at: r.created_at })),
+    alerts: alerts.results.map(r => ({ id: r.id, active: !!r.active, ...parse(r.payload, {}), at: r.created_at })),
+    related: related.results.map(r => ({ id: r.id, status: r.status, submittedAt: r.submitted_at, archived: !!r.archived }))
+  };
+}
+
+/* Build the SET clause for a lead patch. Only known fields, cleaned. */
+function leadPatch(p) {
+  const sets = [], vals = [], changes = [];
+  const put = (col, v, label) => { sets.push(col + ' = ?'); vals.push(v); if (label) changes.push(label); };
+  if ('name' in p) put('name', text(p.name, 120));
+  if ('email' in p) put('email', text(p.email, 200).toLowerCase());
+  if ('phone' in p) put('phone', text(p.phone, 40));
+  if ('status' in p && LEAD_STAGES.includes(p.status)) put('status', p.status, 'stage:' + p.status);
+  if ('type' in p && LEAD_TYPES.includes(p.type)) put('lead_type', p.type);
+  if ('tags' in p) put('tags', JSON.stringify(cleanTags(p.tags)));
+  if ('starred' in p) put('starred', p.starred ? 1 : 0);
+  if ('archived' in p) put('archived', p.archived ? 1 : 0, p.archived ? 'archived' : 'restored');
+  if ('assignedTo' in p) put('assigned_to', text(p.assignedTo, 120));
+  if ('nextFollowUp' in p) put('next_follow_up', isDate(p.nextFollowUp) ? p.nextFollowUp : null);
+  if ('profile' in p) put('profile', JSON.stringify(cleanProfile(p.profile)));
+  return { sets, vals, changes };
+}
+
+/**
+ * CRM actions. Returns a Response, or null when the action is not a CRM action.
+ * ctx: { user, client, admin }
+ */
+export async function crmAction(env, ctx, action, payload) {
+  if (!/^(lead\.|note\.)/.test(action) || action === 'lead.add') return null;
+  if (!ctx.admin) return json({ ok: false, error: 'Admins only.' }, 403);
+  const by = ctx.user ? ctx.user.name : 'Admin';
+  const now = new Date().toISOString();
+
+  if (action === 'lead.detail') {
+    const d = await leadDetail(env, String(payload.id));
+    return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That lead no longer exists.' }, 404);
+  }
+  if (action === 'lead.create') {
+    if (!text(payload.name) && !text(payload.email)) return json({ ok: false, error: 'Enter at least a name or an email.' }, 400);
+    const email = text(payload.email, 200).toLowerCase();
+    if (email) {
+      const dupe = await env.DB.prepare('SELECT id FROM leads WHERE lower(email) = ?').bind(email).first();
+      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with that email already exists.', duplicateId: dupe.id }, 409);
+    }
+    const id = 'L-' + crypto.randomUUID().slice(0, 8);
+    await env.DB.prepare('INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
+      .bind(id, text(payload.name, 120), email, text(payload.phone, 40), 'info', text(payload.source, 60) || 'manual', '—', text(payload.message, 2000),
+        LEAD_STAGES.includes(payload.status) ? payload.status : 'New', now, LEAD_TYPES.includes(payload.type) ? payload.type : 'Buyer',
+        JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
+    await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
+    return json({ ok: true, id });
+  }
+  if (action === 'lead.update' || action === 'lead.status') {
+    const id = String(payload.id);
+    const before = await env.DB.prepare('SELECT status, archived FROM leads WHERE id = ?').bind(id).first();
+    if (!before) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    const { sets, vals } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
+    if (!sets.length) return json({ ok: false, error: 'Nothing to change.' }, 400);
+    sets.push('updated_at = ?'); vals.push(now);
+    await env.DB.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
+    const status = action === 'lead.status' ? payload.status : payload.status;
+    if (status && LEAD_STAGES.includes(status) && status !== before.status) await addNote(env, id, 'status', `Stage changed from ${before.status} to ${status}.`, status, by, now);
+    if ('archived' in payload && !!payload.archived !== !!before.archived) await addNote(env, id, 'status', payload.archived ? 'Lead archived.' : 'Lead restored.', '', by, now);
+    return json({ ok: true });
+  }
+  if (action === 'lead.bulk') {
+    const ids = (Array.isArray(payload.ids) ? payload.ids : []).map(String).slice(0, 500);
+    if (!ids.length) return json({ ok: false, error: 'Select at least one lead.' }, 400);
+    const stmts = [];
+    for (const id of ids) {
+      const row = await env.DB.prepare('SELECT status, tags FROM leads WHERE id = ?').bind(id).first();
+      if (!row) continue;
+      if (payload.status && LEAD_STAGES.includes(payload.status) && payload.status !== row.status) {
+        stmts.push(env.DB.prepare('UPDATE leads SET status = ?, updated_at = ? WHERE id = ?').bind(payload.status, now, id));
+        stmts.push(env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), id, 'status', `Stage changed from ${row.status} to ${payload.status}.`, payload.status, by, now));
+      }
+      if (payload.addTag) stmts.push(env.DB.prepare('UPDATE leads SET tags = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(cleanTags([...parse(row.tags, []), payload.addTag])), now, id));
+      if ('archived' in payload) stmts.push(env.DB.prepare('UPDATE leads SET archived = ?, updated_at = ? WHERE id = ?').bind(payload.archived ? 1 : 0, now, id));
+      if ('assignedTo' in payload) stmts.push(env.DB.prepare('UPDATE leads SET assigned_to = ?, updated_at = ? WHERE id = ?').bind(text(payload.assignedTo, 120), now, id));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true, updated: ids.length });
+  }
+  if (action === 'lead.delete') {
+    const id = String(payload.id);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM lead_notes WHERE lead_id = ?').bind(id),
+      env.DB.prepare('UPDATE tasks SET lead_id = NULL WHERE lead_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM leads WHERE id = ?').bind(id)
+    ]);
+    return json({ ok: true });
+  }
+  if (action === 'note.add') {
+    const leadId = String(payload.leadId);
+    const kind = NOTE_KINDS.includes(payload.kind) ? payload.kind : 'note';
+    if (!text(payload.body)) return json({ ok: false, error: 'Write something to log.' }, 400);
+    const exists = await env.DB.prepare('SELECT id FROM leads WHERE id = ?').bind(leadId).first();
+    if (!exists) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    const id = await addNote(env, leadId, kind, payload.body, payload.outcome, by, now);
+    const contact = ['call', 'email', 'text', 'meeting'].includes(kind);
+    await env.DB.prepare(`UPDATE leads SET updated_at = ?${contact ? ', last_contacted_at = ?' : ''}${isDate(payload.nextFollowUp) ? ', next_follow_up = ?' : ''} WHERE id = ?`)
+      .bind(...[now, ...(contact ? [now] : []), ...(isDate(payload.nextFollowUp) ? [payload.nextFollowUp] : []), leadId]).run();
+    // First real contact moves a brand-new lead to Contacted.
+    if (contact) {
+      const row = await env.DB.prepare('SELECT status FROM leads WHERE id = ?').bind(leadId).first();
+      if (row && row.status === 'New') {
+        await env.DB.prepare("UPDATE leads SET status = 'Contacted' WHERE id = ?").bind(leadId).run();
+        await addNote(env, leadId, 'status', 'Stage changed from New to Contacted after the first logged contact.', 'Contacted', by, now);
+      }
+    }
+    return json({ ok: true, id });
+  }
+  if (action === 'note.delete') {
+    const row = await env.DB.prepare('SELECT kind FROM lead_notes WHERE id = ?').bind(String(payload.id)).first();
+    if (row && SYSTEM_KINDS.includes(row.kind)) return json({ ok: false, error: 'System history cannot be deleted.' }, 400);
+    await env.DB.prepare('DELETE FROM lead_notes WHERE id = ?').bind(String(payload.id)).run();
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: 'Unknown action.' }, 400);
+}
+
+export const CRM_RESET_TABLES = ['lead_notes'];
