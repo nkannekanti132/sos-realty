@@ -90,7 +90,7 @@
     {email:'admin@sosrealty.demo',password:'Admin@2026',role:'admin',name:'Janardhan Vangala'},
     {email:'buyer@sosrealty.demo',password:'Buyer@2026',role:'user',name:'Alex Morgan'}
   ];
-  const LEAD_STATUSES=['New','Contacted','Touring','Under contract','Closed','Lost'];
+  const LEAD_STATUSES=['New','Contacted','Nurturing','Touring','Under contract','Closed','Lost'];
   const homeById=id=>listings.find(h=>h.id===Number(id))||soldListings.find(h=>h.id===Number(id));
   const users=()=>remote.users||[];
   const publicUser=u=>u?(({password,...rest})=>rest)(u):null;
@@ -176,6 +176,18 @@
     getTasks(){return remote.on&&remote.session?.role==='admin'?remote.tasks:[];},
     async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);return res;},
     async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});if(!res||res.ok===false)await pull();return res;},
+    /* ---------- CRM (admin only; the worker refuses everyone else) ---------- */
+    LEAD_TYPES:['Buyer','Seller','Buyer & seller','Renter','Investor'],
+    NOTE_KINDS:[['call','Call'],['email','Email'],['text','Text'],['meeting','Meeting'],['note','Note']],
+    NOTE_OUTCOMES:{call:['Connected','Left voicemail','No answer','Wrong number'],email:['Sent','Replied','Bounced'],text:['Sent','Replied'],meeting:['Completed','Rescheduled','No-show'],note:[]},
+    async leadDetail(id){if(!remote.on)return offline;return mutate('lead.detail',{id});},
+    async updateLead(id,patch){if(!remote.on)return offline;const l=(remote.leads||[]).find(x=>String(x.id)===String(id));if(l)Object.assign(l,patch);const res=await mutate('lead.update',{id,...patch});await pull();return res;},
+    async bulkLeads(ids,patch){if(!remote.on)return offline;const res=await mutate('lead.bulk',{ids:[...ids],...patch});await pull();return res;},
+    async createLead(input,{refresh=true}={}){if(!remote.on)return offline;const res=await mutate('lead.create',input);if(res&&res.ok===false&&/already exists/.test(res.error||'')){const e=String(input.email||'').trim().toLowerCase(),d=(remote.leads||[]).find(l=>String(l.email||'').toLowerCase()===e);if(d)res.duplicateId=d.id;}if(refresh&&res&&res.ok!==false)await pull();return res;},
+    async refreshCrm(){if(remote.on)await pull();},
+    async deleteLead(id){if(!remote.on)return offline;remote.leads=(remote.leads||[]).filter(x=>String(x.id)!==String(id));const res=await mutate('lead.delete',{id});await pull();return res;},
+    async addNote(leadId,input){if(!remote.on)return offline;const res=await mutate('note.add',{leadId,...input});await pull();return res;},
+    async deleteNote(id){if(!remote.on)return offline;return mutate('note.delete',{id});},
     setLeadStatus(id,status){if(!remote.on)return;remote.leads.forEach(l=>{if(String(l.id)===String(id))l.status=status});mutate('lead.status',{id,status});},
     localDay,
     track(type,data={}){if(!remote.on)return;const row={type,...data,clientId:data.clientId||clientId(),at:new Date().toISOString()};remote.events.push(row);const {type:eventType,at,...rest}=row;mutate('event.add',{type:eventType,data:rest,at});},
