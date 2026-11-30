@@ -46,6 +46,14 @@
   };
 
   const split = s => String(s||'').split('|').filter(Boolean);
+  // Mock remarks for testing assumable detection. GLVAR24012 is the only listing that mentions an assumable loan.
+  // PrivateRemarks are agent-only: they are scanned for the keyword and never shown on the site.
+  const REMARKS = {
+    GLVAR24012: {
+      public: 'A fictional concept residence in Boulder City. ASSUMABLE 2.25% VA loan for a qualified buyer. Images, prices, features, and events are placeholders—not real properties or offers.',
+      agent: 'Seller\'s VA loan is assumable. Ask the listing agent for the servicer and assumption package.'
+    }
+  };
   const clone = v => JSON.parse(JSON.stringify(v));
 
   const BASE_PROPERTIES = ROWS.map((r,i) => ({
@@ -74,7 +82,7 @@
     SubdivisionName: r[15],
     Latitude: r[17],
     Longitude: r[18],
-    PublicRemarks: 'A fictional concept residence designed to illustrate the '+r[2]+' property-search experience. Images, prices, features, and events are placeholders—not real properties or offers.',
+    PublicRemarks: REMARKS[r[0]] ? REMARKS[r[0]].public : 'A fictional concept residence designed to illustrate the '+r[2]+' property-search experience. Images, prices, features, and events are placeholders—not real properties or offers.',
     DaysOnMarket: r[10],
     ListingContractDate: '2026-11-01',
     ModificationTimestamp: '2026-11-11T18:00:00Z',
@@ -467,7 +475,7 @@
         ElementarySchoolDistrict: 'Clark County School District', MiddleOrJuniorSchoolDistrict: 'Clark County School District',
         Directions: 'Mock directions for ' + base.City + '.', CrossStreet: 'Sample Ave', Elevation: 2000,
         MapCoordinate: base.Latitude + ',' + base.Longitude, MapCoordinateSource: 'Mock', MapURL: null,
-        PrivateRemarks: 'Mock agent-only remarks.', PrivateOfficeRemarks: 'Mock office-only remarks.', SyndicationRemarks: base.PublicRemarks,
+        PrivateRemarks: REMARKS[base.ListingKey] ? REMARKS[base.ListingKey].agent : 'Mock agent-only remarks.', PrivateOfficeRemarks: 'Mock office-only remarks.', SyndicationRemarks: base.PublicRemarks,
         AccessCode: null, LockBoxSerialNumber: null, LockBoxLocation: 'Front door',
         ShowingContactName: 'Janardhan Vangala', ShowingContactPhone: '702-215-1838', ShowingInstructions: 'Mock showing instructions.',
         ShowingAttendedYN: true, ShowingAdvanceNotice: 2, ShowingServiceName: 'ShowingTime',
@@ -538,14 +546,8 @@
   async function fetchTrestleMedia(){ return clone(MEDIA); }
   async function fetchTrestleOpenHouses(){ return clone(OPEN_HOUSES); }
 
+  // One assumable listing in the mock data. Keep in step with ASSUMABLE in worker.js.
   const SEED_ASSUMABLE = [
-    {unique_id:'AD-GLVAR24001',listing_key:'GLVAR24001',interest_rate:2.750,remaining_balance:598000,down_payment_required:177000,rental_restrictions:'Not known',balance_loan_term:312},
-    {unique_id:'AD-GLVAR24002',listing_key:'GLVAR24002',interest_rate:2.875,remaining_balance:712000,down_payment_required:null,rental_restrictions:'No',balance_loan_term:300},
-    {unique_id:'AD-GLVAR24004',listing_key:'GLVAR24004',interest_rate:3.125,remaining_balance:472000,down_payment_required:387000,rental_restrictions:'Yes',balance_loan_term:288},
-    {unique_id:'AD-GLVAR24005',listing_key:'GLVAR24005',interest_rate:3.250,remaining_balance:905000,down_payment_required:null,rental_restrictions:'Not known',balance_loan_term:336},
-    {unique_id:'AD-GLVAR24007',listing_key:'GLVAR24007',interest_rate:2.500,remaining_balance:402000,down_payment_required:97000,rental_restrictions:'No',balance_loan_term:324},
-    {unique_id:'AD-GLVAR24008',listing_key:'GLVAR24008',interest_rate:2.990,remaining_balance:455000,down_payment_required:null,rental_restrictions:'Not known',balance_loan_term:312},
-    {unique_id:'AD-GLVAR24010',listing_key:'GLVAR24010',interest_rate:2.625,remaining_balance:512000,down_payment_required:173000,rental_restrictions:'Yes',balance_loan_term:276},
     {unique_id:'AD-GLVAR24012',listing_key:'GLVAR24012',interest_rate:2.250,remaining_balance:468000,down_payment_required:null,rental_restrictions:'No',balance_loan_term:348}
   ];
   const SEED_CATEGORIES = [
@@ -561,18 +563,7 @@
   ];
   const yes = (key, field) => ({listing_key:key, field_id:field, value:'Yes'});
   const SEED_VALUES = [
-    {listing_key:'GLVAR24001',field_id:'fld-loan-program',value:'VA'},
-    {listing_key:'GLVAR24002',field_id:'fld-loan-program',value:'VA'},
-    {listing_key:'GLVAR24004',field_id:'fld-loan-program',value:'FHA'},
-    {listing_key:'GLVAR24005',field_id:'fld-loan-program',value:'VA'},
-    {listing_key:'GLVAR24007',field_id:'fld-loan-program',value:'FHA'},
-    {listing_key:'GLVAR24008',field_id:'fld-loan-program',value:'FHA'},
-    {listing_key:'GLVAR24010',field_id:'fld-loan-program',value:'VA'},
-    {listing_key:'GLVAR24012',field_id:'fld-loan-program',value:'VA'},
-    yes('GLVAR24001','fld-loan-verified'), yes('GLVAR24001','fld-servicer'), yes('GLVAR24001','fld-photos'),
-    yes('GLVAR24004','fld-loan-verified'), yes('GLVAR24004','fld-rate'),
-    yes('GLVAR24007','fld-loan-verified'), yes('GLVAR24007','fld-servicer'), yes('GLVAR24007','fld-rate'), yes('GLVAR24007','fld-balance'),
-    yes('GLVAR24012','fld-loan-verified')
+    {listing_key:'GLVAR24012',field_id:'fld-loan-program',value:'VA'}
   ];
   const SEED = {
     assumable_data: SEED_ASSUMABLE,
@@ -584,7 +575,7 @@
   let memory = null;
   let remote = false;
   let holding = false;
-  const emptyDb = () => ({ assumable_data: [], custom_categories: [], custom_fields: [], custom_values: [] });
+  const emptyDb = () => ({ assumable_data: [], custom_categories: [], custom_fields: [], custom_values: [], assumable_review: [], site_flags: {} });
   const offline = { ok:false, error:'The database is not connected.' };
   function readDb(){
     return remote && memory ? memory : emptyDb();
@@ -724,7 +715,12 @@
     return properties.map(p => {
       const photos = (byMedia[p.ListingKey] || []).slice().sort((a,b) => a.Order - b.Order).map(m => m.MediaURL);
       const face = SAMPLE_PRESENTATION[p.ListingKey] || {};
-      const row = db.assumable_data.find(r => r.listing_key === p.ListingKey) || null;
+      const loanRow = db.assumable_data.find(r => r.listing_key === p.ListingKey) || null;
+      // A detected listing shows as assumable only once it is posted (approved, or posted automatically).
+      // Listings with a loan row and no review row were added by hand and show as before.
+      const review = (db.assumable_review || []).find(r => r.listing_key === p.ListingKey) || null;
+      const held = !!(loanRow && review && review.review_status !== 'Posted' && review.review_status !== 'Posted automatically');
+      const row = held ? null : loanRow;
       const values = db.custom_values.filter(v => v.listing_key === p.ListingKey);
       const valueMap = {};
       values.forEach(v => { valueMap[v.field_id] = v.value; });
@@ -781,6 +777,9 @@
         yearsLeft: row && row.balance_loan_term != null ? row.balance_loan_term / 12 : null,
         loanType,
         badges,
+        assumableHeld: held,
+        reviewStatus: review ? review.review_status : null,
+        assumableVerified: !!(row && review && review.verified),
         verified: db.custom_fields.filter(f => f.category_id === 'cat-verification' && valueMap[f.id] === 'Yes').map(f => f.name),
         customValues: valueMap
       };
@@ -810,7 +809,9 @@
         assumable_data: data.assumable_data,
         custom_categories: data.custom_categories,
         custom_fields: data.custom_fields,
-        custom_values: data.custom_values
+        custom_values: data.custom_values,
+        assumable_review: data.assumable_review || [],
+        site_flags: data.site_flags || {}
       };
       remote = true;
       DataPorts.mode = 'database';
@@ -826,7 +827,23 @@
     fetchTrestleOpenHouses,
     fetchTrestleMembers,
     trestleSchema: { Property: clone(TRESTLE_PROPERTY_FIELDS), Member: clone(TRESTLE_MEMBER_FIELDS) },
+    /** Raw mock Trestle records, read synchronously by the admin Database screen. */
+    trestleRecords(){
+      return { Property: clone(PROPERTIES), Member: clone(MEMBERS.map(m => expandMember(m))) };
+    },
     db: SiteDatabase,
+    /** Listing fields the server scans for the assumable keyword. Agent remarks go only to the admin scan. */
+    async feedForScan(){
+      const props = await fetchTrestleProperties();
+      // TESTING ONLY (mock feed): the one mock assumable listing uses the Email from Admin → Configuration
+      // as its listing agent's email, so test agent emails land in the same test inbox. Real Trestle listings are not affected.
+      const testEmail = window.MockAPI && MockAPI.flag ? MockAPI.flag('outreach_email') : null;
+      return props.map(p => ({ ListingKey: p.ListingKey, ListingId: p.ListingId, StandardStatus: p.StandardStatus, ListPrice: p.ListPrice,
+        UnparsedAddress: p.UnparsedAddress, City: p.City, PublicRemarks: p.PublicRemarks, PrivateRemarks: p.PrivateRemarks,
+        ListAgentFullName: p.ListAgentFullName, ListAgentFirstName: p.ListAgentFirstName,
+        ListAgentEmail: REMARKS[p.ListingKey] && testEmail ? testEmail : p.ListAgentEmail }));
+    },
+    verifiedDefinition(){ return (readDb().site_flags || {}).verified_definition || 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.'; },
     catalog,
     loadCatalog,
     connect,

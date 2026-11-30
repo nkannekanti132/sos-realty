@@ -3,6 +3,19 @@
  * Serves the site through the ASSETS binding and stores our tables in D1.
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
+import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
+  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured } from './assumable-automation.js';
+import { APP_SECRETS } from './app-secrets.js';
+import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
+
+// Keys come from Cloudflare secrets first, then from app-secrets.js.
+function withSecrets(env) {
+  const out = Object.create(env);
+  for (const [key, value] of Object.entries(APP_SECRETS)) {
+    if (!env[key] && value) Object.defineProperty(out, key, { value, enumerable: true });
+  }
+  return out;
+}
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS assumable_data (
     unique_id TEXT PRIMARY KEY, listing_key TEXT UNIQUE NOT NULL, interest_rate REAL,
@@ -34,17 +47,14 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
-    category TEXT, client TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`
+    category TEXT, client TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  ...AUTOMATION_SCHEMA,
+  ...CRM_SCHEMA
 ];
 
+// Mock data: one assumable listing, so the detection and review flow can be tested end to end.
+// GLVAR24012 is also the only mock listing whose remarks mention an assumable loan (see data-source.js).
 const ASSUMABLE = [
-  ['AD-GLVAR24001','GLVAR24001',2.75,598000,177000,'Not known',312],
-  ['AD-GLVAR24002','GLVAR24002',2.875,712000,null,'No',300],
-  ['AD-GLVAR24004','GLVAR24004',3.125,472000,387000,'Yes',288],
-  ['AD-GLVAR24005','GLVAR24005',3.25,905000,null,'Not known',336],
-  ['AD-GLVAR24007','GLVAR24007',2.5,402000,97000,'No',324],
-  ['AD-GLVAR24008','GLVAR24008',2.99,455000,null,'Not known',312],
-  ['AD-GLVAR24010','GLVAR24010',2.625,512000,173000,'Yes',276],
   ['AD-GLVAR24012','GLVAR24012',2.25,468000,null,'No',348]
 ];
 const CATEGORIES = [['cat-verification','Verification','check','Verified','Shows on the public card when any field in this category is set.']];
@@ -57,14 +67,7 @@ const FIELDS = [
   ['fld-photos','cat-verification','Photos verified','yes_no']
 ];
 const VALUES = [
-  ['GLVAR24001','fld-loan-program','VA'],['GLVAR24002','fld-loan-program','VA'],
-  ['GLVAR24004','fld-loan-program','FHA'],['GLVAR24005','fld-loan-program','VA'],
-  ['GLVAR24007','fld-loan-program','FHA'],['GLVAR24008','fld-loan-program','FHA'],
-  ['GLVAR24010','fld-loan-program','VA'],['GLVAR24012','fld-loan-program','VA'],
-  ['GLVAR24001','fld-loan-verified','Yes'],['GLVAR24001','fld-servicer','Yes'],['GLVAR24001','fld-photos','Yes'],
-  ['GLVAR24004','fld-loan-verified','Yes'],['GLVAR24004','fld-rate','Yes'],
-  ['GLVAR24007','fld-loan-verified','Yes'],['GLVAR24007','fld-servicer','Yes'],['GLVAR24007','fld-rate','Yes'],['GLVAR24007','fld-balance','Yes'],
-  ['GLVAR24012','fld-loan-verified','Yes']
+  ['GLVAR24012','fld-loan-program','VA']
 ];
 const USERS = [
   [1,'Janardhan Vangala','admin@sosrealty.demo','Admin@2026','admin','(702) 215-1838','2026-09-01T16:00:00Z'],
@@ -135,6 +138,7 @@ async function migrate(env) {
   if (migrated) return;
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
+  await crmMigrate(env);
   migrated = true;
 }
 async function ensure(env) {
@@ -154,6 +158,7 @@ async function ensure(env) {
   const seeded = new Date().toISOString();
   for (const row of TASKS) stmts.push(env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...row, seeded, seeded));
   for (const row of LEADS) stmts.push(env.DB.prepare("INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, 1)").bind(...row));
+  stmts.push(...crmSeed(env, seeded));
   if (stmts.length) await env.DB.batch(stmts);
 }
 async function currentUser(env, request) {
@@ -170,7 +175,7 @@ async function readState(env, request) {
     env.DB.prepare('SELECT * FROM custom_fields').all(),
     env.DB.prepare('SELECT * FROM custom_values').all(),
     env.DB.prepare('SELECT id, name, email, role, phone, created_at FROM users ORDER BY id').all(),
-    env.DB.prepare('SELECT * FROM leads ORDER BY submitted_at DESC').all(),
+    Promise.resolve(null),
     user
       ? env.DB.prepare('SELECT home_id FROM favorites WHERE user_id = ?').bind(user.id).all()
       : env.DB.prepare('SELECT home_id FROM favorites WHERE client_id = ? AND user_id IS NULL').bind(client).all(),
@@ -184,6 +189,8 @@ async function readState(env, request) {
   ]);
   const isAdmin = !!user && user.role === 'admin';
   const tasks = isAdmin ? await env.DB.prepare('SELECT * FROM tasks ORDER BY due_date IS NULL, due_date, created_at').all() : { results: [] };
+  const automation = await automationState(env, isAdmin);
+  const crm = await crmState(env, isAdmin);
   const num = v => v == null ? null : Number(v);
   return {
     mode: 'database',
@@ -193,16 +200,18 @@ async function readState(env, request) {
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
     custom_values: values.results,
     users: users.results.map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at })),
-    leads: leads.results.map(r => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, intent: r.intent, source: r.source, home: r.home, message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample })),
+    leads: crm.leads,
+    crm: crm.crm,
     favorites: favorites.results.map(r => r.home_id),
     savedSearches: searches.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, createdAt: r.created_at })),
     alerts: alerts.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, active: !!r.active, createdAt: r.created_at })),
     events: events.results.map(r => ({ type: r.type, ...(r.payload ? JSON.parse(r.payload) : {}), at: r.created_at })).reverse(),
-    tasks: tasks.results.map(taskOut)
+    tasks: tasks.results.map(taskOut),
+    ...automation
   };
 }
 function taskOut(r) {
-  return { id: r.id, task: r.task, owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
 }
 function cleanTask(input) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
@@ -229,6 +238,8 @@ async function mutate(env, request, body) {
   const admin = user && user.role === 'admin';
   const { action, payload = {} } = body || {};
   const own = owner(user, client);
+  const crmResult = await crmAction(env, { user, client, admin }, action, payload);
+  if (crmResult) return crmResult;
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;
@@ -301,14 +312,8 @@ async function mutate(env, request, body) {
     return json({ ok: true });
   }
   if (action === 'lead.add') {
-    const id = payload.id || ('L-' + Date.now());
-    await env.DB.prepare('INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)').bind(id, payload.name || '', payload.email || '', payload.phone || '', payload.intent || 'info', payload.source || '', payload.home || '—', payload.message || '', payload.status || 'New', payload.submittedAt || new Date().toISOString()).run();
-    return json({ ok: true, id });
-  }
-  if (action === 'lead.status') {
-    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    await env.DB.prepare('UPDATE leads SET status = ? WHERE id = ?').bind(payload.status, String(payload.id)).run();
-    return json({ ok: true });
+    const res = await captureLead(env, payload, user, client);
+    return json({ ok: true, ...res });
   }
   if (action === 'favorite.toggle') {
     const homeId = Number(payload.homeId);
@@ -352,7 +357,7 @@ async function mutate(env, request, body) {
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, now, now).run();
+    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, lead_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, lead_id = COALESCE(excluded.lead_id, tasks.lead_id), updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, payload.leadId ? String(payload.leadId) : null, now, now).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     return json({ ok: true, task: taskOut(row) });
   }
@@ -360,6 +365,44 @@ async function mutate(env, request, body) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     await env.DB.prepare('DELETE FROM tasks WHERE id = ?').bind(String(payload.id)).run();
     return json({ ok: true });
+  }
+  if (action === 'assumable.scan') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const summary = await scanListings(env, payload.listings, user.name + ' (admin portal)');
+    return json({ ok: true, summary });
+  }
+  if (action === 'feed.pull') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (!feedConfigured(env)) return json({ ok: true, notConnected: true });
+    const res = await runScheduled(env, user.name + ' (Pull live feed now)');
+    if (res.skipped) return json({ ok: false, error: res.skipped }, 409);
+    if (res.error) return json({ ok: false, error: 'The feed pull failed: ' + res.error }, 502);
+    return json({ ok: true, summary: res });
+  }
+  if (action === 'assumable.review') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const res = await reviewAction(env, user, payload);
+    return json(res, res.ok ? 200 : 400);
+  }
+  if (action === 'flag.save' || action === 'flag.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const res = action === 'flag.save' ? await saveFlag(env, user, payload.key, payload.value) : await resetFlag(env, user, payload.key);
+    return json(res, res.ok ? 200 : 400);
+  }
+  if (action === 'automation.dismiss') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (payload.all) await env.DB.prepare('UPDATE automation_errors SET dismissed = 1').run();
+    else await env.DB.prepare('UPDATE automation_errors SET dismissed = 1 WHERE id = ?').bind(Number(payload.id)).run();
+    return json({ ok: true });
+  }
+  if (action === 'alert.test') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const res = await sendTestAlert(env);
+    return json(res, res.ok ? 200 : 400);
+  }
+  if (action === 'gmail.disconnect') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    return json(await gmailDisconnect(env, user));
   }
   if (action === 'event.add') {
     await env.DB.prepare('INSERT INTO events (type, payload, created_at) VALUES (?, ?, ?)').bind(payload.type || 'view', JSON.stringify(payload.data || {}), payload.at || new Date().toISOString()).run();
@@ -370,7 +413,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users'].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -396,11 +439,41 @@ async function signUp(env, request, body) {
   await env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, name, email, await hashPassword(body.password), 'user', body.phone || '', created).run();
   const sid = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, id, created).run();
+  await leadFromSignUp(env, { id, name, email, phone: body.phone || '' }, cookie(request, 'sos_client'));
   return json({ ok: true, user: { id, name, email, role: 'user', phone: body.phone || '', createdAt: created } }, 200, [setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request)]);
 }
 
+// Google sends the admin back here after they allow Gmail access.
+async function gmailRoute(env, request, url) {
+  const back = status => new Response(null, { status: 302, headers: { location: '/?gmail=' + encodeURIComponent(status) + '#studio/admin' } });
+  const user = await currentUser(env, request);
+  if (!user || user.role !== 'admin') return back('admins-only');
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return back('not-set-up');
+  if (url.pathname === '/api/gmail/connect') {
+    const state = crypto.randomUUID();
+    const hint = (await env.DB.prepare("SELECT value FROM settings WHERE key = 'outreach_email'").first())?.value || 'realtorjanardhan@gmail.com';
+    return new Response(null, { status: 302, headers: { location: gmailConnectUrl(env, url.origin, state, hint), 'Set-Cookie': setCookie('sos_gmail_state', state, 600, true, request) } });
+  }
+  const clear = setCookie('sos_gmail_state', '', 0, true, request);
+  const done = status => { const r = back(status); r.headers.append('Set-Cookie', clear); return r; };
+  if (url.searchParams.get('error')) return done('declined');
+  if (!url.searchParams.get('state') || url.searchParams.get('state') !== cookie(request, 'sos_gmail_state')) return done('expired');
+  try {
+    await gmailCallback(env, url.origin, url.searchParams.get('code') || '', user);
+    return done('connected');
+  } catch (err) {
+    await recordErrors(env, null, [{ automation: 'Gmail connection', listing: null, message: err.message || String(err) }]);
+    return done('failed');
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async scheduled(event, rawEnv, ctx) {
+    const env = withSecrets(rawEnv);
+    ctx.waitUntil((async () => { await ensure(env); await runScheduled(env); })());
+  },
+  async fetch(request, rawEnv) {
+    const env = withSecrets(rawEnv);
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
@@ -418,7 +491,19 @@ export default {
         if (sid) await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sid).run();
         return json({ ok: true }, 200, [setCookie('sos_session', '', 0, true, request)]);
       }
-      if (url.pathname === '/api/mutate' && request.method === 'POST') return mutate(env, request, await request.json());
+      if ((url.pathname === '/api/gmail/connect' || url.pathname === '/api/gmail/callback') && request.method === 'GET') return gmailRoute(env, request, url);
+      if (url.pathname === '/api/mutate' && request.method === 'POST') {
+        const body = await request.json();
+        try {
+          return await mutate(env, request, body);
+        } catch (error) {
+          // Automation actions report their failures by email as well.
+          if (body && /^(assumable\.|flag\.|alert\.|gmail\.)/.test(String(body.action))) {
+            await recordErrors(env, null, [{ automation: 'Admin action ' + body.action, listing: body.payload && (body.payload.key || body.payload.listingKey) || null, message: error.message || String(error) }]).catch(() => {});
+          }
+          throw error;
+        }
+      }
       if (url.pathname === '/api/reset' && request.method === 'POST') return resetDatabase(env, request);
       return json({ ok: false, error: 'Not found.' }, 404);
     } catch (error) {

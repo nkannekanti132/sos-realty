@@ -1,4 +1,10 @@
 worker.js
+assumable-automation.js
+crm.js
+app-secrets.js
+.dev.vars
+start-local.bat
+start-site.bat
 schema.sql
 wrangler.jsonc
 .git

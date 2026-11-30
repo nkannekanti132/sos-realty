@@ -7,6 +7,10 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
   },
+  // Pulls the live Trestle feed and scans it for assumable listings once a day at 14:00 UTC
+  // (6:00 AM Pacific in winter, 7:00 AM in summer), once TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET are set.
+  // Admins can also force a pull from Admin → Assumable for review → Pull live feed now.
+  "triggers": { "crons": ["0 14 * * *"] },
   "d1_databases": [
     {
       "binding": "DB",
