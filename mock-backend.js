@@ -178,6 +178,7 @@
     async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});if(!res||res.ok===false)await pull();return res;},
     /* ---------- CRM (admin only; the worker refuses everyone else) ---------- */
     LEAD_TYPES:['Buyer','Seller','Buyer & seller','Renter','Investor'],
+    TRANSACTION_TYPES:['Home','Loan','Both Home and Loans'],
     NOTE_KINDS:[['call','Call'],['email','Email'],['text','Text'],['meeting','Meeting'],['note','Note']],
     NOTE_OUTCOMES:{call:['Connected','Left voicemail','No answer','Wrong number'],email:['Sent','Replied','Bounced'],text:['Sent','Replied'],meeting:['Completed','Rescheduled','No-show'],note:[]},
     async leadDetail(id){if(!remote.on)return offline;return mutate('lead.detail',{id});},
