@@ -577,9 +577,9 @@
         <button type="button" class="adm-mini ghost" data-action="crm-bulk-task">Add task</button><button type="button" class="adm-mini ghost" data-action="crm-bulk-tag">Add tag</button><button type="button" class="adm-mini ghost" data-action="crm-bulk-archive" data-on="${A.crmShow==='archived'?'0':'1'}">${A.crmShow==='archived'?'Restore':'Archive'}</button><button type="button" class="adm-link" data-action="crm-bulk-clear">Clear selection</button></div>`:''}
       <div class="adm-table-wrap"><table class="adm-table crm-table"><thead><tr><th class="crm-check"><input type="checkbox" data-crm-all ${allPicked?'checked':''} aria-label="Select all shown leads"></th><th>Lead</th><th>Type</th><th>Transaction</th><th>Stage</th><th>Score</th><th>Source</th><th>Last activity</th><th>Next follow-up</th><th>Tags</th></tr></thead><tbody>
       ${ls.map(l=>`<tr class="${sel.has(l.id)?'picked':''}"><td class="crm-check"><input type="checkbox" data-crm-sel="${esc(l.id)}" ${sel.has(l.id)?'checked':''} aria-label="Select ${esc(l.name||l.email)}"></td>
-        <td><div class="crm-lead-cell"><button type="button" class="crm-star ${l.starred?'on':''}" data-action="crm-star" data-id="${esc(l.id)}" aria-pressed="${l.starred}" aria-label="${l.starred?'Unstar':'Star'} ${esc(l.name||l.email)}">★</button><button type="button" class="crm-name" data-action="crm-open" data-id="${esc(l.id)}"><b>${esc(l.name||'Unnamed lead')}</b><small>${esc(l.email||'')}${l.phone?' · '+esc(l.phone):''}</small></button>${l.registered?'<span class="crm-reg" title="Has a website account">Account</span>':''}${l.archived?'<span class="crm-reg">Archived</span>':''}</div></td>
-        <td>${esc(l.type)}</td><td>${l.transactionType?`<span class="crm-txn">${esc(l.transactionType)}</span>`:'<span class="adm-muted">—</span>'}</td><td>${crmStageSel(l)}</td><td>${crmHeat(l)}</td><td>${esc(String(l.source||'—').replace(/-/g,' '))}${l.sample?' <small class="adm-muted">sample</small>':''}</td>
-        <td>${esc(crmRel(l.lastActivity))}${l.assignedTo?`<small class="adm-muted">${esc(l.assignedTo)}</small>`:''}</td><td>${crmDue(l)}</td><td>${crmTags(l)}</td></tr>`).join('')||`<tr><td colspan="10" class="adm-empty">${all.length?'No leads match these filters.':'No leads yet. They arrive from the site’s forms and sign-ups, or use Add lead.'}</td></tr>`}
+        <td data-sort="${esc(String(l.name||l.email||'').toLowerCase())}"><div class="crm-lead-cell"><button type="button" class="crm-star ${l.starred?'on':''}" data-action="crm-star" data-id="${esc(l.id)}" aria-pressed="${l.starred}" aria-label="${l.starred?'Unstar':'Star'} ${esc(l.name||l.email)}">★</button><button type="button" class="crm-name" data-action="crm-open" data-id="${esc(l.id)}"><b>${esc(l.name||'Unnamed lead')}</b><small>${esc(l.email||'')}${l.phone?' · '+esc(l.phone):''}</small></button>${l.registered?'<span class="crm-reg" title="Has a website account">Account</span>':''}${l.archived?'<span class="crm-reg">Archived</span>':''}</div></td>
+        <td>${esc(l.type)}</td><td>${l.transactionType?`<span class="crm-txn">${esc(l.transactionType)}</span>`:'<span class="adm-muted">—</span>'}</td><td>${crmStageSel(l)}</td><td data-sort="${l.score||0}">${crmHeat(l)}</td><td>${esc(String(l.source||'—').replace(/-/g,' '))}${l.sample?' <small class="adm-muted">sample</small>':''}</td>
+        <td data-sort="${esc(l.lastActivity||'')}">${esc(crmRel(l.lastActivity))}${l.assignedTo?`<small class="adm-muted">${esc(l.assignedTo)}</small>`:''}</td><td data-sort="${esc(l.nextFollowUp||'')}">${crmDue(l)}</td><td>${crmTags(l)}</td></tr>`).join('')||`<tr><td colspan="10" class="adm-empty">${all.length?'No leads match these filters.':'No leads yet. They arrive from the site’s forms and sign-ups, or use Add lead.'}</td></tr>`}
       </tbody></table></div><p class="adm-foot">${ls.length} of ${all.length} leads · Score is based on site activity in the last 90 days.</p>`;}
 
   /* ---------- Pipeline board ---------- */
@@ -750,7 +750,7 @@
     const editing=A.taskEdit==='new'?{owner:me?.name||'',priority:'3',frequency:'One-time',status:'Not started'}:null;
     const taskRow=t=>{const open=A.taskEdit===t.id;return `<tr class="${open?'is-editing':''}${t.status==='Done'?' tk-done':''}"><td class="tk-name"><b>${esc(t.task)}</b></td><td>${esc(t.owner||'—')}</td><td>${esc(t.subOwner||'—')}</td><td><span class="tk-pri pri-${slug(t.priority)}">${esc(t.priority)}</span></td><td>${esc(t.frequency)}</td>
         <td><select class="adm-lead-st tk-st-${slug(t.status)}" data-task-status="${esc(t.id)}" aria-label="Status for ${esc(t.task)}">${MockAPI.TASK_STATUSES.map(s=>`<option ${s===t.status?'selected':''}>${s}</option>`).join('')}</select></td>
-        <td>${taskDue(t)}</td><td>${esc(t.category||'—')}</td><td>${leadOf(t)?`<button type="button" class="tk-lead" data-action="crm-open-task-lead" data-id="${esc(t.leadId)}" title="Open this lead in the CRM"><span>Lead</span>${esc(leadOf(t).name||leadOf(t).email)}</button>`:esc(t.client||'—')}</td><td class="adm-edit-col"><button type="button" class="adm-mini" data-action="adm-task-edit" data-id="${open?'':esc(t.id)}">${open?'Close':'Edit'}</button></td></tr>${open?taskForm(t):''}`;};
+        <td data-sort="${esc(t.dueDate||'')}">${taskDue(t)}</td><td>${esc(t.category||'—')}</td><td data-sort="${esc(String(leadOf(t)?.name||t.client||'').toLowerCase())}">${leadOf(t)?`<button type="button" class="tk-lead" data-action="crm-open-task-lead" data-id="${esc(t.leadId)}" title="Open this lead in the CRM"><span>Lead</span>${esc(leadOf(t).name||leadOf(t).email)}</button>`:esc(t.client||'—')}</td><td class="adm-edit-col"><button type="button" class="adm-mini" data-action="adm-task-edit" data-id="${open?'':esc(t.id)}">${open?'Close':'Edit'}</button></td></tr>${open?taskForm(t):''}`;};
     return `<form class="adm-filters" id="admTaskFilters"><label class="adm-search"><input name="taskQ" value="${esc(A.taskQ)}" placeholder="Search task, owner, client…" aria-label="Search tasks"></label>
       ${sel('taskSt','Status',[['','Any status'],['open','Open (not done)'],['overdue','Overdue'],...MockAPI.TASK_STATUSES.map(s=>[s,s])])}
       ${sel('taskPri','Priority',[['','Any priority'],...MockAPI.TASK_PRIORITIES.map(s=>[s,'Priority '+s])])}
@@ -836,6 +836,64 @@
     return `<section class="adm"><aside class="adm-side"><div class="adm-me"><span class="hdr-avatar">${esc(initials(u.name))}</span><span><b>${esc(u.name)}</b><small>Administrator</small></span></div><nav>${tabs.map(([k,l,i])=>`<button data-action="adm-tab" data-tab="${k}" class="${A.tab===k?'on':''}">${i}<span>${l}</span>${k==='leads'&&newLeads?`<b>${newLeads}</b>`:''}${k==='review'&&newReview?`<b title="Waiting for review">${newReview}</b>`:''}${k==='config'&&autoErrors?`<b class="late" title="Automation errors">${autoErrors}</b>`:''}${k==='tasks'&&lateTasks?`<b class="late" title="Overdue tasks">${lateTasks}</b>`:''}</button>`).join('')}</nav><button class="adm-out" data-action="sign-out">${ICON.out}<span>Sign out</span></button></aside>
       <div class="adm-main"><header class="adm-top"><div><span class="studio-eyebrow">ADMIN · DATABASE</span><h1>${title}</h1></div><div class="adm-top-actions">${A.tab==='overview'?`<div class="adm-range" role="group" aria-label="Date range">${[7,30,90].map(d=>`<button data-action="adm-range" data-d="${d}" class="${A.range===d?'on':''}">${d} days</button>`).join('')}</div>`:''}${A.tab==='listings'?`<button class="adm-mini" data-action="adm-export" data-coll="listings">Export CSV</button>`:''}<button class="adm-mini" data-go="search">View site ↗</button></div></header><div id="admBody">${admBody()}</div>
       <p class="adm-foot">${DataPorts.mode==='database'?'Connected to the database. Assumable edits, users, leads, favorites, searches, alerts, and traffic are saved there. Listing facts come from the Trestle feed.':'The database is not connected. Listing facts still come from the Trestle feed.'}</p></div></section>`;}
+  /* ===== Admin tables: click a header to sort, drag a header edge to resize =====
+     Works on every table.adm-table. Sort and widths are remembered per table, so they
+     survive repaints. Click a header three times to go back to the original order.
+     Double-click a resize handle to reset that table's column widths. */
+  const TBL={sort:(()=>{try{return JSON.parse(localStorage.getItem('sos-tbl-sort')||'{}');}catch{return {};}})()};
+  const tblKey=t=>(A.tab||'admin')+':'+[...t.classList].filter(c=>c!=='adm-table'&&c!=='is-resized').join('.')+':'+t.querySelectorAll('thead th').length;
+  const tblSaveSort=()=>{try{localStorage.setItem('sos-tbl-sort',JSON.stringify(TBL.sort));}catch{}};
+  const tblWidths=k=>{try{return JSON.parse(localStorage.getItem('sos-colw:'+k)||'null');}catch{return null;}};
+  const MONTHS={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+  function tblValue(td){if(!td)return null;
+    if(td.dataset.sort!=null&&td.dataset.sort!=='')return /^-?\d+(\.\d+)?$/.test(td.dataset.sort)?Number(td.dataset.sort):td.dataset.sort.toLowerCase();
+    const sel=td.querySelector('select');let s=sel?(sel.selectedOptions[0]?.textContent||sel.value):(td.querySelector('input[type=checkbox]')?(td.querySelector('input[type=checkbox]').checked?'1':'0'):td.textContent);
+    s=String(s||'').replace(/\s+/g,' ').trim();if(!s||s==='—'||s==='-')return null;
+    const rel=s.match(/^(just now)|^(\d+)\s*(min|h|d)\s+ago/i);if(rel)return rel[1]?0:-Number(rel[2])*({min:1,h:60,d:1440}[rel[3].toLowerCase()]);
+    if(/^\d{4}-\d{2}-\d{2}/.test(s))return Date.parse(s);
+    const md=s.match(/(?:^|\s|·)\s*([A-Za-z]{3})[a-z]*\.? (\d{1,2})(?:, (\d{4}))?/);if(md&&MONTHS[md[1].toLowerCase()]!=null){const y=md[3]?Number(md[3]):new Date().getFullYear();return new Date(y,MONTHS[md[1].toLowerCase()],Number(md[2])).getTime();}
+    const num=s.match(/^[-+]?\$?\s?[\d,]+(\.\d+)?\s?%?$/);if(num)return Number(s.replace(/[^\d.-]/g,''));
+    return s.toLowerCase();}
+  function tblSort(table,col,dir){const body=table.tBodies[0];if(!body)return;
+    const rows=[...body.rows],sections=[],pinned=[];let cur=null,last=null;
+    rows.forEach(r=>{const one=r.cells.length===1&&r.cells[0].colSpan>1;
+      if(r.classList.contains('tk-group')){cur={head:r,blocks:[]};sections.push(cur);last=null;return;}
+      if(one||r.classList.contains('adm-edit-row')){if(last)last.rows.push(r);else pinned.push(r);return;}
+      if(!cur){cur={head:null,blocks:[]};sections.push(cur);}
+      last={rows:[r],orig:Number(r.dataset.tblOrig||0),val:tblValue(r.cells[col])};cur.blocks.push(last);});
+    const cmp=(a,b)=>{if(!dir)return a.orig-b.orig;const x=a.val,y=b.val;if(x==null&&y==null)return a.orig-b.orig;if(x==null)return 1;if(y==null)return -1;
+      const c=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),undefined,{numeric:true});return (c||a.orig-b.orig)*(c?dir:1);};
+    const frag=document.createDocumentFragment();pinned.forEach(r=>frag.appendChild(r));
+    sections.forEach(s=>{if(s.head)frag.appendChild(s.head);s.blocks.sort(cmp).forEach(b=>b.rows.forEach(r=>frag.appendChild(r)));});
+    body.appendChild(frag);
+    [...table.tHead.rows[0].cells].forEach((th,i)=>{if(th.dataset.sortable)th.setAttribute('aria-sort',i===col&&dir?(dir>0?'ascending':'descending'):'none');});}
+  function tblApplyWidths(table,ws){const ths=[...table.tHead.rows[0].cells];if(!ws||ws.length!==ths.length)return;
+    ths.forEach((th,i)=>{th.style.width=ws[i]+'px';});table.style.width=ws.reduce((a,b)=>a+b,0)+'px';table.classList.add('is-resized');}
+  function tblEnhance(table){if(table.dataset.enh||!table.tHead||!table.tBodies[0])return;table.dataset.enh='1';
+    const key=tblKey(table),ths=[...table.tHead.rows[0].cells];
+    [...table.tBodies[0].rows].forEach((r,i)=>{r.dataset.tblOrig=i;});
+    ths.forEach((th,i)=>{
+      const label=th.textContent.trim(),interactive=th.querySelector('input,button,select,a');
+      if(label&&!interactive){th.dataset.sortable='1';th.setAttribute('aria-sort','none');
+        const b=document.createElement('button');b.type='button';b.className='th-sort';b.innerHTML=th.innerHTML+'<span class="th-arrow" aria-hidden="true"></span>';b.title='Sort by '+label;
+        th.innerHTML='';th.appendChild(b);
+        b.addEventListener('click',()=>{const st=TBL.sort[key],dir=!st||st.col!==i?1:st.dir===1?-1:0;if(dir)TBL.sort[key]={col:i,dir};else delete TBL.sort[key];tblSaveSort();tblSort(table,i,dir);});}
+      if(i===ths.length-1)return;
+      const g=document.createElement('span');g.className='col-grip';g.tabIndex=0;g.setAttribute('role','separator');g.setAttribute('aria-orientation','vertical');g.setAttribute('aria-label','Resize '+(label||'column')+' column');g.title='Drag to resize. Double-click to reset widths.';
+      th.appendChild(g);
+      const freeze=()=>{if(table.classList.contains('is-resized'))return;const ws=ths.map(x=>Math.round(x.getBoundingClientRect().width));tblApplyWidths(table,ws);};
+      const save=()=>{try{localStorage.setItem('sos-colw:'+key,JSON.stringify(ths.map(x=>Math.round(parseFloat(x.style.width)||x.getBoundingClientRect().width))));}catch{}};
+      const setW=w=>{const nw=Math.max(48,Math.round(w));th.style.width=nw+'px';table.style.width=ths.reduce((a,x)=>a+(parseFloat(x.style.width)||x.getBoundingClientRect().width),0)+'px';};
+      g.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();freeze();const x0=e.clientX,w0=parseFloat(th.style.width);g.setPointerCapture(e.pointerId);table.classList.add('is-resizing');
+        const move=ev=>setW(w0+ev.clientX-x0),up=()=>{g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);table.classList.remove('is-resizing');save();};
+        g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);});
+      g.addEventListener('click',e=>e.stopPropagation());
+      g.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();freeze();setW(parseFloat(th.style.width)+(e.key==='ArrowRight'?16:-16));save();});
+      g.addEventListener('dblclick',e=>{e.stopPropagation();try{localStorage.removeItem('sos-colw:'+key);}catch{}ths.forEach(x=>{x.style.width='';});table.style.width='';table.classList.remove('is-resized');});});
+    tblApplyWidths(table,tblWidths(key));
+    const st=TBL.sort[key];if(st&&st.col<ths.length)tblSort(table,st.col,st.dir);}
+  const tblScan=()=>document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);
+  if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
   function toCSV(rows){if(!rows.length)return '';const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))],cell=v=>{const s=Array.isArray(v)?v.join('; '):v&&typeof v==='object'?JSON.stringify(v):String(v??'');return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;};return [keys.join(','),...rows.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\n');}

@@ -159,3 +159,19 @@
 .tk-lead:hover{text-decoration:underline}
 .tk-lead:focus-visible{outline:2px solid #c9a24e;outline-offset:2px;border-radius:4px}
 .crm-txn{display:inline-block;padding:1px 8px;border-radius:999px;background:#eef1f6;color:#0a1830;font:600 12px 'DM Sans',sans-serif;white-space:nowrap}
+/* Sortable, resizable admin tables */
+.adm-table th .th-sort{all:unset;display:inline-flex;align-items:center;gap:4px;cursor:pointer;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;max-width:100%}
+.adm-table th .th-sort:hover{color:#0a1830}
+.adm-table th .th-sort:focus-visible{outline:2px solid #c9a24e;outline-offset:2px;border-radius:3px}
+.adm-table th .th-arrow{display:inline-block;width:10px;font-size:10px;color:#c9a24e}
+.adm-table th[aria-sort=ascending] .th-arrow::after{content:"\25B2"}
+.adm-table th[aria-sort=descending] .th-arrow::after{content:"\25BC"}
+.adm-table th[aria-sort=ascending],.adm-table th[aria-sort=descending]{color:#0a1830}
+.adm-table th .col-grip{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:2;touch-action:none}
+.adm-table th .col-grip::after{content:"";position:absolute;top:25%;bottom:25%;left:4px;width:1px;background:#e0d9ca}
+.adm-table th .col-grip:hover::after,.adm-table th .col-grip:focus-visible::after,.adm-table.is-resizing .col-grip::after{top:0;bottom:0;width:2px;left:3px;background:#c9a24e}
+.adm-table th .col-grip:focus-visible{outline:none}
+.adm-table.is-resized{table-layout:fixed}
+.adm-table.is-resized td,.adm-table.is-resized th{overflow:hidden;text-overflow:ellipsis}
+.adm-table.is-resized td{overflow-wrap:anywhere}
+.adm-table.is-resizing{user-select:none;cursor:col-resize}
