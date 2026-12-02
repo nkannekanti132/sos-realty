@@ -239,3 +239,13 @@
 .pc-down{color:#b3261e;font-weight:600}.pc-up{color:#1f7a52;font-weight:600}
 .pc-src{margin:0 0 12px;font-size:13px}
 .pc-all{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}
+/* Turnkey rentals */
+.tr-table td.tr-snip{min-width:260px}
+.tr-ai{display:inline-block;font-weight:700;font-size:12px;padding:2px 8px;border-radius:99px}.tr-ai.yes{background:#e7f3ec;color:#1f7a52}.tr-ai.no{background:#f6e5e2;color:#9a3324}
+.tr-table td small,.tr-public td small{display:block;font-size:11.5px;color:#7a7366;font-weight:400}
+.tr-edit-row td{background:#faf7f0}
+.tr-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.tr-form label{display:flex;flex-direction:column;font-size:12px;font-weight:600;gap:4px}.tr-form label.wide{flex:1;min-width:240px}
+.tr-form input{padding:7px 9px;border:1px solid #d9d3c5;border-radius:8px;font:inherit}
+.tr-form small{flex-basis:100%}
+.tr-note{max-width:980px;margin:18px auto 0;font-size:13px;line-height:1.55;color:#5d5648}
+.asl-cta{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:18px 0 8px}.asl-cta button{padding:10px 18px;border-radius:999px;border:1px solid #c9a14a;background:#fff;color:#0a1830;font:600 14px 'DM Sans',sans-serif;cursor:pointer}.asl-cta button:first-child{background:#0a1830;color:#fff;border-color:#0a1830}

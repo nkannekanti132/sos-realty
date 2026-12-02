@@ -52,7 +52,30 @@
     GLVAR24012: {
       public: 'A fictional concept residence in Boulder City. ASSUMABLE 2.25% VA loan for a qualified buyer. Images, prices, features, and events are placeholders—not real properties or offers.',
       agent: 'Seller\'s VA loan is assumable. Ask the listing agent for the servicer and assumption package.'
+    },
+    // Mock tenant / lease wording for testing the turnkey rentals scan.
+    GLVAR24003: {
+      public: 'Tenant occupied through 06/30/2027 at $2,650/month, a turnkey rental in Las Vegas. A fictional concept residence; images, prices, features, and events are placeholders—not real properties or offers.',
+      agent: 'Tenant pays utilities. 24 hours notice for showings.'
+    },
+    GLVAR24007: {
+      public: 'A fictional concept residence designed to illustrate the North Las Vegas property-search experience. Images, prices, features, and events are placeholders—not real properties or offers.',
+      agent: 'Currently leased at $2,300 per month, lease ends 3/31/2027. Please do not disturb the tenant.'
+    },
+    GLVAR24010: {
+      public: 'Month-to-month tenant paying $2,900/mo would love to stay. A fictional concept residence; images, prices, features, and events are placeholders—not real properties or offers.',
+      agent: 'Mock agent-only remarks.'
+    },
+    GLVAR24004: {
+      public: 'Previously rented; will be delivered vacant at close. A fictional concept residence; images, prices, features, and events are placeholders—not real properties or offers.',
+      agent: 'Mock agent-only remarks.'
     }
+  };
+  // Mock lease fields (Trestle OccupantType, LeaseExpiration, TotalActualRent, TenantPays) on one listing.
+  // Every other mock listing has no lease data (otherwise the generic filler would invent some).
+  const NO_LEASE = { OccupantType: null, LeaseExpiration: null, LeaseTerm: null, TotalActualRent: null, LeaseAmount: null, LeaseAmountFrequency: null, ExistingLeaseType: null, TenantPays: null };
+  const LEASE_FIELDS = {
+    GLVAR24011: { OccupantType: 'Tenant', LeaseExpiration: '2027-05-31', TotalActualRent: 4200, TenantPays: ['Electricity', 'Gas', 'Water'], LeaseTerm: '12 Months', LeaseAmount: null, LeaseAmountFrequency: null, ExistingLeaseType: null }
   };
   const clone = v => JSON.parse(JSON.stringify(v));
 
@@ -511,6 +534,7 @@
     );
     Object.assign(known, NEW_BUILDS[base.ListingKey] || { NewConstructionYN: false, BuilderName: null, BuilderModel: null });
     Object.assign(known, PRICE_HISTORY[base.ListingKey] || { PriceChangeTimestamp: null });
+    Object.assign(known, LEASE_FIELDS[base.ListingKey] || NO_LEASE);
     const p = {};
     TRESTLE_PROPERTY_FIELDS.filter(f => !isNav(f)).forEach(f => {
       if (f.name in known) p[f.name] = known[f.name];
@@ -866,7 +890,12 @@
       return props.map(p => ({ ListingKey: p.ListingKey, ListingId: p.ListingId, StandardStatus: p.StandardStatus, ListPrice: p.ListPrice,
         UnparsedAddress: p.UnparsedAddress, City: p.City, PublicRemarks: p.PublicRemarks, PrivateRemarks: p.PrivateRemarks,
         ListAgentFullName: p.ListAgentFullName, ListAgentFirstName: p.ListAgentFirstName,
-        ListAgentEmail: REMARKS[p.ListingKey] && testEmail ? testEmail : p.ListAgentEmail }));
+        ListAgentEmail: p.ListingKey === 'GLVAR24012' && testEmail ? testEmail : p.ListAgentEmail,
+        // Lease and size fields for the turnkey rentals scan.
+        OccupantType: p.OccupantType, LeaseExpiration: p.LeaseExpiration, LeaseTerm: p.LeaseTerm, TotalActualRent: p.TotalActualRent, LeaseAmount: p.LeaseAmount,
+        LeaseAmountFrequency: p.LeaseAmountFrequency, ExistingLeaseType: p.ExistingLeaseType, TenantPays: p.TenantPays, LivingArea: p.LivingArea,
+        BedroomsTotal: p.BedroomsTotal, BathroomsTotalInteger: p.BathroomsTotalInteger, TaxAnnualAmount: p.TaxAnnualAmount, AssociationFee: p.AssociationFee,
+        AssociationFeeFrequency: p.AssociationFeeFrequency }));
     },
     verifiedDefinition(){ return (readDb().site_flags || {}).verified_definition || 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.'; },
     catalog,

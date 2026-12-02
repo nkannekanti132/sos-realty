@@ -16,6 +16,8 @@
   "vars": {
     "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com"
   },
+  // Cloudflare Workers AI: reads listing remarks for the turnkey rentals scan (see rentals.js).
+  "ai": { "binding": "AI" },
   "d1_databases": [
     {
       "binding": "DB",

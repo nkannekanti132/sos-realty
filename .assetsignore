@@ -8,6 +8,7 @@ greetings.js
 payments.js
 loan-payments.js
 importer.js
+rentals.js
 app-secrets.js
 .dev.vars
 start-local.bat
