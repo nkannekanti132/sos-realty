@@ -602,10 +602,10 @@
       ${sec('Closed home')}<label class="wide">Closed Home<select name="closedHomeId" required ${cur?'':''}><option value="">Choose a closed home…</option>${homes.map(c=>`<option value="${esc(c.id)}" ${c.id===homeId?'selected':''}>${esc(c.id)} · ${esc([c.firstName,c.lastName].filter(Boolean).join(' '))} · ${esc(c.address)} · ${usd(c.salePrice)}</option>`).join('')}</select><small class="adm-muted">Name, address and purchase price come from the closed home. Each closed home has one payment record.</small></label>
       ${ro('First Name','cpFirst',home?.firstName)}${ro('Last Name','cpLast',home?.lastName)}${ro('Address','cpAddr',home?.address)}${ro('Purchase Price','cpPrice',home?usd(home.salePrice):'')}
       ${sec('Commission')}${num('grossCommission','Gross Commission $','step="0.01"')}${num('grossPct','Gross Commission %','step="0.001" max="100"')}${num('incentive','Commission Incentive $','step="0.01"')}${num('incentivePct','Commission Incentive %','step="0.001" max="100"')}
-      ${num('netCommission','Net Commission $','step="0.01"')}${num('netPct','Net Commission %','step="0.001" max="100"')}
+      ${num('netCommission','Net Commission $','step="0.01" disabled title="Gross Commission less Commission Incentive"')}${num('netPct','Net Commission %','step="0.001" disabled title="Net Commission as a % of the purchase price"')}
       ${sec('Jana payment')}${sel('janaStatus','Jana-Payment Status',MockAPI.JANA_STATUSES)}${num('taxPct','Tax %','step="0.001" max="100"')}${ro('After Tax Amount','cpAfterTax',cur&&cur.afterTax!=null?cpMoney(cur.afterTax):'')}<label class="wide">Jana-Payment Comments<textarea name="janaComments" rows="2" maxlength="2000">${v('janaComments')}</textarea></label>
       ${sec('Neetha payment')}${num('neethaPct','Neetha Commission %','step="0.001" max="100"')}${num('neethaCommission','Neetha Commission $','step="0.01"')}${sel('neethaStatus','Neetha Payment Status',MockAPI.NEETHA_STATUSES)}<label>Neetha Payment Date<input name="neethaDate" type="date" min="1990-01-01" value="${v('neethaDate')}"></label><label class="wide">Neetha Payment Comments<textarea name="neethaComments" rows="2" maxlength="2000">${v('neethaComments')}</textarea></label>
-      </div><p class="adm-muted ch-note">Enter either the $ or the % and the other fills in. Gross, Incentive and Net % are of the purchase price; Neetha % is of the Net Commission. Net Commission fills in as Gross less Incentive until you change it. After Tax Amount is Net Commission less Tax %.</p><div class="crm-form-foot"><button class="adm-mini">${cur?'Save changes':'Add payment'}</button></div></form>`;}
+      </div><p class="adm-muted ch-note">Enter either the $ or the % and the other fills in. Gross, Incentive and Net % are of the purchase price; Neetha % is of the Net Commission. Net Commission is worked out as Gross less Incentive and can\u2019t be edited. After Tax Amount is Net Commission less Tax %.</p><div class="crm-form-foot"><button class="adm-mini">${cur?'Save changes':'Add payment'}</button></div></form>`;}
   function admPayments(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Payments are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const years=[...new Set(MockAPI.getPayments().map(p=>String(p.closeDate).slice(0,4)).filter(Boolean))].sort().reverse();
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
@@ -617,14 +617,12 @@
     const set=(k,v)=>{E[k].value=v==null||!isFinite(v)?'':String(v);};
     const sync=(dk,pk,base)=>{const d=cpNum(E[dk].value),p=cpNum(E[pk].value);if(changed===pk){set(dk,p!=null&&base?cpR2(base*p/100):null);}else{set(pk,d!=null&&base?cpR3(d/base*100):(changed===dk?null:p));}};
     sync('grossCommission','grossPct',price);sync('incentive','incentivePct',price);
-    if(['netCommission','netPct'].includes(changed))f.dataset.netTouched='1';
-    if(!f.dataset.netTouched){const g=cpNum(E.grossCommission.value),i=cpNum(E.incentive.value);set('netCommission',g!=null?cpR2(g-(i||0)):null);}
-    sync('netCommission','netPct',price);
+    {const g=cpNum(E.grossCommission.value),i=cpNum(E.incentive.value),n=g!=null?cpR2(g-(i||0)):null;set('netCommission',n);set('netPct',n!=null&&price?cpR3(n/price*100):null);}
     const net=cpNum(E.netCommission.value);if(changed==='neethaPct')f.dataset.neethaBy='pct';else if(changed==='neethaCommission')f.dataset.neethaBy='amt';if(f.dataset.neethaBy==='pct'&&changed!=='neethaPct'){const p=cpNum(E.neethaPct.value);set('neethaCommission',p!=null&&net?cpR2(net*p/100):cpNum(E.neethaCommission.value));}else sync('neethaCommission','neethaPct',net);
     const tax=cpNum(E.taxPct.value),at=$('#cpAfterTax');if(at)at.value=net!=null?cpMoney(cpR2(net*(1-(tax||0)/100))):'';}
   async function cpDo(action,t){const id=t.dataset.id;
-    if(action==='cp-edit'){A.payEdit=id;A.payPrefill=null;paint();setTimeout(()=>{const f=$('#admPayForm');if(f){if(id!=='new')f.dataset.netTouched='1';cpRecalc(f,'');f.scrollIntoView({block:'start',behavior:'smooth'});}},0);return true;}
-    if(action==='cp-for-home'){const ex=MockAPI.getPayments().find(p=>p.closedHomeId===id);Object.assign(A,{tab:'payments',payEdit:ex?ex.id:'new',payPrefill:ex?null:id,cpQ:'',cpYear:'',cpJana:'',cpNeetha:''});paint();root.scrollTo({top:0});setTimeout(()=>{const f=$('#admPayForm');if(f){if(ex)f.dataset.netTouched='1';cpRecalc(f,'');}},0);return true;}
+    if(action==='cp-edit'){A.payEdit=id;A.payPrefill=null;paint();setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');f.scrollIntoView({block:'start',behavior:'smooth'});}},0);return true;}
+    if(action==='cp-for-home'){const ex=MockAPI.getPayments().find(p=>p.closedHomeId===id);Object.assign(A,{tab:'payments',payEdit:ex?ex.id:'new',payPrefill:ex?null:id,cpQ:'',cpYear:'',cpJana:'',cpNeetha:''});paint();root.scrollTo({top:0});setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');}},0);return true;}
     if(action==='cp-open-home'){Object.assign(A,{tab:'closed',chQ:id,chYear:'',chSide:'',chFin:''});paint();return true;}
     if(action==='cp-cancel'){A.payEdit=null;A.payPrefill=null;paint();return true;}
     if(action==='cp-del'){const p=MockAPI.getPayments().find(x=>x.id===id);if(!confirm(`Delete the payment record for ${p?.address||'this closed home'}? This cannot be undone. The closed home is kept.`))return true;const res=await MockAPI.deletePayment(id);feedback(res&&res.ok===false?res.error:'Payment deleted.');if(A.payEdit===id)A.payEdit=null;paint();return true;}
@@ -636,7 +634,7 @@
     const ff=el.closest('#admPayFilters');if(ff&&el.name in A){A[el.name]=el.value;const r=$('#cpResults');if(r)r.innerHTML=cpRows();return true;}
     const f=el.closest('#admPayForm');if(!f)return false;
     if(el.name==='closedHomeId'){if(e.type!=='change')return true;const h=MockAPI.getClosed().find(c=>c.id===el.value);[['cpFirst','firstName'],['cpLast','lastName'],['cpAddr','address']].forEach(([i,k])=>{$('#'+i).value=h?h[k]||'':'';});$('#cpPrice').value=h?usd(h.salePrice):'';cpRecalc(f,'');return true;}
-    if(['grossCommission','grossPct','incentive','incentivePct','netCommission','netPct','taxPct','neethaCommission','neethaPct'].includes(el.name)&&e.type==='input'){cpRecalc(f,el.name);return true;}
+    if(['grossCommission','grossPct','incentive','incentivePct','taxPct','neethaCommission','neethaPct'].includes(el.name)&&e.type==='input'){cpRecalc(f,el.name);return true;}
     return false;}
   /* ======================= Admin → Builder deals ======================= */
   const dealState=d=>{const t=MockAPI.localDay(new Date());return !d.active?'Off':d.endsOn&&d.endsOn<t?'Expired':d.startsOn&&d.startsOn>t?'Scheduled':'Live';};

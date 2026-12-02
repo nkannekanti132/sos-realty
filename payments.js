@@ -5,6 +5,7 @@
  *  - Gross Commission, Commission Incentive and Net Commission % are of the Purchase Price.
  *  - Neetha Commission % is of the Net Commission.
  *  - After Tax Amount = Net Commission less Tax %.
+ * Net Commission is always Gross Commission less Commission Incentive; it can't be typed.
  * Admins only.
  */
 
@@ -29,7 +30,7 @@ const pctOf = (part, whole) => part != null && whole ? Math.round(part / whole *
 const payOut = r => {
   const price = r.sale_price != null ? Number(r.sale_price) : null;
   const num = v => v != null ? Number(v) : null;
-  const gross = num(r.gross_commission), inc = num(r.incentive), net = num(r.net_commission), tax = num(r.tax_pct), neetha = num(r.neetha_commission);
+  const gross = num(r.gross_commission), inc = num(r.incentive), net = gross != null ? cents(gross - (inc || 0)) : num(r.net_commission), tax = num(r.tax_pct), neetha = num(r.neetha_commission);
   return {
     id: r.id, closedHomeId: r.closed_home_id, homeMissing: r.home_exists == null, leadId: r.lead_id || '',
     firstName: r.first_name || '', lastName: r.last_name || '', address: r.address || '', purchasePrice: price, closeDate: r.close_date || '',
@@ -98,10 +99,8 @@ export async function paymentsAction(env, ctx, action, payload) {
   if (gross.error) return json({ ok: false, error: gross.error }, 400);
   const inc = pair(d, 'incentive', 'incentivePct', 'Commission Incentive', price, 'the purchase price');
   if (inc.error) return json({ ok: false, error: inc.error }, 400);
-  let net = pair(d, 'netCommission', 'netPct', 'Net Commission', price, 'the purchase price');
-  if (net.error) return json({ ok: false, error: net.error }, 400);
-  // Net left blank: Gross Commission less Commission Incentive.
-  if (net.v == null && gross.v != null) net = { v: cents(gross.v - (inc.v || 0)) };
+  // Net Commission is always Gross Commission less Commission Incentive.
+  const net = { v: gross.v != null ? cents(gross.v - (inc.v || 0)) : null };
   if (net.v != null && net.v < 0) return json({ ok: false, error: 'Net Commission can’t be below zero. Check the Commission Incentive.' }, 400);
   const tax = percent(d.taxPct, 'Tax');
   if (tax.error) return json({ ok: false, error: tax.error }, 400);
