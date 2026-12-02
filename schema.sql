@@ -124,3 +124,23 @@ CREATE TABLE IF NOT EXISTS automation_errors ( id INTEGER PRIMARY KEY AUTOINCREM
 CREATE TABLE IF NOT EXISTS audit_log ( id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, action TEXT NOT NULL, target TEXT, old_value TEXT, new_value TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS do_not_contact ( email TEXT PRIMARY KEY, added_by TEXT, added_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gmail_auth ( id INTEGER PRIMARY KEY CHECK (id = 1), email TEXT NOT NULL, refresh_token TEXT NOT NULL, connected_at TEXT NOT NULL);
+
+-- Builder Deals for the New Construction page (managed in Admin > Builder deals; created by deals.js on start-up)
+CREATE TABLE IF NOT EXISTS builder_deals (
+  id TEXT PRIMARY KEY,
+  builder TEXT NOT NULL,
+  community TEXT,
+  city TEXT,
+  title TEXT NOT NULL,
+  details TEXT,
+  deal_type TEXT,
+  amount TEXT,
+  starts_on TEXT,
+  ends_on TEXT,
+  link TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

@@ -431,6 +431,15 @@
   }
 
   /* -------- Full Property records: the site's sample rows plus every other field -------- */
+  /* Sample new-construction listings. Builders are fictional. In the live feed these come
+     from the MLS fields NewConstructionYN, BuilderName, BuilderModel and PropertyCondition. */
+  const NEW_BUILDS = {
+    GLVAR24001: { NewConstructionYN: true, BuilderName: 'Silver Sage Communities (sample)', BuilderModel: 'Residence 2670', PropertyCondition: 'To Be Built', YearBuilt: 2027 },
+    GLVAR24007: { NewConstructionYN: true, BuilderName: 'Mesa Ridge Homes (sample)', BuilderModel: 'Plan 1820', PropertyCondition: 'New Construction', YearBuilt: 2026 },
+    GLVAR24008: { NewConstructionYN: true, BuilderName: 'Mesa Ridge Homes (sample)', BuilderModel: 'Plan 2460', PropertyCondition: 'New Construction', YearBuilt: 2026 },
+    GLVAR24009: { NewConstructionYN: true, BuilderName: 'Cobalt Peak Builders (sample)', BuilderModel: 'Residence 2820', PropertyCondition: 'Under Construction', YearBuilt: 2026 }
+  };
+
   const PROPERTIES = BASE_PROPERTIES.map((base, n) => {
     const r = ROWS[n];
     const status = base.StandardStatus;
@@ -490,6 +499,7 @@
       },
       base
     );
+    Object.assign(known, NEW_BUILDS[base.ListingKey] || { NewConstructionYN: false, BuilderName: null, BuilderModel: null });
     const p = {};
     TRESTLE_PROPERTY_FIELDS.filter(f => !isNav(f)).forEach(f => {
       if (f.name in known) p[f.name] = known[f.name];
@@ -768,6 +778,10 @@
         latlng: [p.Latitude, p.Longitude],
         coords: [23 + ((UI_IDS[p.ListingKey] || 1) * 11) % 65, 25 + ((UI_IDS[p.ListingKey] || 1) * 13) % 56],
         soldDate: p.CloseDate || '',
+        newConstruction: !!p.NewConstructionYN,
+        builder: p.BuilderName || null,
+        builderModel: p.BuilderModel || null,
+        buildStatus: !p.NewConstructionYN ? null : /to be built/i.test(String(p.PropertyCondition || '')) ? 'To be built' : /under construction/i.test(String(p.PropertyCondition || '')) ? 'Under construction' : 'Move-in ready',
         assumable: !!row,
         assumableRate: row && row.interest_rate != null ? row.interest_rate : null,
         loanBalance: row && row.remaining_balance != null ? row.remaining_balance : null,

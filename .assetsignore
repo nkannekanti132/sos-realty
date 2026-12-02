@@ -1,6 +1,7 @@
 worker.js
 assumable-automation.js
 crm.js
+deals.js
 app-secrets.js
 .dev.vars
 start-local.bat

@@ -104,7 +104,7 @@
   /* Assumable review, feature flags, Gmail status and automation errors. The Worker sends the full set only to an admin session. */
   const takeAutomation=s=>{remote.review=s.assumable_review||[];remote.flags=s.flags||[];remote.gmail=s.gmail||null;remote.autoErrors=s.automation_errors||[];remote.audit=s.audit_log||[];remote.dnc=s.do_not_contact||[];remote.feed=s.feed||null;};
   const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));return (!r.ok||data.ok===false)?{ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
-  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
+  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
   const localDay=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   const clientId=()=>{const m=document.cookie.match(/(?:^|; )sos_client=([^;]+)/);return m?decodeURIComponent(m[1]):'';};
   Object.assign(window.MockAPI,{
@@ -176,6 +176,11 @@
     getTasks(){return remote.on&&remote.session?.role==='admin'?remote.tasks:[];},
     async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);return res;},
     async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});if(!res||res.ok===false)await pull();return res;},
+    /* ---------- Builder Deals (New Construction page) ---------- */
+    getDeals(){return remote.on?(remote.deals||[]):[];},
+    DEAL_TYPES:['Rate buy-down','Closing-cost credit','Price reduction','Design or upgrade credit','Lot premium waived','Other'],
+    async saveDeal(deal){if(!remote.on)return offline;const res=await mutate('deal.save',deal);await pull();return res;},
+    async deleteDeal(id){if(!remote.on)return offline;remote.deals=(remote.deals||[]).filter(d=>d.id!==id);const res=await mutate('deal.delete',{id});await pull();return res;},
     /* ---------- CRM (admin only; the worker refuses everyone else) ---------- */
     LEAD_TYPES:['Buyer','Seller','Buyer & seller','Renter','Investor'],
     TRANSACTION_TYPES:['Home','Loan','Both Home and Loans'],
@@ -204,7 +209,7 @@
   DataPorts.ready.then(connected=>{
     if(!connected||!DataPorts.remoteState)return;
     const s=DataPorts.remoteState;
-    remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.session=s.user||null;takeAutomation(s);
+    remote.on=true;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.session=s.user||null;takeAutomation(s);
     rebuild();
   });
 })();
