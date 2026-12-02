@@ -6,6 +6,7 @@
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
   gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
+import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
@@ -49,7 +50,8 @@ const SCHEMA = [
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
     category TEXT, client TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
-  ...CRM_SCHEMA
+  ...CRM_SCHEMA,
+  ...DEALS_SCHEMA
 ];
 
 // Mock data: one assumable listing, so the detection and review flow can be tested end to end.
@@ -159,6 +161,7 @@ async function ensure(env) {
   for (const row of TASKS) stmts.push(env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...row, seeded, seeded));
   for (const row of LEADS) stmts.push(env.DB.prepare("INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, 1)").bind(...row));
   stmts.push(...crmSeed(env, seeded));
+  stmts.push(...dealsSeed(env, seeded));
   if (stmts.length) await env.DB.batch(stmts);
 }
 async function currentUser(env, request) {
@@ -191,6 +194,7 @@ async function readState(env, request) {
   const tasks = isAdmin ? await env.DB.prepare('SELECT * FROM tasks ORDER BY due_date IS NULL, due_date, created_at').all() : { results: [] };
   const automation = await automationState(env, isAdmin);
   const crm = await crmState(env, isAdmin);
+  const deals = await dealsState(env, isAdmin);
   const num = v => v == null ? null : Number(v);
   return {
     mode: 'database',
@@ -202,6 +206,8 @@ async function readState(env, request) {
     users: users.results.map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at })),
     leads: crm.leads,
     crm: crm.crm,
+    builderDeals: deals.deals,
+    dealTypes: deals.types,
     favorites: favorites.results.map(r => r.home_id),
     savedSearches: searches.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, createdAt: r.created_at })),
     alerts: alerts.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, active: !!r.active, createdAt: r.created_at })),
@@ -240,6 +246,8 @@ async function mutate(env, request, body) {
   const own = owner(user, client);
   const crmResult = await crmAction(env, { user, client, admin }, action, payload);
   if (crmResult) return crmResult;
+  const dealResult = await dealsAction(env, { user, client, admin }, action, payload);
+  if (dealResult) return dealResult;
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;
@@ -413,7 +421,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
