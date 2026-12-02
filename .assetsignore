@@ -4,6 +4,7 @@ crm.js
 deals.js
 closed.js
 closed-loans.js
+greetings.js
 app-secrets.js
 .dev.vars
 start-local.bat

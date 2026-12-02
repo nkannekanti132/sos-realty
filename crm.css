@@ -203,3 +203,17 @@
 .cl-num{text-align:right;font-variant-numeric:tabular-nums}
 .cl-sec{grid-column:1/-1;margin:14px 0 0;padding-top:12px;border-top:1px solid #ece7dc;font:700 11px 'DM Sans',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7a5a1e}
 .cl-sec:first-child{margin-top:0;padding-top:0;border-top:0}
+/* Greetings */
+.gr-banner{border-radius:12px;padding:12px 16px;margin:0 0 14px;font-size:14px;line-height:1.5}
+.gr-banner.test{background:#fff6e0;border:1px solid #ecd28f;color:#5e4510}
+.gr-banner.live{background:#e7f3ec;border:1px solid #a9d6bb;color:#17583b}
+.gr-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gr-chip{display:inline-block;padding:4px 11px;border-radius:999px;background:#eef1f6;color:#0a1830;font:600 12.5px 'DM Sans',sans-serif}
+.gr-chip.on{background:#e7f3ec;color:#1f7a52}.gr-chip.off{background:#f6e5e2;color:#9a3324}
+.gr-sched{margin:6px 0 14px;font-size:13px}
+.gr-table td{vertical-align:middle}
+.gr-today{color:#7a5a1e}
+.gr-st{display:inline-block;padding:2px 9px;border-radius:999px;font:700 12px 'DM Sans',sans-serif;background:#e7f3ec;color:#1f7a52}
+.gr-st.test{background:#eef1f6;color:#0a1830}.gr-st.skip{background:#f4f1ea;color:#6b6457}.gr-st.bad{background:#f6e5e2;color:#9a3324}
+.gr-err{color:#9a3324;font-size:13px}
+.crm-panel + .crm-panel{margin-top:16px}

@@ -212,3 +212,22 @@ CREATE TABLE IF NOT EXISTS closed_loans (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS closed_loans_lead ON closed_loans (lead_id);
+
+-- Client greetings log (Admin > Greetings; created by greetings.js on start-up). One row per birthday wish or loan anniversary email sent, drafted, skipped or failed.
+CREATE TABLE IF NOT EXISTS greeting_log (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,              -- Birthday / Loan anniversary
+  lead_id TEXT NOT NULL,           -- leads.id
+  ref_id TEXT NOT NULL DEFAULT '', -- closed_loans.id for anniversaries
+  occasion TEXT NOT NULL,          -- this year's date of the birthday or anniversary
+  mode TEXT NOT NULL,              -- test (Production = No) / live
+  trigger TEXT,
+  to_email TEXT,                   -- where it actually went
+  intended_email TEXT,             -- the client's email
+  subject TEXT,
+  status TEXT NOT NULL,
+  error TEXT,
+  message_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS greeting_log_once ON greeting_log (kind, lead_id, ref_id, occasion, mode);
