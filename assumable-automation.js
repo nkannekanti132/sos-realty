@@ -55,10 +55,10 @@ export const FLAGS = [
   { key: 'outreach_email', group: 'Agent Emails', name: 'Email', type: 'gmail', def: 'realtorjanardhan@gmail.com',
     info: 'The Gmail account that agent emails are drafted in or sent from. Replies come here, and automation error alerts are sent here. Gmail accounts only.' },
   { key: 'production', group: 'Agent Emails', name: 'Production', type: 'yesno', def: 'No', confirm: 'Yes',
-    info: 'No = test mode: every agent email goes to the To Email below, never to a real listing agent. The subject starts with [TEST] and the email says which agent it would have gone to. Yes = emails go to the listing agent email from the listing.',
-    confirmText: 'Agent emails will now go to the real listing agents from the listings. Continue?' },
+    info: 'No = test mode: every automatic email (agent emails, birthday wishes and loan anniversaries) is sent from the Email above to the To Email below, never to a real agent or client. The subject starts with [TEST] and the email says who it would have gone to. Yes = agent emails go to the listing agent from the listing, and greetings go to the client\'s email on the lead.',
+    confirmText: 'Automatic emails will now go to real listing agents and clients. Continue?' },
   { key: 'to_email', group: 'Agent Emails', name: 'To Email', type: 'email', def: 'realtorjanardhan@gmail.com',
-    info: 'Used only while Production is No: every agent email is addressed here instead of to the listing agent. Any email address works.' },
+    info: 'Used only while Production is No: every automatic email (agent emails, birthday wishes, loan anniversaries) is addressed here instead of to the real person. Any email address works.' },
   { key: 'sender_name', group: 'Agent Emails', name: 'Sender name', type: 'text', def: 'Janardhan Vangala',
     info: 'Used for {SenderName} in the email template.' },
   { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
@@ -84,12 +84,51 @@ export const FLAGS = [
       '{SenderPhone} · {SenderEmail}'
     ].join('\n'),
     info: 'Same placeholders as the subject.' },
+  { key: 'birthday_emails', group: 'Client Greetings', name: 'Birthday wishes', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'Yes = every lead with a Date of Birth and an email gets a birthday email on their birthday (Pacific time), once a year. Archived leads and addresses on the do-not-contact list are skipped. Follows Production and To Email above.',
+    confirmText: 'Birthday wishes will stop. Continue?' },
+  { key: 'anniversary_emails', group: 'Client Greetings', name: 'Loan anniversaries', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'Yes = every closed loan gets an anniversary email to its lead on each anniversary of the Closing/Signing Date (Pacific time), from the first anniversary on. Follows Production and To Email above.',
+    confirmText: 'Loan anniversary emails will stop. Continue?' },
+  { key: 'greetings_review', group: 'Client Greetings', name: 'Review greeting emails', type: 'yesno', def: 'No',
+    info: 'No = greetings are sent automatically. Yes = they are saved as drafts in the Gmail account above for you to review and send.' },
+  { key: 'birthday_subject', group: 'Client Greetings', name: 'Birthday subject', type: 'text', def: 'Happy Birthday, {FirstName}!',
+    info: 'Placeholders: {FirstName} {LastName} {SenderName} {SenderPhone} {SenderEmail}' },
+  { key: 'birthday_body', group: 'Client Greetings', name: 'Birthday email', type: 'longtext',
+    def: [
+      'Hi {FirstName},',
+      '',
+      'Wishing you a very happy birthday! I hope your day is filled with good company, great food and everything that makes you smile.',
+      '',
+      'Thank you for being part of the SOS Realty family. If there is ever anything I can do for you, your family or your friends, I am always just a call away.',
+      '',
+      'Warm wishes,',
+      '{SenderName}, SOS Realty Group LLC',
+      '{SenderPhone} · {SenderEmail}'
+    ].join('\n'),
+    info: 'Same placeholders as the birthday subject.' },
+  { key: 'anniversary_subject', group: 'Client Greetings', name: 'Loan anniversary subject', type: 'text', def: 'Happy {Years}-year loan anniversary, {FirstName}!',
+    info: 'Placeholders: {FirstName} {LastName} {Years} {YearsText} {Address} {CloseDate} {Lender} {InterestRate} {LoanType} {LoanAmount} {SenderName} {SenderPhone} {SenderEmail}' },
+  { key: 'anniversary_body', group: 'Client Greetings', name: 'Loan anniversary email', type: 'longtext',
+    def: [
+      'Hi {FirstName},',
+      '',
+      'Happy anniversary! It has been {YearsText} since your loan on {Address} closed on {CloseDate}. Congratulations on another year of building equity.',
+      '',
+      'This is a good time for a quick check-up: with today\'s rates and your home\'s current value, it may be worth seeing whether a refinance, a lower payment or removing mortgage insurance makes sense for you. I am happy to run the numbers at no cost.',
+      '',
+      'Thank you for trusting me with your loan.',
+      '',
+      '{SenderName}, SOS Realty Group LLC',
+      '{SenderPhone} · {SenderEmail}'
+    ].join('\n'),
+    info: 'Same placeholders as the anniversary subject.' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];
 const FLAG_BY_KEY = Object.fromEntries(FLAGS.map(f => [f.key, f]));
 const GMAIL_RE = /^[a-z0-9.+_-]+@(gmail|googlemail)\.com$/i;
-const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
+export const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
 
 export async function readFlags(env) {
   const rows = await env.DB.prepare('SELECT key, value FROM settings').all();
@@ -146,7 +185,7 @@ export async function resetFlag(env, user, key) {
   return { ok: true, value: f.def };
 }
 
-async function audit(env, actor, action, target, oldValue, newValue) {
+export async function audit(env, actor, action, target, oldValue, newValue) {
   const s = v => v == null ? null : String(v).slice(0, 2000);
   await env.DB.prepare('INSERT INTO audit_log (actor, action, target, old_value, new_value, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(actor || 'System', action, target || null, s(oldValue), s(newValue), new Date().toISOString()).run();
@@ -549,7 +588,7 @@ export function buildMime({ from, to, subject, body }) {
   return utf8B64(msg).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function deliver(env, flags, { to, subject, body, draft }) {
+export async function deliver(env, flags, { to, subject, body, draft }) {
   const { token, email } = await accessToken(env);
   if (email.toLowerCase() !== String(flags.outreach_email).toLowerCase()) {
     throw new Error('The connected Gmail account (' + email + ') is not the Email in Configuration (' + flags.outreach_email + '). Reconnect Gmail with ' + flags.outreach_email + ', or change the Email setting.');
