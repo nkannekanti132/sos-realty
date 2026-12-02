@@ -440,6 +440,16 @@
     GLVAR24009: { NewConstructionYN: true, BuilderName: 'Cobalt Peak Builders (sample)', BuilderModel: 'Residence 2820', PropertyCondition: 'Under Construction', YearBuilt: 2026 }
   };
 
+  // Sample price history (mock only) so Admin → Price changes has something to compare.
+  // List Price itself is unchanged; these set what it was before. Other listings never changed price.
+  const PRICE_HISTORY = {
+    GLVAR24002: { OriginalListPrice: 1050000, PreviousListPrice: 1019000, PriceChangeTimestamp: '2026-11-24T17:30:00Z' },
+    GLVAR24005: { OriginalListPrice: 1450000, PreviousListPrice: 1450000, PriceChangeTimestamp: '2026-11-20T18:05:00Z' },
+    GLVAR24008: { OriginalListPrice: 615000, PreviousListPrice: 615000, PriceChangeTimestamp: '2026-11-22T16:45:00Z' },
+    GLVAR24011: { OriginalListPrice: 1199000, PreviousListPrice: 1150000, PriceChangeTimestamp: '2026-11-27T19:10:00Z' },
+    GLVAR24006: { OriginalListPrice: 665000, PreviousListPrice: 665000, PriceChangeTimestamp: '2026-11-08T17:00:00Z' }
+  };
+
   const PROPERTIES = BASE_PROPERTIES.map((base, n) => {
     const r = ROWS[n];
     const status = base.StandardStatus;
@@ -500,6 +510,7 @@
       base
     );
     Object.assign(known, NEW_BUILDS[base.ListingKey] || { NewConstructionYN: false, BuilderName: null, BuilderModel: null });
+    Object.assign(known, PRICE_HISTORY[base.ListingKey] || { PriceChangeTimestamp: null });
     const p = {};
     TRESTLE_PROPERTY_FIELDS.filter(f => !isNav(f)).forEach(f => {
       if (f.name in known) p[f.name] = known[f.name];
