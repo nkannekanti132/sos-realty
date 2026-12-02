@@ -6,6 +6,7 @@ closed.js
 closed-loans.js
 greetings.js
 payments.js
+loan-payments.js
 app-secrets.js
 .dev.vars
 start-local.bat
