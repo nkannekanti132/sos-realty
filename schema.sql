@@ -63,7 +63,12 @@ CREATE TABLE IF NOT EXISTS leads (
   updated_at TEXT,
   user_id INTEGER,
   client_id TEXT,
-  profile TEXT NOT NULL DEFAULT '{}'
+  profile TEXT NOT NULL DEFAULT '{}',
+  transaction_type TEXT,
+  -- name above is derived: first_name + ' ' + last_name
+  first_name TEXT,
+  last_name TEXT,
+  date_of_birth TEXT
 );
 CREATE TABLE IF NOT EXISTS lead_notes (
   id TEXT PRIMARY KEY,

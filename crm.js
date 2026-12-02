@@ -27,8 +27,12 @@ const LEAD_COLUMNS = [
   ['lead_type', 'TEXT'], ['tags', "TEXT NOT NULL DEFAULT '[]'"], ['starred', 'INTEGER NOT NULL DEFAULT 0'],
   ['archived', 'INTEGER NOT NULL DEFAULT 0'], ['assigned_to', 'TEXT'], ['next_follow_up', 'TEXT'],
   ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
-  ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT']
+  ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT'],
+  ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT']
 ];
+// Name is derived: "First Last". Older rows and single full names are split at the first space.
+const SPLIT_NAME_SQL = "first_name = TRIM(SUBSTR(TRIM(name), 1, INSTR(TRIM(name) || ' ', ' ') - 1)), last_name = TRIM(SUBSTR(TRIM(name), INSTR(TRIM(name) || ' ', ' ') + 1))";
+const NAME_FROM_PARTS_SQL = "name = TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, ''))";
 
 let crmMigrated = false;
 export async function crmMigrate(env) {
@@ -42,6 +46,8 @@ export async function crmMigrate(env) {
   if (!taskCols.includes('lead_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN lead_id TEXT').run();
   // Older rows: fill a lead type from the original form intent.
   await env.DB.prepare("UPDATE leads SET lead_type = CASE WHEN intent IN ('sell','valuation') THEN 'Seller' ELSE 'Buyer' END WHERE lead_type IS NULL").run();
+  // Fill first and last name from the old single Name field, once.
+  await env.DB.prepare(`UPDATE leads SET ${SPLIT_NAME_SQL} WHERE first_name IS NULL AND last_name IS NULL AND TRIM(COALESCE(name, '')) != ''`).run();
   crmMigrated = true;
 }
 
@@ -67,6 +73,7 @@ export function crmSeed(env, now) {
     .bind(JSON.stringify(r.tags), r.starred || 0, r.next, r.stage, JSON.stringify(r.profile), now, id));
   for (const n of notes) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(n[0], n[1], n[2], n[3], n[4], 'Janardhan Vangala', n[5]));
   for (const n of notes) if (n[2] === 'call' || n[2] === 'meeting' || n[2] === 'email') stmts.push(env.DB.prepare('UPDATE leads SET last_contacted_at = ? WHERE id = ? AND (last_contacted_at IS NULL OR last_contacted_at < ?)').bind(n[5], n[1], n[5]));
+  stmts.push(env.DB.prepare(`UPDATE leads SET ${SPLIT_NAME_SQL} WHERE first_name IS NULL AND last_name IS NULL AND TRIM(COALESCE(name, '')) != ''`));
   return stmts;
 }
 
@@ -85,12 +92,35 @@ function cleanProfile(p) {
   }
   return out;
 }
+export function splitName(full) {
+  const s = String(full || '').trim().replace(/\s+/g, ' ');
+  const i = s.indexOf(' ');
+  return i < 0 ? { first: s, last: '' } : { first: s.slice(0, i), last: s.slice(i + 1) };
+}
+const joinName = (first, last) => [first, last].map(x => String(x || '').trim()).filter(Boolean).join(' ');
+/* Names from a form: separate first/last when given, otherwise split the full name. */
+function nameParts(p) {
+  if ('firstName' in p || 'lastName' in p) return { first: text(p.firstName, 60), last: text(p.lastName, 80) };
+  const s = splitName(text(p.name, 140));
+  return { first: s.first.slice(0, 60), last: s.last.slice(0, 80) };
+}
+/* Date of birth: a real past date, YYYY-MM-DD, no earlier than 1900. Returns '' (clear), the date, or null (invalid). */
+function cleanDob(v) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(s + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) return null;
+  if (s < '1900-01-01' || s > new Date().toISOString().slice(0, 10)) return null;
+  return s;
+}
 const typeFromIntent = intent => ['sell', 'valuation'].includes(intent) ? 'Seller' : 'Buyer';
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
 export function leadOut(r, signal) {
   return {
-    id: r.id, name: r.name || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
+    id: r.id, firstName: r.first_name != null ? r.first_name : splitName(r.name).first, lastName: r.last_name != null ? r.last_name : splitName(r.name).last,
+    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), dateOfBirth: r.date_of_birth || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
@@ -159,8 +189,9 @@ export async function captureLead(env, payload, user, client) {
     return { id: existing.id, merged: true };
   }
   const id = 'L-' + crypto.randomUUID().slice(0, 8);
-  await env.DB.prepare('INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, user_id, client_id, updated_at, tags, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
-    .bind(id, text(payload.name, 120), email, text(payload.phone, 40), text(payload.intent, 30) || 'info', text(payload.source, 60), text(payload.home, 200) || '—', text(payload.message, 2000),
+  const np = nameParts(payload);
+  await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, user_id, client_id, updated_at, tags, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
+    .bind(id, joinName(np.first, np.last), np.first, np.last, email, text(payload.phone, 40), text(payload.intent, 30) || 'info', text(payload.source, 60), text(payload.home, 200) || '—', text(payload.message, 2000),
       'New', now, typeFromIntent(payload.intent), user ? user.id : null, client || null, now, '[]', '{}').run();
   return { id, merged: false };
 }
@@ -215,7 +246,13 @@ async function leadDetail(env, id) {
 function leadPatch(p) {
   const sets = [], vals = [], changes = [];
   const put = (col, v, label) => { sets.push(col + ' = ?'); vals.push(v); if (label) changes.push(label); };
-  if ('name' in p) put('name', text(p.name, 120));
+  if ('firstName' in p || 'lastName' in p || 'name' in p) {
+    const np = nameParts(p);
+    if ('firstName' in p || 'name' in p) put('first_name', np.first);
+    if ('lastName' in p || 'name' in p) put('last_name', np.last);
+    changes.push('name');
+  }
+  if ('dateOfBirth' in p) { const dob = cleanDob(p.dateOfBirth); if (dob === null) changes.push('bad-dob'); else put('date_of_birth', dob || null); }
   if ('email' in p) put('email', text(p.email, 200).toLowerCase());
   if ('phone' in p) put('phone', text(p.phone, 40));
   if ('status' in p && LEAD_STAGES.includes(p.status)) put('status', p.status, 'stage:' + p.status);
@@ -245,15 +282,18 @@ export async function crmAction(env, ctx, action, payload) {
     return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That lead no longer exists.' }, 404);
   }
   if (action === 'lead.create') {
-    if (!text(payload.name) && !text(payload.email)) return json({ ok: false, error: 'Enter at least a name or an email.' }, 400);
+    const np = nameParts(payload);
+    if (!np.first && !np.last && !text(payload.email)) return json({ ok: false, error: 'Enter at least a first name, last name or email.' }, 400);
+    const dob = cleanDob(payload.dateOfBirth);
+    if (dob === null) return json({ ok: false, error: 'Date of birth must be a real past date.' }, 400);
     const email = text(payload.email, 200).toLowerCase();
     if (email) {
       const dupe = await env.DB.prepare('SELECT id FROM leads WHERE lower(email) = ?').bind(email).first();
       if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with that email already exists.', duplicateId: dupe.id }, 409);
     }
     const id = 'L-' + crypto.randomUUID().slice(0, 8);
-    await env.DB.prepare('INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
-      .bind(id, text(payload.name, 120), email, text(payload.phone, 40), 'info', text(payload.source, 60) || 'manual', '—', text(payload.message, 2000),
+    await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, date_of_birth, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
+      .bind(id, joinName(np.first, np.last), np.first, np.last, dob || null, email, text(payload.phone, 40), 'info', text(payload.source, 60) || 'manual', '—', text(payload.message, 2000),
         LEAD_STAGES.includes(payload.status) ? payload.status : 'New', now, LEAD_TYPES.includes(payload.type) ? payload.type : 'Buyer',
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
     if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
@@ -264,10 +304,13 @@ export async function crmAction(env, ctx, action, payload) {
     const id = String(payload.id);
     const before = await env.DB.prepare('SELECT status, archived FROM leads WHERE id = ?').bind(id).first();
     if (!before) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
-    const { sets, vals } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
+    const { sets, vals, changes } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
+    if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
     if (!sets.length) return json({ ok: false, error: 'Nothing to change.' }, 400);
     sets.push('updated_at = ?'); vals.push(now);
     await env.DB.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
+    // Name is always rebuilt from first and last name.
+    if (changes.includes('name')) await env.DB.prepare(`UPDATE leads SET ${NAME_FROM_PARTS_SQL} WHERE id = ?`).bind(id).run();
     const status = action === 'lead.status' ? payload.status : payload.status;
     if (status && LEAD_STAGES.includes(status) && status !== before.status) await addNote(env, id, 'status', `Stage changed from ${before.status} to ${status}.`, status, by, now);
     if ('archived' in payload && !!payload.archived !== !!before.archived) await addNote(env, id, 'status', payload.archived ? 'Lead archived.' : 'Lead restored.', '', by, now);
