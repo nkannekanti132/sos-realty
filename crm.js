@@ -28,7 +28,8 @@ const LEAD_COLUMNS = [
   ['archived', 'INTEGER NOT NULL DEFAULT 0'], ['assigned_to', 'TEXT'], ['next_follow_up', 'TEXT'],
   ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
   ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT'],
-  ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT']
+  ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT'],
+  ['referred_by', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT']
 ];
 // Name is derived: "First Last". Older rows and single full names are split at the first space.
 const SPLIT_NAME_SQL = "first_name = TRIM(SUBSTR(TRIM(name), 1, INSTR(TRIM(name) || ' ', ' ') - 1)), last_name = TRIM(SUBSTR(TRIM(name), INSTR(TRIM(name) || ' ', ' ') + 1))";
@@ -114,13 +115,30 @@ function cleanDob(v) {
   if (s < '1900-01-01' || s > new Date().toISOString().slice(0, 10)) return null;
   return s;
 }
+/* Credit score (last known): a FICO-range whole number 300-850. Returns '' (clear), the number, or null (invalid). */
+function cleanScore(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (!/^\d{3}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 300 && n <= 850 ? n : null;
+}
+/* The date the score was checked: a real date, not in the future. */
+function cleanPastDate(v) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(s + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s || s > new Date().toISOString().slice(0, 10) || s < '1990-01-01') return null;
+  return s;
+}
 const typeFromIntent = intent => ['sell', 'valuation'].includes(intent) ? 'Seller' : 'Buyer';
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
 export function leadOut(r, signal) {
   return {
     id: r.id, firstName: r.first_name != null ? r.first_name : splitName(r.name).first, lastName: r.last_name != null ? r.last_name : splitName(r.name).last,
-    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), dateOfBirth: r.date_of_birth || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
+    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
@@ -253,6 +271,9 @@ function leadPatch(p) {
     changes.push('name');
   }
   if ('dateOfBirth' in p) { const dob = cleanDob(p.dateOfBirth); if (dob === null) changes.push('bad-dob'); else put('date_of_birth', dob || null); }
+  if ('referredBy' in p) put('referred_by', text(p.referredBy, 120) || null);
+  if ('creditScore' in p) { const cs = cleanScore(p.creditScore); if (cs === null) changes.push('bad-score'); else put('credit_score', cs === '' ? null : cs); }
+  if ('creditScoreDate' in p) { const cd = cleanPastDate(p.creditScoreDate); if (cd === null) changes.push('bad-score-date'); else put('credit_score_date', cd || null); }
   if ('email' in p) put('email', text(p.email, 200).toLowerCase());
   if ('phone' in p) put('phone', text(p.phone, 40));
   if ('status' in p && LEAD_STAGES.includes(p.status)) put('status', p.status, 'stage:' + p.status);
@@ -286,6 +307,9 @@ export async function crmAction(env, ctx, action, payload) {
     if (!np.first && !np.last && !text(payload.email)) return json({ ok: false, error: 'Enter at least a first name, last name or email.' }, 400);
     const dob = cleanDob(payload.dateOfBirth);
     if (dob === null) return json({ ok: false, error: 'Date of birth must be a real past date.' }, 400);
+    const score = cleanScore(payload.creditScore), scoreDate = cleanPastDate(payload.creditScoreDate);
+    if (score === null) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
+    if (scoreDate === null) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
     const email = text(payload.email, 200).toLowerCase();
     if (email) {
       const dupe = await env.DB.prepare('SELECT id FROM leads WHERE lower(email) = ?').bind(email).first();
@@ -297,6 +321,7 @@ export async function crmAction(env, ctx, action, payload) {
         LEAD_STAGES.includes(payload.status) ? payload.status : 'New', now, LEAD_TYPES.includes(payload.type) ? payload.type : 'Buyer',
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
     if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
+    await env.DB.prepare('UPDATE leads SET referred_by = ?, credit_score = ?, credit_score_date = ? WHERE id = ?').bind(text(payload.referredBy, 120) || null, score === '' ? null : score, scoreDate || null, id).run();
     await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
     return json({ ok: true, id });
   }
@@ -306,6 +331,8 @@ export async function crmAction(env, ctx, action, payload) {
     if (!before) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
     const { sets, vals, changes } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
     if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
+    if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
+    if (changes.includes('bad-score-date')) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
     if (!sets.length) return json({ ok: false, error: 'Nothing to change.' }, 400);
     sets.push('updated_at = ?'); vals.push(now);
     await env.DB.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();

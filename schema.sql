@@ -68,7 +68,10 @@ CREATE TABLE IF NOT EXISTS leads (
   -- name above is derived: first_name + ' ' + last_name
   first_name TEXT,
   last_name TEXT,
-  date_of_birth TEXT
+  date_of_birth TEXT,
+  referred_by TEXT,
+  credit_score INTEGER,       -- last known, 300-850
+  credit_score_date TEXT      -- when that score was checked
 );
 CREATE TABLE IF NOT EXISTS lead_notes (
   id TEXT PRIMARY KEY,
