@@ -221,3 +221,8 @@
 .cp-table td.cp-note{white-space:normal;min-width:200px;max-width:320px;font-size:13px}
 .cp-kpis b{font-size:22px}
 .ch-form textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid #d9d3c5;border-radius:8px;resize:vertical}
+/* Closed loan payments */
+.lp-table th.lp-calc,.lp-table td.lp-calc{background:#f4f1ea}
+.lp-calc-field input:disabled{background:#efe9dc;color:#0a1830;font-weight:600}
+.lp-legend{margin:0 0 8px;font-size:12.5px;display:flex;align-items:center;gap:6px}
+.lp-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;background:#f4f1ea;border:1px solid #e2dccd}

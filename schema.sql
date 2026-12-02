@@ -251,3 +251,33 @@ CREATE TABLE IF NOT EXISTS closed_home_payments (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Closed Loan Payments (Admin > Loan payments; created by loan-payments.js on start-up). One row per closed loan.
+-- Only typed fields are stored. Net Comp, Tri Valley Processing Fee, Admin Fee, Final Compensation, Final Reimbursement,
+-- Net %, After Tax Amount and Neetha Payment are worked out by the formulas in loan-payments.js. Deductions are stored negative.
+CREATE TABLE IF NOT EXISTS closed_loan_payments (
+  id TEXT PRIMARY KEY,
+  closed_loan_id TEXT NOT NULL UNIQUE, -- closed_loans.id
+  channel TEXT,                      -- NDC / LF / Broker
+  employment TEXT,                   -- W2 / 1099 / LF
+  lender_comp REAL,
+  uw_fee REAL,
+  lender_credit REAL,
+  broker_comp REAL,
+  third_party REAL,
+  credit_paid_by TEXT,
+  appraisal_paid_by TEXT,
+  credit_report_fee REAL,
+  appraisal_fee REAL,
+  voe_fee REAL,
+  borrower_processing_fee REAL,
+  jana_status TEXT,
+  jana_comments TEXT,
+  payment_pct REAL,                  -- % of Payment (Neetha)
+  neetha_status TEXT,
+  neetha_date TEXT,
+  neetha_comments TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
