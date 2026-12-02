@@ -8,6 +8,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
 import { APP_SECRETS } from './app-secrets.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction } from './closed.js';
 import { importRows } from './importer.js';
+import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
 import { RENTALS_SCHEMA, RENTALS_RESET_TABLES, rentalsState, rentalsAction, scanRentals } from './rentals.js';
 import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, loanPaymentsAction } from './loan-payments.js';
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
@@ -67,7 +68,8 @@ const SCHEMA = [
   ...GREETINGS_SCHEMA,
   ...PAYMENTS_SCHEMA,
   ...LOAN_PAYMENTS_SCHEMA,
-  ...RENTALS_SCHEMA
+  ...RENTALS_SCHEMA,
+  ...INVESTOR_SCHEMA
 ];
 
 // Mock data: one assumable listing, so the detection and review flow can be tested end to end.
@@ -218,14 +220,28 @@ async function readState(env, request) {
   const loanPayments = await loanPaymentsState(env, isAdmin);
   const rentals = await rentalsState(env, isAdmin);
   const num = v => v == null ? null : Number(v);
+  // Investor access: without a signed agreement, nothing that ties an assumable or rental deal to a listing is sent.
+  const investor = await investorAccess(env, user, isAdmin);
+  let assumableRows = assumable.results, valueRows = values.results, teasers = null;
+  if (!investor.access) {
+    const rentalKeys = await env.DB.prepare('SELECT listing_key FROM rental_listings').all().then(r => r.results.map(x => x.listing_key)).catch(() => []);
+    const hidden = new Set([...assumableRows.map(r => r.listing_key), ...(automation.assumable_review || []).map(r => r.listing_key), ...rentalKeys]);
+    assumableRows = [];
+    valueRows = valueRows.filter(v => !hidden.has(v.listing_key));
+    automation.assumable_review = [];
+    rentals.rentals = [];
+    teasers = await investorTeasers(env);
+  }
+  const investorAgreements = await investorAdminState(env, isAdmin);
   return {
     mode: 'database',
     user: publicUser(user),
-    assumable_data: assumable.results.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term) })),
+    assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term) })),
     custom_categories: categories.results,
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
-    custom_values: values.results,
-    users: users.results.map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at })),
+    custom_values: valueRows,
+    // Other people's accounts are for admins only.
+    users: (isAdmin ? users.results : []).map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at })),
     leads: crm.leads,
     crm: crm.crm,
     builderDeals: deals.deals,
@@ -235,6 +251,9 @@ async function readState(env, request) {
     closedPayments,
     loanPayments,
     ...rentals,
+    investor: { gate: investor.gate, signedIn: investor.signedIn, agreed: investor.agreed, access: investor.access, version: investor.version, agreement: investor.agreement, signedAt: investor.signedAt, signedOldVersion: investor.signedOldVersion },
+    investorTeasers: teasers,
+    investorAgreements,
     dealTypes: deals.types,
     favorites: favorites.results.map(r => r.home_id),
     savedSearches: searches.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, createdAt: r.created_at })),
@@ -290,6 +309,8 @@ async function mutate(env, request, body) {
   if (loanPayResult) return loanPayResult;
   const rentalResult = await rentalsAction(env, { user, client, admin }, action, payload);
   if (rentalResult) return rentalResult;
+  const investorResult = await investorAction(env, { user, client, admin }, action, payload, request);
+  if (investorResult) return investorResult;
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;
@@ -464,7 +485,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

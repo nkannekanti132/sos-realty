@@ -42,6 +42,27 @@ export const AUTOMATION_RESET_TABLES = ['assumable_review', 'automation_errors',
  * type: yesno | text | longtext | gmail
  * confirm: the value that asks the admin to confirm before saving.
  */
+/** The Investor Access Agreement shown before assumable and turnkey rental details are unlocked (editable in Configuration). */
+export const DEFAULT_AGREEMENT = [
+  'INVESTOR ACCESS AND CONFIDENTIALITY AGREEMENT',
+  '',
+  'SOS Realty Group LLC ("SOS Realty") gives registered users access to details of assumable-loan and turnkey rental (tenant in place) properties, including addresses, photos and listing information (the "Information"). In return for that access, you agree:',
+  '',
+  '1. Confidentiality. You will keep the Information confidential and use it only to evaluate buying the property for yourself or an entity you control. You will not copy, publish, post or share it with anyone else, except your own lender, attorney or tax adviser who agrees to keep it confidential.',
+  '',
+  '2. Working through SOS Realty. You will not contact the seller, the tenant, or the listing agent about a property you learned of here, or visit or enter the property, except through Janardhan Vangala / SOS Realty, unless SOS Realty agrees in writing.',
+  '',
+  '3. No guarantee. The Information comes from MLS listings and other sources and is not verified. Interest rates, balances, rents, lease terms and figures such as yields are estimates and may be wrong or out of date. You will confirm everything yourself, review the actual loan and lease documents, and get your own legal, tax and financial advice before making an offer.',
+  '',
+  '4. No agency created. Signing this agreement does not by itself create a buyer agency relationship. Any representation will be in a separate written agreement.',
+  '',
+  '5. Contact. You agree that SOS Realty may contact you by phone, text or email about properties and services. You can opt out at any time.',
+  '',
+  '6. Access. SOS Realty may suspend or end your access at any time. This agreement stays in effect for 12 months after your last access to the Information.',
+  '',
+  'By typing your full legal name and selecting "I agree", you sign this agreement electronically, and your electronic signature has the same effect as a handwritten one.'
+].join('\n');
+
 export const FLAGS = [
   { key: 'review_and_post', group: 'Assumable Listings', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = assumable listings wait in "Assumable Listing for Review" until an admin approves them. No = exact keyword matches post to the website straight away. "Not assumable" mentions and related wording always wait for review.',
@@ -130,6 +151,11 @@ export const FLAGS = [
     info: 'Yes = Cloudflare Workers AI also reads the remarks of likely listings during each scan, to confirm a tenant is in place and pick out the rent and lease end. Remarks are only sent again when they change. No = rules only.' },
   { key: 'rentals_ai_model', group: 'Turnkey Rentals', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
     info: 'The Workers AI model used. If it is not available, two other models are tried before giving up.' },
+  { key: 'investor_gate', group: 'Investor Access', name: 'Hide deal details until signed', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'Yes = on the Assumable properties and Turnkey rentals pages, visitors see the numbers (rate, payment, balance, rent, yields) and the zip code only, with no photos, address or MLS number, until they create an account and sign the agreement below. No = everyone sees full details.',
+    confirmText: 'Assumable and turnkey rental addresses and photos will be visible to everyone. Continue?' },
+  { key: 'investor_agreement', group: 'Investor Access', name: 'Investor Access Agreement', type: 'longtext', def: DEFAULT_AGREEMENT,
+    info: 'The agreement visitors sign (typed name + I agree) to see full details. If you change it, everyone is asked to sign the new version. Have your broker or attorney review the wording.' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];
