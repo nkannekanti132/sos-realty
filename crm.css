@@ -235,3 +235,7 @@
 .im-table td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .im-bar{height:8px;background:#eee8da;border-radius:99px;overflow:hidden;margin-top:8px}.im-bar span{display:block;height:100%;background:#c9a14a;transition:width .2s}
 .im-panel{margin-bottom:16px}
+/* Price changes */
+.pc-down{color:#b3261e;font-weight:600}.pc-up{color:#1f7a52;font-weight:600}
+.pc-src{margin:0 0 12px;font-size:13px}
+.pc-all{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}
