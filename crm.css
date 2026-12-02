@@ -226,3 +226,12 @@
 .lp-calc-field input:disabled{background:#efe9dc;color:#0a1830;font-weight:600}
 .lp-legend{margin:0 0 8px;font-size:12.5px;display:flex;align-items:center;gap:6px}
 .lp-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;background:#f4f1ea;border:1px solid #e2dccd}
+/* Import */
+.im-panel p{margin:6px 0}
+.im-pick{display:flex;gap:14px;align-items:center;margin-top:10px}
+.im-file{cursor:pointer}
+.im-cols{display:flex;flex-wrap:wrap;gap:6px}
+.im-warn{color:#7a5a1e;font-size:13px}
+.im-table td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.im-bar{height:8px;background:#eee8da;border-radius:99px;overflow:hidden;margin-top:8px}.im-bar span{display:block;height:100%;background:#c9a14a;transition:width .2s}
+.im-panel{margin-bottom:16px}

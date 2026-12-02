@@ -177,6 +177,8 @@
     async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);return res;},
     async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});if(!res||res.ok===false)await pull();return res;},
     /* ---------- Closed Homes (admin only) ---------- */
+    async importRows(table,rows){if(!remote.on)return offline;return mutate('import.rows',{table,rows});},
+    async reload(){if(!remote.on)return offline;return pull();},
     getLoanPayments(){return remote.on&&remote.session?.role==='admin'?(remote.loanPays||[]):[];},
     LP_CHANNELS:['NDC','LF','Broker'],LP_EMPLOYMENT:['W2','1099','LF'],LP_STATUSES:['Pending','Partially Paid','Paid','On Hold'],
     async saveLoanPayment(row){if(!remote.on)return offline;const res=await mutate('loanpay.save',row);await pull();return res;},
