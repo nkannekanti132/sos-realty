@@ -281,3 +281,22 @@ CREATE TABLE IF NOT EXISTS closed_loan_payments (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Turnkey rentals (Admin > Turnkey rentals; created by rentals.js on start-up). Active Trestle listings with a tenant or lease in place,
+-- found by MLS lease fields, remark rules and Cloudflare Workers AI. Investor figures (rent per sq ft, yields, GRM) are worked out, not stored.
+CREATE TABLE IF NOT EXISTS rental_listings (
+  listing_key TEXT PRIMARY KEY,
+  mls_number TEXT, address TEXT, city TEXT, mls_status TEXT,
+  list_price REAL, living_area REAL, beds INTEGER, baths REAL, tax_annual REAL, hoa_monthly REAL,
+  source TEXT,                      -- Trestle fields / Public remarks / Agent remarks / AI
+  confidence TEXT,                  -- High / Medium / Low
+  matched_snippet TEXT,
+  rent_detected REAL, rent_source TEXT, rent_override REAL,   -- monthly rent; the admin's figure wins
+  lease_end TEXT, lease_end_override TEXT, lease_term TEXT, tenant_pays TEXT, occupant_type TEXT,
+  ai_checked_hash TEXT, ai_result TEXT, ai_error TEXT,   -- remarks are re-sent to the AI only when they change
+  remarks_hash TEXT,
+  review_status TEXT NOT NULL DEFAULT 'New', -- New / Posted / Posted automatically / Not a rental / Removed / Off market
+  reviewed_by TEXT, reviewed_at TEXT, notes TEXT,
+  first_detected_at TEXT NOT NULL,
+  last_checked_at TEXT NOT NULL
+);

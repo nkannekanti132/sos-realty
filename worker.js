@@ -4,10 +4,11 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, onFeedScan, runFeedScanners } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction } from './closed.js';
 import { importRows } from './importer.js';
+import { RENTALS_SCHEMA, RENTALS_RESET_TABLES, rentalsState, rentalsAction, scanRentals } from './rentals.js';
 import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, loanPaymentsAction } from './loan-payments.js';
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings } from './greetings.js';
@@ -23,6 +24,9 @@ function withSecrets(env) {
   }
   return out;
 }
+// Turnkey rentals scan the same Trestle listings as the assumable scan.
+onFeedScan(async (env, listings, source) => ({ rentals: await scanRentals(env, listings, source) }));
+
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS assumable_data (
     unique_id TEXT PRIMARY KEY, listing_key TEXT UNIQUE NOT NULL, interest_rate REAL,
@@ -62,7 +66,8 @@ const SCHEMA = [
   ...CLOSED_LOANS_SCHEMA,
   ...GREETINGS_SCHEMA,
   ...PAYMENTS_SCHEMA,
-  ...LOAN_PAYMENTS_SCHEMA
+  ...LOAN_PAYMENTS_SCHEMA,
+  ...RENTALS_SCHEMA
 ];
 
 // Mock data: one assumable listing, so the detection and review flow can be tested end to end.
@@ -211,6 +216,7 @@ async function readState(env, request) {
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
+  const rentals = await rentalsState(env, isAdmin);
   const num = v => v == null ? null : Number(v);
   return {
     mode: 'database',
@@ -228,6 +234,7 @@ async function readState(env, request) {
     greetings,
     closedPayments,
     loanPayments,
+    ...rentals,
     dealTypes: deals.types,
     favorites: favorites.results.map(r => r.home_id),
     savedSearches: searches.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, createdAt: r.created_at })),
@@ -281,6 +288,8 @@ async function mutate(env, request, body) {
   if (payResult) return payResult;
   const loanPayResult = await loanPaymentsAction(env, { user, client, admin }, action, payload);
   if (loanPayResult) return loanPayResult;
+  const rentalResult = await rentalsAction(env, { user, client, admin }, action, payload);
+  if (rentalResult) return rentalResult;
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;
@@ -410,6 +419,7 @@ async function mutate(env, request, body) {
   if (action === 'assumable.scan') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const summary = await scanListings(env, payload.listings, user.name + ' (admin portal)');
+    summary.extra = await runFeedScanners(env, payload.listings, user.name + ' (admin portal)');
     return json({ ok: true, summary });
   }
   if (action === 'feed.pull') {
@@ -454,7 +464,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

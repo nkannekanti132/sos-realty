@@ -123,6 +123,13 @@ export const FLAGS = [
       '{SenderPhone} · {SenderEmail}'
     ].join('\n'),
     info: 'Same placeholders as the anniversary subject.' },
+  { key: 'rentals_review', group: 'Turnkey Rentals', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'Yes = listings found with a tenant or lease in place wait in Admin → Turnkey rentals until you post them. No = high-confidence finds from Trestle fields or Public Remarks post to the Investors → Turnkey rentals page straight away. Finds that rely on Agent Remarks always wait for review.',
+    confirmText: 'Turnkey rentals will post to the website without review. Continue?' },
+  { key: 'rentals_ai', group: 'Turnkey Rentals', name: 'Use AI to read remarks', type: 'yesno', def: 'Yes',
+    info: 'Yes = Cloudflare Workers AI also reads the remarks of likely listings during each scan, to confirm a tenant is in place and pick out the rent and lease end. Remarks are only sent again when they change. No = rules only.' },
+  { key: 'rentals_ai_model', group: 'Turnkey Rentals', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
+    info: 'The Workers AI model used. If it is not available, two other models are tried before giving up.' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];
@@ -606,7 +613,17 @@ export async function deliver(env, flags, { to, subject, body, draft }) {
 /* ---------- Live Trestle feed (runs on the schedule once credentials are added) ---------- */
 const TRESTLE_TOKEN = 'https://api-trestle.corelogic.com/trestle/oidc/connect/token';
 const TRESTLE_PROPERTY = 'https://api-trestle.corelogic.com/trestle/odata/Property';
-const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp';
+const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp,'
+  + 'OccupantType,LeaseExpiration,LeaseTerm,TotalActualRent,LeaseAmount,LeaseAmountFrequency,ExistingLeaseType,TenantPays,LivingArea,BedroomsTotal,BathroomsTotalInteger,TaxAnnualAmount,AssociationFee,AssociationFeeFrequency';
+
+/* Other scans (turnkey rentals) that run on the same listings after every assumable scan. */
+const feedScanners = [];
+export function onFeedScan(fn) { feedScanners.push(fn); }
+export async function runFeedScanners(env, listings, source) {
+  const out = {};
+  for (const fn of feedScanners) { try { Object.assign(out, await fn(env, listings, source)); } catch (err) { await recordErrors(env, null, [{ automation: 'Feed scan', listing: null, message: err.message || String(err) }]); } }
+  return out;
+}
 
 async function setInternal(env, key, value) {
   const now = new Date().toISOString();
@@ -643,6 +660,7 @@ export async function runScheduled(env, source = 'Daily feed pull') {
       url = data['@odata.nextLink'] || null;
     }
     const summary = await scanListings(env, all, source);
+    summary.extra = await runFeedScanners(env, all, source);
     await setInternal(env, '_trestle_last_scan', started);
     await setInternal(env, '_trestle_last_run', JSON.stringify({ at: startedAt, source, ok: true, summary }));
     return summary;
