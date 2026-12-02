@@ -173,3 +173,42 @@ CREATE TABLE IF NOT EXISTS closed_homes (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS closed_homes_lead ON closed_homes (lead_id);
+
+-- Closed Loans (Admin > Closed loans; created by closed-loans.js on start-up). First and last name come from the linked lead; Current LTV and Year are worked out.
+CREATE TABLE IF NOT EXISTS closed_loans (
+  id TEXT PRIMARY KEY,
+  lead_id TEXT NOT NULL,           -- leads.id (the lead's unique ID)
+  internal_loan_no TEXT,
+  external_loan_no TEXT,  -- lender's loan number
+  loan_officer TEXT,
+  company TEXT,
+  lender TEXT,
+  realtor TEXT,
+  realtor_phone TEXT,
+  realtor_email TEXT,
+  state TEXT,
+  city TEXT,
+  county TEXT,
+  zip TEXT,
+  address TEXT,
+  interest_rate REAL,  -- percent
+  sale_price INTEGER,
+  appraised_value INTEGER,
+  current_value INTEGER,  -- current market value
+  down_payment INTEGER,
+  loan_amount INTEGER,
+  outstanding_balance INTEGER,
+  mi_payment REAL,  -- monthly
+  loan_type TEXT,
+  loan_purpose TEXT,
+  occupancy TEXT,
+  structure TEXT,  -- house structure
+  loan_term INTEGER,  -- years
+  buydown TEXT,
+  closing_date TEXT,  -- Year is derived from this
+  funding_date TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS closed_loans_lead ON closed_loans (lead_id);

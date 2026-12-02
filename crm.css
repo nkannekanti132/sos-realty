@@ -197,3 +197,9 @@
 .ch-lead-list li{margin-bottom:8px;line-height:1.45}
 @media(max-width:1100px){.ch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ch-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.ch-grid{grid-template-columns:1fr}}
+/* Closed Loans */
+.cl-table td{white-space:nowrap}
+.cl-table td.cl-wide{white-space:normal;min-width:240px}
+.cl-num{text-align:right;font-variant-numeric:tabular-nums}
+.cl-sec{grid-column:1/-1;margin:14px 0 0;padding-top:12px;border-top:1px solid #ece7dc;font:700 11px 'DM Sans',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7a5a1e}
+.cl-sec:first-child{margin-top:0;padding-top:0;border-top:0}

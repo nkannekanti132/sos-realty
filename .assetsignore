@@ -3,6 +3,7 @@ assumable-automation.js
 crm.js
 deals.js
 closed.js
+closed-loans.js
 app-secrets.js
 .dev.vars
 start-local.bat
