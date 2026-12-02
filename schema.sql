@@ -300,3 +300,17 @@ CREATE TABLE IF NOT EXISTS rental_listings (
   first_detected_at TEXT NOT NULL,
   last_checked_at TEXT NOT NULL
 );
+
+-- Investor access (investor.js). A signed Investor Access Agreement unlocks addresses, photos and listing details
+-- of assumable and turnkey rental properties. Until then visitors get numbers and zip codes only, under anonymous deal numbers.
+CREATE TABLE IF NOT EXISTS investor_agreements (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,         -- users.id
+  email TEXT, name TEXT,
+  signed_name TEXT NOT NULL,        -- the typed signature
+  version TEXT NOT NULL,            -- hash of the agreement text signed; a new text needs a new signature
+  agreement_text TEXT,              -- the exact text signed
+  accepted_at TEXT NOT NULL, ip TEXT, user_agent TEXT,
+  revoked_at TEXT, revoked_by TEXT
+);
+CREATE INDEX IF NOT EXISTS investor_agreements_user ON investor_agreements (user_id);
