@@ -152,3 +152,24 @@ CREATE TABLE IF NOT EXISTS builder_deals (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Closed Homes (Admin > Closed homes; created by closed.js on start-up). First and last name come from the linked lead.
+CREATE TABLE IF NOT EXISTS closed_homes (
+  id TEXT PRIMARY KEY,
+  lead_id TEXT NOT NULL,        -- leads.id (the lead's unique ID)
+  side TEXT,                    -- Buyer / Seller / Both
+  builder TEXT,
+  sale_price INTEGER,
+  address TEXT,
+  financing TEXT,               -- Cash / Loan / Assumable
+  note_rate REAL,               -- percent
+  buydown TEXT,
+  loan_term INTEGER,            -- years
+  rate_type TEXT,               -- Fixed / ARM
+  lender TEXT,
+  close_date TEXT,              -- Year is derived from this
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS closed_homes_lead ON closed_homes (lead_id);

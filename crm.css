@@ -177,3 +177,23 @@
 .adm-table.is-resizing{user-select:none;cursor:col-resize}
 .crm-contact-cell{display:flex;align-items:center;gap:8px;min-width:200px}
 .crm-contact-cell small{display:block;font-size:12px;color:#7a7366}
+/* Closed Homes */
+.ch-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:4px 0 14px}
+.ch-kpis div{background:#fff;border:1px solid #e6e1d5;border-radius:12px;padding:12px 16px}
+.ch-kpis span{display:block;font:700 10.5px 'DM Sans',sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#6b6457}
+.ch-kpis b{display:inline-block;margin-top:4px;font:500 24px/1.1 'Playfair Display',serif;color:#0a1830}
+.ch-kpis small{margin-left:6px;color:#7a7366}
+.ch-name{font-weight:600}
+.ch-table td:nth-child(6){min-width:240px}
+.ch-table td:nth-child(5),.ch-table td:nth-child(13){white-space:nowrap}
+.ch-id{display:block;font-size:11px;margin-top:2px}
+.ch-fin{display:inline-block;padding:2px 9px;border-radius:999px;font:700 12px 'DM Sans',sans-serif;background:#eef1f6;color:#0a1830}
+.ch-fin.f-cash{background:#e7f3ec;color:#1f7a52}.ch-fin.f-assumable{background:#f3ead8;color:#7a5a1e}
+.ch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ch-grid label small{font-weight:400;font-size:12px}
+.ch-grid input:disabled,.ch-grid select:disabled{background:#f4f1ea;color:#8a8377}
+.ch-note{margin:10px 0 0;font-size:13px}
+.ch-leadid{font:600 12px 'DM Sans',sans-serif;color:#0a1830;background:#eef1f6;border-radius:6px;padding:1px 7px}
+.ch-lead-list li{margin-bottom:8px;line-height:1.45}
+@media(max-width:1100px){.ch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ch-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ch-grid{grid-template-columns:1fr}}
