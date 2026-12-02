@@ -217,3 +217,7 @@
 .gr-st.test{background:#eef1f6;color:#0a1830}.gr-st.skip{background:#f4f1ea;color:#6b6457}.gr-st.bad{background:#f6e5e2;color:#9a3324}
 .gr-err{color:#9a3324;font-size:13px}
 .crm-panel + .crm-panel{margin-top:16px}
+/* Closed home payments */
+.cp-table td.cp-note{white-space:normal;min-width:200px;max-width:320px;font-size:13px}
+.cp-kpis b{font-size:22px}
+.ch-form textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid #d9d3c5;border-radius:8px;resize:vertical}

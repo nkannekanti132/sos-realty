@@ -17,7 +17,7 @@
 <link href="professional.css?v=15" rel="stylesheet"/>
 <link href="experience.css?v=28" rel="stylesheet"/>
 <link href="admin-automation.css?v=3" rel="stylesheet"/>
-<link href="crm.css?v=7" rel="stylesheet"/></head>
+<link href="crm.css?v=8" rel="stylesheet"/></head>
 <body>
 <div aria-hidden="true" class="scroll-progress" id="progress"></div>
 <header class="site-header" id="siteHeader">
@@ -118,8 +118,8 @@
 <dialog aria-labelledby="modalTitle" class="app-modal" id="appModal"><button aria-label="Close dialog" class="modal-close" id="modalClose">×</button><div id="modalBody"></div></dialog>
 <div aria-live="polite" class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="data-source.js?v=9"></script><script src="mock-backend.js?v=31"></script><script src="app.js?v=18"></script>
-<script src="omnipress.js?v=46"></script>
+<script src="data-source.js?v=9"></script><script src="mock-backend.js?v=32"></script><script src="app.js?v=18"></script>
+<script src="omnipress.js?v=47"></script>
 <script src="experience.js?v=15"></script>
 <script>document.addEventListener('DOMContentLoaded',()=>{document.getElementById('heroSmart')?.addEventListener('submit',e=>{e.preventDefault();const q=document.getElementById('heroQuery').value.trim();window.RealEstateStudio?.open('search',q?{q}:{});});document.getElementById('professionalHeroSearch')?.addEventListener('submit',e=>{e.preventDefault();window.RealEstateStudio?.open('search',{city:document.getElementById('heroCity').value,maxPrice:document.getElementById('heroBudget').value});});});</script></body>
 </html>

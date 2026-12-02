@@ -231,3 +231,23 @@ CREATE TABLE IF NOT EXISTS greeting_log (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS greeting_log_once ON greeting_log (kind, lead_id, ref_id, occasion, mode);
+
+-- Closed Home Payments (Admin > Home payments; created by payments.js on start-up). One row per closed home.
+-- Name, address and purchase price come from the closed home and its lead. Dollar amounts are stored; percents, and the After Tax Amount, are worked out.
+CREATE TABLE IF NOT EXISTS closed_home_payments (
+  id TEXT PRIMARY KEY,
+  closed_home_id TEXT NOT NULL UNIQUE, -- closed_homes.id
+  gross_commission REAL,             -- % = of purchase price
+  incentive REAL,                    -- commission incentive; % = of purchase price
+  net_commission REAL,               -- % = of purchase price
+  jana_status TEXT,
+  jana_comments TEXT,
+  tax_pct REAL,                      -- After Tax Amount = net less this %
+  neetha_commission REAL,            -- % = of net commission
+  neetha_status TEXT,
+  neetha_date TEXT,
+  neetha_comments TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
