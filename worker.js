@@ -7,6 +7,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
   gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction } from './closed.js';
+import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
@@ -57,7 +58,8 @@ const SCHEMA = [
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
   ...CLOSED_LOANS_SCHEMA,
-  ...GREETINGS_SCHEMA
+  ...GREETINGS_SCHEMA,
+  ...PAYMENTS_SCHEMA
 ];
 
 // Mock data: one assumable listing, so the detection and review flow can be tested end to end.
@@ -204,6 +206,7 @@ async function readState(env, request) {
   const closedHomes = await closedState(env, isAdmin);
   const closedLoans = await closedLoansState(env, isAdmin);
   const greetings = await greetingsState(env, isAdmin);
+  const closedPayments = await paymentsState(env, isAdmin);
   const num = v => v == null ? null : Number(v);
   return {
     mode: 'database',
@@ -219,6 +222,7 @@ async function readState(env, request) {
     closedHomes,
     closedLoans,
     greetings,
+    closedPayments,
     dealTypes: deals.types,
     favorites: favorites.results.map(r => r.home_id),
     savedSearches: searches.results.map(r => ({ ...JSON.parse(r.payload), id: r.id, createdAt: r.created_at })),
@@ -266,6 +270,8 @@ async function mutate(env, request, body) {
   if (loanResult) return loanResult;
   const greetResult = await greetingsAction(env, { user, client, admin }, action, payload);
   if (greetResult) return greetResult;
+  const payResult = await paymentsAction(env, { user, client, admin }, action, payload);
+  if (payResult) return payResult;
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;
@@ -439,7 +445,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

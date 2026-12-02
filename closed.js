@@ -81,6 +81,8 @@ export async function closedAction(env, ctx, action, payload) {
   const note = (leadId, kind, body, outcome) => env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), leadId, kind, body, outcome || '', by, now);
 
   if (action === 'closed.delete') {
+    const pay = await env.DB.prepare('SELECT id FROM closed_home_payments WHERE closed_home_id = ?').bind(String(payload.id || '')).first().catch(() => null);
+    if (pay) return json({ ok: false, error: 'This closed home has a payment record. Delete the payment in Closed home payments first.' }, 400);
     await env.DB.prepare('DELETE FROM closed_homes WHERE id = ?').bind(String(payload.id || '')).run();
     return json({ ok: true });
   }
