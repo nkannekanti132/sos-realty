@@ -7,6 +7,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
   gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction } from './closed.js';
+import { importRows } from './importer.js';
 import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, loanPaymentsAction } from './loan-payments.js';
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings } from './greetings.js';
@@ -264,6 +265,8 @@ async function mutate(env, request, body) {
   const admin = user && user.role === 'admin';
   const { action, payload = {} } = body || {};
   const own = owner(user, client);
+  // Bulk import: each row is saved through the normal action below, with the same checks.
+  if (action === 'import.rows') return importRows(env, { user, client, admin }, payload, (a, p) => a === 'import.rows' ? json({ ok: false, error: 'Not allowed.' }, 400) : mutate(env, request, { action: a, payload: p }));
   const crmResult = await crmAction(env, { user, client, admin }, action, payload);
   if (crmResult) return crmResult;
   const dealResult = await dealsAction(env, { user, client, admin }, action, payload);

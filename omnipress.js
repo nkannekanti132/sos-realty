@@ -460,8 +460,8 @@
     const all=MockAPI.getClosed(),years=[...new Set(all.map(c=>c.year).filter(Boolean))].sort((a,b)=>b-a);
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admClosedFilters" onsubmit="return false"><label class="adm-search"><input name="chQ" value="${esc(A.chQ)}" placeholder="Search name, address, builder, lender, lead ID…" aria-label="Search closed homes"></label>${sel('chYear','Any year',years)}${sel('chSide','Buyer or seller',MockAPI.CLOSED_SIDES)}${sel('chFin','Any financing',MockAPI.CLOSED_FINANCING)}</form>
-      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="ch-edit" data-id="new">+ Add closed home</button><button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_homes">Export CSV</button></div></div>
-      ${chForm()}<div id="chResults">${chRows()}</div>`;}
+      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="ch-edit" data-id="new">+ Add closed home</button>${imButton('closed_homes')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_homes">Export CSV</button></div></div>
+      ${imPanel('closed_homes')}${chForm()}<div id="chResults">${chRows()}</div>`;}
   async function chDo(action,t){const id=t.dataset.id;
     if(action==='ch-edit'){A.closedEdit=id;if(id!=='new')A.closedPrefill=null;paint();setTimeout(()=>{const f=$('#admClosedForm');(f?.elements.leadId)?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
     if(action==='ch-cancel'){A.closedEdit=null;A.closedPrefill=null;paint();return true;}
@@ -523,8 +523,8 @@
     const all=MockAPI.getClosedLoans(),years=[...new Set(all.map(c=>c.year).filter(Boolean))].sort((a,b)=>b-a),los=[...new Set(all.map(c=>c.loanOfficer).filter(Boolean))].sort();
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admLoanFilters" onsubmit="return false"><label class="adm-search"><input name="clQ" value="${esc(A.clQ)}" placeholder="Search name, loan number, address, lender, officer, realtor…" aria-label="Search closed loans"></label>${sel('clYear','Any year',years)}${sel('clType','Any loan type',MockAPI.LOAN_TYPES)}${sel('clPurpose','Any purpose',MockAPI.LOAN_PURPOSES)}${los.length?sel('clLo','Any officer',los):''}</form>
-      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="cl-edit" data-id="new">+ Add closed loan</button><button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_loans">Export CSV</button></div></div>
-      ${clForm()}<div id="clResults">${clRows()}</div>`;}
+      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="cl-edit" data-id="new">+ Add closed loan</button>${imButton('closed_loans')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_loans">Export CSV</button></div></div>
+      ${imPanel('closed_loans')}${clForm()}<div id="clResults">${clRows()}</div>`;}
   async function clDo(action,t){const id=t.dataset.id;
     if(action==='cl-edit'){A.loanEdit=id;if(id!=='new')A.loanPrefill=null;paint();setTimeout(()=>{const f=$('#admLoanForm');if(f){const o=$('#clLtvOut');if(o)o.value=clLtvPreview(f);f.elements.leadId?.focus();f.scrollIntoView({block:'start',behavior:'smooth'});}},0);return true;}
     if(action==='cl-cancel'){A.loanEdit=null;A.loanPrefill=null;paint();return true;}
@@ -610,8 +610,8 @@
     const years=[...new Set(MockAPI.getPayments().map(p=>String(p.closeDate).slice(0,4)).filter(Boolean))].sort().reverse();
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admPayFilters" onsubmit="return false"><label class="adm-search"><input name="cpQ" value="${esc(A.cpQ)}" placeholder="Search closed home ID, name, address, comments…" aria-label="Search payments"></label>${sel('cpYear','Any year',years)}${sel('cpJana','Jana status',MockAPI.JANA_STATUSES)}${sel('cpNeetha','Neetha status',MockAPI.NEETHA_STATUSES)}</form>
-      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="cp-edit" data-id="new">+ Add payment</button><button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_home_payments">Export CSV</button></div></div>
-      ${cpForm()}<div id="cpResults">${cpRows()}</div>`;}
+      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="cp-edit" data-id="new">+ Add payment</button>${imButton('home_payments')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_home_payments">Export CSV</button></div></div>
+      ${imPanel('home_payments')}${cpForm()}<div id="cpResults">${cpRows()}</div>`;}
   /* Keep each $ and % pair in step. Net follows Gross less Incentive until it is typed over. */
   function cpRecalc(f,changed){const E=f.elements,home=MockAPI.getClosed().find(c=>c.id===E.closedHomeId.value),price=home?home.salePrice:null;
     const set=(k,v)=>{E[k].value=v==null||!isFinite(v)?'':String(v);};
@@ -687,8 +687,8 @@
     const years=[...new Set(MockAPI.getLoanPayments().map(p=>String(p.closingDate).slice(0,4)).filter(Boolean))].sort().reverse();
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admLoanPayFilters" onsubmit="return false"><label class="adm-search"><input name="lpQ" value="${esc(A.lpQ)}" placeholder="Search closed loan ID, name, address, comments…" aria-label="Search loan payments"></label>${sel('lpYear','Any year',years)}${sel('lpChannel','Any channel',MockAPI.LP_CHANNELS)}${sel('lpJana','Jana status',MockAPI.LP_STATUSES)}${sel('lpNeetha','Neetha status',MockAPI.LP_STATUSES)}</form>
-      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="lp-edit" data-id="new">+ Add loan payment</button><button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_loan_payments">Export CSV</button></div></div>
-      ${lpForm()}<div id="lpResults">${lpRows()}</div>`;}
+      <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="lp-edit" data-id="new">+ Add loan payment</button>${imButton('loan_payments')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_loan_payments">Export CSV</button></div></div>
+      ${imPanel('loan_payments')}${lpForm()}<div id="lpResults">${lpRows()}</div>`;}
   async function lpDo(action,t){const id=t.dataset.id;
     const after=()=>setTimeout(()=>{const f=$('#admLoanPayForm');if(f){lpRecalc(f);f.scrollIntoView({block:'start',behavior:'smooth'});}},0);
     if(action==='lp-edit'){A.loanPayEdit=id;A.loanPayPrefill=null;paint();after();return true;}
@@ -705,6 +705,95 @@
     const f=el.closest('#admLoanPayForm');if(!f)return false;
     if(el.name==='closedLoanId'){if(e.type!=='change')return true;const c=MockAPI.getClosedLoans().find(x=>x.id===el.value);[['lpFirst','firstName'],['lpLast','lastName'],['lpAddr','address']].forEach(([i,k])=>{$('#'+i).value=c?c[k]||'':'';});$('#lpAmt').value=c?usd(c.loanAmount):'';return true;}
     lpRecalc(f);return false;}
+  /* ======================= Admin → Import (Closed homes, Home payments, Closed loans, Loan payments, Tasks) ======================= */
+  /* Columns are matched by name: case, spaces, punctuation and anything in (brackets) are ignored,
+     so the Export CSV headers, the spreadsheet labels and the field names all work. */
+  const IM={
+    closed_homes:{title:'closed homes',tab:'closed',cols:[['leadId','Lead ID'],['email','Email|Lead Email'],['firstName','First Name'],['lastName','Last Name'],['side','Buyer/Seller|Side',()=>MockAPI.CLOSED_SIDES],['builder','Builder'],['salePrice','Sale Price|SalePrice|Purchase Price'],['address','Address'],['financing','Cash/Loan/Assumable|Financing',()=>MockAPI.CLOSED_FINANCING],['noteRate','Note Rate'],['buydown','Buydown'],['loanTerm','Loan Term','term'],['rateType','Fixed/ARM|Rate Type',()=>MockAPI.CLOSED_RATE_TYPES],['lender','Lender'],['closeDate','Close Date','date']],calc:'Year',need:'Lead ID, or First Name and Last Name; Buyer/Seller; Sale Price; Address; Cash/Loan/Assumable; Close Date'},
+    home_payments:{title:'home payments',tab:'payments',cols:[['closedHomeId','Closed Home ID'],['address','Address'],['closeDate','Close Date','date'],['grossCommission','Gross Commission $'],['grossPct','Gross Commission %'],['incentive','Commission Incentive $'],['incentivePct','Commission Incentive %'],['janaStatus','Jana-Payment Status|Jana Payment Status',()=>MockAPI.JANA_STATUSES],['janaComments','Jana-Payment Comments|Jana Payment Comments'],['taxPct','Tax %'],['neethaPct','Neetha Commission %'],['neethaCommission','Neetha Commission $'],['neethaStatus','Neetha Payment Status',()=>MockAPI.NEETHA_STATUSES],['neethaDate','Neetha Payment Date|Neetha Pay Date','date'],['neethaComments','Neetha Payment Comments']],calc:'Lead ID|First Name|Last Name|Purchase Price|Net Commission $|Net Commission %|After Tax Amount',need:'Closed Home ID, or the Address of the closed home'},
+    closed_loans:{title:'closed loans',tab:'loans',cols:[['leadId','Lead ID'],['email','Email|Lead Email|Borrower Email'],['firstName','First Name'],['lastName','Last Name'],['internalLoanNo','Internal Loan Number|Internal Loan No|Loan Number'],['externalLoanNo','External Loan Number|External Loan No'],['loanOfficer','Loan Officer'],['company','Company'],['lender','Lender'],['realtor','Realtor|Relator'],['realtorPhone','Realtor Phone|Relator Phone'],['realtorEmail','Realtor Email|Realtor Email ID|Relator Email ID|Relator Email'],['state','State'],['city','City'],['county','County'],['zip','Zip Code|Zip'],['address','Property Address|Address'],['interestRate','Interest Rate|Note Rate'],['salePrice','Sale Price'],['appraisedValue','Appraised Value'],['currentValue','Current Market Value'],['downPayment','Down Payment'],['loanAmount','Loan Amount'],['outstandingBalance','Outstanding Loan Amount|Outstanding Balance'],['miPayment','MI Payment'],['loanType','Loan Type',()=>MockAPI.LOAN_TYPES],['loanPurpose','Loan Purpose',()=>MockAPI.LOAN_PURPOSES],['occupancy','Occupancy Type|Occupancy',()=>MockAPI.OCCUPANCY_TYPES],['structure','House Structure|Structure',()=>MockAPI.HOUSE_STRUCTURES],['loanTerm','Loan Term','term'],['buydown','Buydown Type|Buydown'],['closingDate','Closing/Signing Date|Closing Date|Signing Date','date'],['fundingDate','Funding Date','date']],calc:'Current LTV|Year',need:'Lead ID, or First Name and Last Name; Property Address; Loan Amount; Closing/Signing Date'},
+    loan_payments:{title:'loan payments',tab:'loanpays',cols:[['closedLoanId','Closed Loans ID|Closed Loan ID'],['internalLoanNo','Internal Loan Number'],['address','Address|Property Address'],['closingDate','Closing/Signing Date|Closing Date','date'],['channel','NDC/Broker Channel/LF|Channel',()=>MockAPI.LP_CHANNELS],['employment','W2/1099/LF',()=>MockAPI.LP_EMPLOYMENT],['lenderComp','Broker/Lender Comp'],['uwFee','UW Fee'],['lenderCredit','Lender Credit'],['brokerComp','Broker Comp'],['thirdParty','3rd Party Services'],['creditPaidBy','Credit Report Paid By'],['appraisalPaidBy','Appraisal Paid By'],['creditReportFee','Credit Report Fee'],['appraisalFee','Appraisal Fee'],['voeFee','VOE'],['borrowerProcessingFee','Processing Fee Paid by Borrower'],['janaStatus','Jana Payment Status|Jana-Payment Status',()=>MockAPI.LP_STATUSES],['janaComments','Jana Payment Comments|Jana-Payment Comments'],['paymentPct','% of Payment|Percent of Payment','pct'],['neethaStatus','Neetha Payment Status',()=>MockAPI.LP_STATUSES],['neethaDate','Neetha Pay Date|Neetha Payment Date','date'],['neethaComments','Neetha Payment Comments']],calc:'Lead ID|First Name|Last Name|Loan Amount|Net Comp|Tri Valley Processing Fee|Admin Fee|Final Compensation|Final Reimbursement|Net %|Net|After Tax Amount|Neetha Payment',need:'Closed Loans ID, Internal Loan Number, or the Address of the closed loan; NDC/Broker Channel/LF; W2/1099/LF'},
+    tasks:{title:'tasks',tab:'tasks',cols:[['id','ID|Task ID'],['task','Task|Description'],['owner','Owner',()=>null],['subOwner','Sub-owner|Sub Owner'],['priority','Priority',()=>MockAPI.TASK_PRIORITIES],['frequency','Frequency',()=>MockAPI.TASK_FREQUENCIES],['status','Status',()=>MockAPI.TASK_STATUSES],['dueDate','Due Date|Due','date'],['category','Category',()=>MockAPI.TASK_CATEGORIES],['client','Client'],['leadId','Lead ID']],calc:'createdAt|updatedAt|leadName|Created|Updated',need:'Task'}
+  };
+  const imNorm=h=>String(h||'').replace(/\([^)]*\)?/g,'').toLowerCase().replace(/[^a-z0-9%$]/g,'').replace(/[%$]$/,m=>m==='%'?'pct':'amt').replace(/[%$]/g,'');
+  /* A real CSV reader: quoted commas, quotes and line breaks inside cells. */
+  function imCsv(text){const s=String(text||'').replace(/^﻿/,''),rows=[];let row=[],cell='',q=false;
+    for(let i=0;i<s.length;i++){const ch=s[i];if(q){if(ch==='"'){if(s[i+1]==='"'){cell+='"';i++;}else q=false;}else cell+=ch;}
+      else if(ch==='"')q=true;else if(ch===','){row.push(cell);cell='';}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&s[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}else cell+=ch;}
+    if(cell!==''||row.length){row.push(cell);rows.push(row);}
+    return rows;}
+  async function imGrid(file){if(file.name.toLowerCase().endsWith('.csv'))return imCsv(await file.text());
+    const XLSX=await loadSheet(),book=XLSX.read(await file.arrayBuffer(),{type:'array'}),sheet=book.Sheets[book.SheetNames[0]];
+    return sheet?XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false}):[];}
+  /* Records from a grid: names across the first row (one record per row), or, for sheets laid out
+     like the payments workbook, names down the first column (one record per column). */
+  const imNote=v=>/^(formula|link to .*)$/i.test(String(v??'').trim());
+  function imRecords(grid,across){const g=grid.map(r=>r.map(c=>imNote(c)?'':c)),out=[];
+    if(across){const head=(g[0]||[]).map(String);g.slice(1).forEach((r,i)=>{if(r.some(c=>String(c).trim()))out.push({__label:i+2,...Object.fromEntries(head.map((h,j)=>[h||'__EMPTY'+j,r[j]??'']))});});return out;}
+    const width=Math.max(0,...g.map(r=>r.length)),col=n=>{let s='';for(n++;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
+    for(let j=1;j<width;j++){const rec={__label:'Column '+col(j)};let any=false;g.forEach((r,i)=>{const h=String(r[0]??'').trim()||'__EMPTY'+i,v=r[j]??'';rec[h]=v;if(String(v).trim())any=true;});if(any)out.push(rec);}
+    return out;}
+  /* Dates from CSV or Excel: 2026-11-20, 11/20/2026, 11/20/26, Nov 20 2026, or an Excel day number. */
+  function imDate(v){const s=String(v??'').trim();if(!s)return '';if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
+    let m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);if(m){let y=+m[3];if(y<100)y+=y<70?2000:1900;return `${y}-${String(m[1]).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;}
+    if(/^\d{5}(\.\d+)?$/.test(s)){const d=new Date(Date.UTC(1899,11,30)+Math.floor(+s)*864e5);return d.toISOString().slice(0,10);}
+    const t=Date.parse(s);if(!isNaN(t)){const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}return s;}
+  function imMap(kind,rows){const def=IM[kind],headers=rows.length?Object.keys(rows[0]).filter(h=>h!=='__label'):[];
+    const alias=new Map();def.cols.forEach(([k,names])=>[k,...names.split('|')].forEach(n=>{const x=imNorm(n);if(x&&!alias.has(x))alias.set(x,k);}));
+    const calc=new Set(def.calc.split('|').map(imNorm)),used={},ignored=[],unknown=[];
+    headers.forEach(h=>{const n=imNorm(h),k=alias.get(n);if(k&&!Object.values(used).includes(k))used[h]=k;else if(calc.has(n)||(n.endsWith('formula')))ignored.push(h);else if(String(h).trim()&&!/^__EMPTY/.test(h))unknown.push(h);});
+    const opts=Object.fromEntries(def.cols.filter(c=>typeof c[2]==='function').map(c=>[c[0],c[2]()||null])),kinds=Object.fromEntries(def.cols.map(c=>[c[0],typeof c[2]==='string'?c[2]:'']));
+    const out=rows.map((r,i)=>{const o={row:r.__label??i+2};for(const [h,k] of Object.entries(used)){let v=String(r[h]??'').trim();
+        if(kinds[k]==='date')v=imDate(v);else if(kinds[k]==='term')v=v.replace(/\s*(yrs?|years?)\.?$/i,'');
+        else if(kinds[k]==='pct'&&/^0?\.\d+$/.test(v))v=String(+(+v*100).toFixed(3));
+        const list=opts[k];if(list&&v){const hit=list.find(x=>String(x).toLowerCase()===v.toLowerCase());if(hit)v=hit;}
+        o[k]=v;}return o;}).filter(o=>Object.keys(o).some(k=>k!=='row'&&o[k]!==''));
+    return {rows:out,used,ignored,unknown};}
+  function imPanel(kind){const I=A.imp;if(!I||I.kind!==kind)return '';const def=IM[kind];
+    if(I.phase==='pick')return `<section class="crm-panel im-panel"><header><h3>Import ${def.title}</h3><button type="button" class="adm-link" data-action="im-close">Close</button></header>
+      <p>Choose a CSV or Excel file. The first row must be the column names. Columns are matched by name, so a file from <b>Export CSV</b> works as it is.</p>
+      <p class="adm-muted">Needed: ${esc(def.need)}. Formula columns, and names or amounts that come from the linked record, are skipped and worked out again. A row that matches an existing record is updated; the rest are added.</p>
+      <div class="im-pick"><label class="adm-mini im-file">Choose file…<input type="file" accept=".csv,.xlsx,.xls,text/csv" data-im-file="${kind}" hidden></label><button type="button" class="adm-link" data-action="im-template" data-kind="${kind}">Download a blank template</button></div>${I.error?`<p class="gr-err">${esc(I.error)}</p>`:''}</section>`;
+    if(I.phase==='preview'){const m=I.map,keys=[...new Set(Object.values(m.used))],sample=m.rows.slice(0,5);
+      return `<section class="crm-panel im-panel"><header><h3>Import ${def.title}: ${esc(I.file)}</h3><button type="button" class="adm-link" data-action="im-close">Cancel</button></header>
+        <p><b>${m.rows.length}</b> record${m.rows.length===1?'':'s'} ready. ${keys.length} field${keys.length===1?'':'s'} matched${m.down?', reading the field names down the first column and one record per column (like your payments workbook)':''}.</p>
+        <p class="im-cols">${Object.entries(m.used).map(([h,k])=>`<span class="gr-chip on" title="${esc(k)}">${esc(h)}</span>`).join('')}</p>
+        ${m.ignored.length?`<p class="adm-muted">Skipped because they are formulas or come from the linked record: ${m.ignored.map(esc).join(', ')}</p>`:''}
+        ${m.unknown.length?`<p class="im-warn">Not recognised, so not imported: ${m.unknown.map(esc).join(', ')}</p>`:''}
+        <div class="adm-table-wrap"><table class="adm-table im-table"><thead><tr><th>${m.down?'Column':'Row'}</th>${keys.map(k=>`<th>${esc(def.cols.find(c=>c[0]===k)[1].split('|')[0])}</th>`).join('')}</tr></thead><tbody>${sample.map(r=>`<tr><td>${r.row}</td>${keys.map(k=>`<td>${esc(r[k]??'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        ${m.rows.length>5?`<p class="adm-muted">Showing the first 5 rows.</p>`:''}
+        <div class="crm-form-foot"><button type="button" class="adm-mini" data-action="im-run" ${m.rows.length?'':'disabled'}>Import ${m.rows.length} row${m.rows.length===1?'':'s'}</button></div></section>`;}
+    if(I.phase==='running')return `<section class="crm-panel im-panel"><header><h3>Importing ${def.title}…</h3></header><p>${I.done} of ${I.total} rows done. Keep this page open.</p><div class="im-bar"><span style="width:${Math.round(I.done/Math.max(1,I.total)*100)}%"></span></div></section>`;
+    const R=I.results,bad=R.filter(r=>!r.ok),added=R.filter(r=>r.status==='added').length,upd=R.filter(r=>r.status==='updated').length;
+    return `<section class="crm-panel im-panel"><header><h3>Import finished: ${esc(I.file)}</h3><button type="button" class="adm-link" data-action="im-close">Close</button></header>
+      <p><span class="gr-st">${added} added</span> <span class="gr-st test">${upd} updated</span> ${bad.length?`<span class="gr-st bad">${bad.length} not imported</span>`:''}</p>
+      ${bad.length?`<div class="adm-table-wrap"><table class="adm-table im-table"><thead><tr><th>Row</th><th>Why it was not imported</th></tr></thead><tbody>${bad.slice(0,200).map(r=>`<tr><td>${r.row}</td><td class="gr-err">${esc(r.error)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="crm-form-foot"><button type="button" class="adm-mini ghost" data-action="im-failed">Download the rows that were not imported</button></div>`:''}</section>`;}
+  async function imFile(input){const kind=input.dataset.imFile,file=input.files&&input.files[0];if(!file)return;
+    try{const grid=(await imGrid(file)).filter(r=>r.some(c=>String(c??'').trim()));
+      if(grid.length<2)throw new Error('That file has no rows under the column names.');
+      const across=imRecords(grid,true),down=imRecords(grid,false),mA=imMap(kind,across),mD=imMap(kind,down);
+      const useDown=Object.keys(mD.used).length>Object.keys(mA.used).length,raw=useDown?down:across,map=useDown?mD:mA;map.down=useDown;
+      if(raw.length>2000)throw new Error(`That file has ${raw.length} rows. Import at most 2,000 at a time.`);if(!Object.keys(map.used).length)throw new Error('None of the column names were recognised. Download the blank template to see the names to use.');
+      A.imp={kind,phase:'preview',file:file.name,map,raw};}
+    catch(err){A.imp={kind,phase:'pick',error:err.message||String(err)};}
+    paint();}
+  async function imDo(action,t){const I=A.imp;
+    if(action==='im-open'){A.imp={kind:t.dataset.kind,phase:'pick'};paint();return true;}
+    if(action==='im-close'){A.imp=null;paint();return true;}
+    if(action==='im-template'){const def=IM[t.dataset.kind];download(`sos-${t.dataset.kind}-template.csv`,def.cols.map(c=>{const n=c[1].split('|')[0];return /[",]/.test(n)?`"${n.replace(/"/g,'""')}"`:n;}).join(',')+'\n','text/csv');return true;}
+    if(action==='im-run'&&I&&I.phase==='preview'){const rows=I.map.rows;Object.assign(I,{phase:'running',done:0,total:rows.length,results:[]});paint();
+      for(let i=0;i<rows.length;i+=IM_BATCH){const res=await MockAPI.importRows(I.kind,rows.slice(i,i+IM_BATCH));
+        if(!res||res.ok===false){rows.slice(i,i+IM_BATCH).forEach(r=>I.results.push({row:r.row,ok:false,error:(res&&res.error)||'The database did not answer.'}));}
+        else I.results.push(...res.results);
+        I.done=Math.min(rows.length,i+IM_BATCH);const box=$('.im-panel');if(box)box.outerHTML=imPanel(I.kind);}
+      await MockAPI.reload();I.phase='done';const bad=I.results.filter(r=>!r.ok).length;feedback(`Import finished: ${I.results.length-bad} saved${bad?`, ${bad} not imported`:''}.`);paint();return true;}
+    if(action==='im-failed'&&I){const bad=new Map(I.results.filter(r=>!r.ok).map(r=>[r.row,r.error]));const rows=I.raw.map((r,i)=>({row:r.__label??i+2,r})).filter(x=>bad.has(x.row)).map(x=>{const o={...x.r};delete o.__label;Object.keys(o).forEach(k=>{if(/^__EMPTY/.test(k))delete o[k];});return {Row:x.row,...o,'Import error':bad.get(x.row)};});
+      download(`sos-${I.kind}-not-imported.csv`,toCSV(rows),'text/csv');return true;}
+    return false;}
+  /* A few rows per request keeps each request well inside Cloudflare's database limits. */
+  const IM_BATCH=4;
+  const imButton=kind=>`<button type="button" class="adm-mini ghost" data-action="im-open" data-kind="${kind}">Import</button>`;
   /* ======================= Admin → Builder deals ======================= */
   const dealState=d=>{const t=MockAPI.localDay(new Date());return !d.active?'Off':d.endsOn&&d.endsOn<t?'Expired':d.startsOn&&d.startsOn>t?'Scheduled':'Live';};
   function admDeals(){const ds=MockAPI.getDeals(),e=A.dealEdit,cur=e&&e!=='new'?ds.find(d=>d.id===e):null,v=k=>esc(cur?cur[k]??'':'');
@@ -788,7 +877,7 @@
 
   /* ---------- Admin dashboard ---------- */
   const A=state.adm={tab:'overview',range:30,q:'',city:'',assum:'',loan:'',ver:'',status:'',edit:null,leadQ:'',leadSt:'',leadSrc:'',userQ:'',userRole:'',coll:'assumable_data',taskQ:'',taskSt:'open',taskPri:'',taskOwner:'',taskCat:'',taskEdit:null,taskView:(()=>{try{return localStorage.getItem('sos-task-view')==='group'?'group':'full';}catch{return 'full';}})(),taskShut:new Set(),rvQ:'',rvSt:'',rvType:'',rvVer:'',rvMail:'',rvPick:new Set(),rvLast:'',cfgQ:'',cfgDirty:new Set(),scanStarted:false};
-  Object.assign(A,{lpQ:'',lpYear:'',lpChannel:'',lpJana:'',lpNeetha:'',loanPayEdit:null,loanPayPrefill:null,cpQ:'',cpYear:'',cpJana:'',cpNeetha:'',payEdit:null,payPrefill:null,chQ:'',chYear:'',chSide:'',chFin:'',closedEdit:null,closedPrefill:null,clQ:'',clYear:'',clType:'',clPurpose:'',clLo:'',loanEdit:null,loanPrefill:null});
+  Object.assign(A,{imp:null,lpQ:'',lpYear:'',lpChannel:'',lpJana:'',lpNeetha:'',loanPayEdit:null,loanPayPrefill:null,cpQ:'',cpYear:'',cpJana:'',cpNeetha:'',payEdit:null,payPrefill:null,chQ:'',chYear:'',chSide:'',chFin:'',closedEdit:null,closedPrefill:null,clQ:'',clYear:'',clType:'',clPurpose:'',clLo:'',loanEdit:null,loanPrefill:null});
   const fmtN=n=>Number(n).toLocaleString('en-US');
   const delta=(cur,prev)=>{if(!prev)return '';const d=(cur-prev)/prev*100;return `<em class="${d>=0?'up':'down'}">${d>=0?'▲':'▼'} ${Math.abs(d).toFixed(1)}%</em>`;};
   function lineChart(rows,keys){const W=760,H=230,P=[18,14,26,40],max=Math.max(1,...rows.flatMap(r=>keys.map(([k])=>r[k])))*1.12,x=i=>P[3]+i*(W-P[1]-P[3])/Math.max(1,rows.length-1),y=v=>P[0]+(H-P[0]-P[2])*(1-v/max);
@@ -1126,7 +1215,7 @@
       ${sel('taskOwner','Owner',[['','Any owner'],...L.owners.map(s=>[s,s])])}
       ${sel('taskCat','Category',[['','Any category'],...L.cats.map(s=>[s,s])])}
       ${sel('taskLead','Lead',[['','Any lead'],['linked','Linked to a lead'],['none','Not linked'],...[...new Set(all.map(t=>t.leadId).filter(Boolean))].map(id=>[id,'Lead: '+((MockAPI.getLeads()||[]).find(l=>l.id===id)?.name||id)])])}
-      <div class="adm-range tk-view" role="group" aria-label="Task view">${[['full','Full view'],['group','Group by category']].map(([v,l])=>`<button type="button" data-action="adm-task-view" data-view="${v}" class="${A.taskView===v?'on':''}" aria-pressed="${A.taskView===v}">${l}</button>`).join('')}</div>${A.taskView==='group'?`<span class="tk-fold"><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="shut">Collapse all</button><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="open">Expand all</button></span>`:''}<button type="button" class="adm-mini" data-action="adm-task-edit" data-id="new">+ Add task</button><button type="button" class="adm-link" data-action="adm-export" data-coll="tasks">Export CSV</button></form>
+      <div class="adm-range tk-view" role="group" aria-label="Task view">${[['full','Full view'],['group','Group by category']].map(([v,l])=>`<button type="button" data-action="adm-task-view" data-view="${v}" class="${A.taskView===v?'on':''}" aria-pressed="${A.taskView===v}">${l}</button>`).join('')}</div>${A.taskView==='group'?`<span class="tk-fold"><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="shut">Collapse all</button><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="open">Expand all</button></span>`:''}<button type="button" class="adm-mini" data-action="adm-task-edit" data-id="new">+ Add task</button><button type="button" class="adm-link" data-action="im-open" data-kind="tasks">Import</button><button type="button" class="adm-link" data-action="adm-export" data-coll="tasks">Export CSV</button></form>${imPanel('tasks')}
       <div class="adm-pipeline">${counts.map(([v,l,n])=>`<button data-action="adm-task-filter" data-st="${A.taskSt===v?'':esc(v)}" class="${A.taskSt===v?'on':''}${v==='overdue'&&n?' late':''}"><b>${n}</b>${esc(l)}</button>`).join('')}</div>
       <div class="adm-table-wrap"><table class="adm-table tk-table"><thead><tr><th>Task</th><th>Owner</th><th>Sub-Owner</th><th>Priority</th><th>Frequency</th><th>Status</th><th>Due date</th><th>Category</th><th>Client / Lead</th><th></th></tr></thead><tbody>
       ${editing?taskForm(editing):''}
@@ -1308,7 +1397,7 @@
       if(!res||res.ok===false){finish('bad','Rejected. '+(res&&res.error||'The database did not save this row.'));continue;}
       finish('ok',`${home.name} · ${home.listingKey} · ${home.status} on the Trestle feed. ${assumable?'Loan saved.':'Loan removed.'}`);}
     if(!A.imports.length)A.imports=[{row:'—',label:file.name,state:'bad',detail:'The sheet has no filled rows.'}];paintAdm();}
-  async function admAction(action,t){if(action.startsWith('ch-')&&await chDo(action,t))return true;if(action.startsWith('cl-')&&await clDo(action,t))return true;if(action.startsWith('gr-')&&await grDo(action,t))return true;if(action.startsWith('cp-')&&await cpDo(action,t))return true;if(action.startsWith('lp-')&&await lpDo(action,t))return true;if(action.startsWith('deal-')&&await dealDo(action,t))return true;if(action.startsWith('nc-')&&ncDo(action,t))return true;if(action.startsWith('crm-')&&await crmDo(action,t))return true;
+  async function admAction(action,t){if(action.startsWith('ch-')&&await chDo(action,t))return true;if(action.startsWith('cl-')&&await clDo(action,t))return true;if(action.startsWith('gr-')&&await grDo(action,t))return true;if(action.startsWith('cp-')&&await cpDo(action,t))return true;if(action.startsWith('lp-')&&await lpDo(action,t))return true;if(action.startsWith('im-')&&await imDo(action,t))return true;if(action.startsWith('deal-')&&await dealDo(action,t))return true;if(action.startsWith('nc-')&&ncDo(action,t))return true;if(action.startsWith('crm-')&&await crmDo(action,t))return true;
     if(action==='adm-excel-pick'){$('#admExcel')?.click();return true;}
     if(action==='adm-excel-template'){try{const XLSX=await loadSheet();const rows=[['Listing key','Listing number','Assumable','Interest rate','Remaining balance','Down payment','Rental restrictions','Loan term months','Loan program'],['GLVAR24001','24001','Yes',2.75,598000,177000,'Not known',312,'VA']];const ws=XLSX.utils.aoa_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Assumable');XLSX.writeFile(wb,'assumable-template.xlsx');}catch(err){download('assumable-template.csv','Listing key,Listing number,Assumable,Interest rate,Remaining balance,Down payment,Rental restrictions,Loan term months,Loan program\nGLVAR24001,24001,Yes,2.750,598000,177000,Not known,312,VA\n','text/csv');feedback(err.message||'Downloaded a CSV template instead.');}return true;}
     if(action==='adm-tab'){if(A.tab==='config'&&t.dataset.tab!=='config'&&A.cfgDirty.size&&!confirm('You have unsaved settings. Leave without saving?'))return true;A.cfgDirty.clear();A.tab=t.dataset.tab;A.edit=null;if(t.dataset.ver){A.ver=t.dataset.ver;A.assum='yes';}paint();root.scrollTo({top:0});return true;}
@@ -1354,7 +1443,7 @@
     if(action==='cfg-gmail-off'){if(confirm('Disconnect Gmail? Agent emails and error alerts stop until you connect again.')){const res=await MockAPI.disconnectGmail();paint();feedback(res&&res.ok===false?res.error:'Gmail disconnected.');}return true;}
     if(action==='cfg-err-dismiss'){const res=await MockAPI.dismissAutomationError(t.dataset.id==='all'?'all':Number(t.dataset.id));paint();if(res&&res.ok===false)feedback(res.error);return true;}
     return false;}
-  function admInput(e){if(chInput(e))return true;if(lpInput(e))return true;if(cpInput(e))return true;if(clInput(e))return true;if(ncInput(e))return true;if(crmInput(e))return true;if(e.type==='change'&&e.target.dataset.rvVerify){const key=e.target.dataset.rvVerify,on=e.target.checked;MockAPI.reviewAction('verify',[key],{on}).then(res=>{paint();feedback(res&&res.ok===false?res.error:on?'Verified turned on.':'Verified turned off.');});return true;}
+  function admInput(e){if(e.target.dataset&&e.target.dataset.imFile){if(e.type==='change')imFile(e.target);return true;}if(chInput(e))return true;if(lpInput(e))return true;if(cpInput(e))return true;if(clInput(e))return true;if(ncInput(e))return true;if(crmInput(e))return true;if(e.type==='change'&&e.target.dataset.rvVerify){const key=e.target.dataset.rvVerify,on=e.target.checked;MockAPI.reviewAction('verify',[key],{on}).then(res=>{paint();feedback(res&&res.ok===false?res.error:on?'Verified turned on.':'Verified turned off.');});return true;}
     if(e.target.matches('[data-rv-pick],[data-rv-all]')){if(e.type!=='change')return true;if(e.target.matches('[data-rv-all]')){if(e.target.checked)rvRows().forEach(r=>A.rvPick.add(r.listing_key));else A.rvPick.clear();}else{const k=e.target.dataset.rvPick;if(e.target.checked)A.rvPick.add(k);else A.rvPick.delete(k);}paint();return true;}
     if(e.target.dataset.flagToggle){if(e.type!=='change')return true;const f=MockAPI.getFlags().find(x=>x.key===e.target.dataset.flagToggle),v=e.target.checked?'Yes':'No';if(!f)return true;if(f.confirm===v&&!confirm(f.confirmText||`Set ${f.name} to ${v}?`)){e.target.checked=!e.target.checked;return true;}MockAPI.saveFlag(f.key,v).then(res=>{paint();feedback(res&&res.ok===false?res.error:`${f.name} set to ${v}.`);});return true;}
     if(e.target.closest('[data-flag-form]')){A.cfgDirty.add(e.target.closest('[data-flag-form]').dataset.flagForm);e.target.removeAttribute('aria-invalid');return true;}
