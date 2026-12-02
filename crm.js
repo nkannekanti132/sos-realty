@@ -367,6 +367,8 @@ export async function crmAction(env, ctx, action, payload) {
     // Closed homes take their names from the lead, so a lead with closings is archived, not deleted.
     const closings = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_homes WHERE lead_id = ?').bind(id).first().catch(() => null);
     if (closings && closings.n) return json({ ok: false, error: `This lead has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the lead instead, so the closings keep their name.` }, 400);
+    const loans = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
+    if (loans && loans.n) return json({ ok: false, error: `This lead has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the lead instead, so the loans keep their name.` }, 400);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM lead_notes WHERE lead_id = ?').bind(id),
       env.DB.prepare('UPDATE tasks SET lead_id = NULL WHERE lead_id = ?').bind(id),

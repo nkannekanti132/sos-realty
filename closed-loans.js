@@ -1,0 +1,186 @@
+/**
+ * Closed Loans: one row per closed loan, linked to a lead by the lead's unique
+ * ID (leads.id). First and last name are always read from the linked lead.
+ * Current LTV and Year are worked out, not typed. Admins only.
+ */
+
+export const LOAN_TYPES = ['Conventional', 'FHA', 'VA', 'USDA', 'Jumbo', 'Non-QM', 'DSCR', 'HELOC', 'Other'];
+export const LOAN_PURPOSES = ['Purchase', 'Rate/Term Refinance', 'Cash-Out Refinance', 'Streamline Refinance', 'Construction', 'Other'];
+export const OCCUPANCY_TYPES = ['Primary Residence', 'Second Home', 'Investment Property'];
+export const HOUSE_STRUCTURES = ['Single Family', 'Townhouse', 'Condo', 'PUD', '2-4 Unit', 'Manufactured', 'Other'];
+
+/* key (API) -> column, kind, and limits. */
+const FIELDS = [
+  ['internalLoanNo', 'internal_loan_no', 'text', 40], ['externalLoanNo', 'external_loan_no', 'text', 40],
+  ['loanOfficer', 'loan_officer', 'text', 80], ['company', 'company', 'text', 120], ['lender', 'lender', 'text', 120],
+  ['realtor', 'realtor', 'text', 120], ['realtorPhone', 'realtor_phone', 'phone'], ['realtorEmail', 'realtor_email', 'email'],
+  ['state', 'state', 'state'], ['city', 'city', 'text', 80], ['county', 'county', 'text', 80], ['zip', 'zip', 'zip'],
+  ['address', 'address', 'text', 200], ['interestRate', 'interest_rate', 'rate'],
+  ['salePrice', 'sale_price', 'money'], ['appraisedValue', 'appraised_value', 'money'], ['currentValue', 'current_value', 'money'],
+  ['downPayment', 'down_payment', 'money'], ['loanAmount', 'loan_amount', 'money'], ['outstandingBalance', 'outstanding_balance', 'money'],
+  ['miPayment', 'mi_payment', 'cents'], ['loanType', 'loan_type', 'enum', LOAN_TYPES], ['loanPurpose', 'loan_purpose', 'enum', LOAN_PURPOSES],
+  ['occupancy', 'occupancy', 'enum', OCCUPANCY_TYPES], ['structure', 'structure', 'enum', HOUSE_STRUCTURES],
+  ['loanTerm', 'loan_term', 'term'], ['buydown', 'buydown', 'text', 60],
+  ['closingDate', 'closing_date', 'date'], ['fundingDate', 'funding_date', 'date']
+];
+const LABEL = {
+  internalLoanNo: 'Internal loan number', externalLoanNo: 'External loan number', realtorPhone: 'Realtor phone', realtorEmail: 'Realtor email',
+  state: 'State', zip: 'Zip code', interestRate: 'Interest rate', salePrice: 'Sale price', appraisedValue: 'Appraised value',
+  currentValue: 'Current market value', downPayment: 'Down payment', loanAmount: 'Loan amount', outstandingBalance: 'Outstanding loan amount',
+  miPayment: 'MI payment', loanType: 'Loan type', loanPurpose: 'Loan purpose', occupancy: 'Occupancy type', structure: 'House structure',
+  loanTerm: 'Loan term', closingDate: 'Closing/signing date', fundingDate: 'Funding date'
+};
+const NUMERIC = new Set(['money', 'cents', 'rate', 'term']);
+const COLS = FIELDS.map(f => f[1]);
+
+export const CLOSED_LOANS_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS closed_loans (
+    id TEXT PRIMARY KEY, lead_id TEXT NOT NULL,
+    ${FIELDS.map(([, col, kind]) => `${col} ${kind === 'money' || kind === 'term' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`).join(', ')},
+    created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS closed_loans_lead ON closed_loans (lead_id)'
+];
+export const CLOSED_LOANS_RESET_TABLES = ['closed_loans'];
+
+const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+const realDate = s => { const d = new Date(s + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+const pct = (a, b) => a != null && b ? Math.round(a / b * 10000) / 100 : null;
+
+/* Current LTV: outstanding balance over current market value; before those are known,
+   loan amount over the lower of sale price and appraised value. */
+export function currentLtv(r) {
+  const bal = r.outstandingBalance != null ? r.outstandingBalance : null;
+  if (bal != null && r.currentValue) return pct(bal, r.currentValue);
+  const base = [r.salePrice, r.appraisedValue].filter(v => v > 0);
+  return r.loanAmount != null && base.length ? pct(r.loanAmount, Math.min(...base)) : null;
+}
+
+const loanOut = r => {
+  const o = { id: r.id, leadId: r.lead_id, firstName: r.first_name != null ? r.first_name : '', lastName: r.last_name != null ? r.last_name : '',
+    leadName: r.lead_name || '', leadEmail: r.lead_email || '', leadMissing: r.lead_exists == null, updatedAt: r.updated_at };
+  for (const [key, col, kind] of FIELDS) o[key] = NUMERIC.has(kind) ? (r[col] != null ? Number(r[col]) : null) : (r[col] || '');
+  o.ltv = currentLtv(o);
+  const d = o.closingDate || o.fundingDate;
+  o.year = d ? Number(d.slice(0, 4)) : null;
+  return o;
+};
+
+const SELECT = `SELECT c.*, l.id AS lead_exists, l.first_name, l.last_name, l.name AS lead_name, l.email AS lead_email
+  FROM closed_loans c LEFT JOIN leads l ON l.id = c.lead_id`;
+
+export async function closedLoansState(env, isAdmin) {
+  if (!isAdmin) return [];
+  const rows = (await env.DB.prepare(SELECT + ' ORDER BY COALESCE(c.closing_date, c.funding_date) IS NULL, COALESCE(c.closing_date, c.funding_date) DESC, c.created_at DESC').all()).results;
+  return rows.map(loanOut);
+}
+
+/* Check and clean one closed loan. Returns { row } or { error }. */
+function clean(d) {
+  const row = {};
+  const maxDate = new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10);
+  for (const [key, , kind, extra] of FIELDS) {
+    const raw = String(d[key] == null ? '' : d[key]).trim(), name = LABEL[key] || key;
+    let v = null;
+    if (kind === 'text') v = text(raw, extra);
+    else if (!raw) v = NUMERIC.has(kind) ? null : '';
+    else if (kind === 'money') {
+      const n = raw.replace(/[$,\s]/g, '');
+      if (!/^\d{1,9}$/.test(n)) return { error: `${name} must be a whole dollar amount, like 450000.` };
+      v = Number(n);
+    } else if (kind === 'cents') {
+      const n = raw.replace(/[$,\s]/g, '');
+      if (!/^\d{1,6}(\.\d{1,2})?$/.test(n)) return { error: `${name} must be a dollar amount, like 145.50.` };
+      v = Number(n);
+    } else if (kind === 'rate') {
+      const n = raw.replace('%', '').trim();
+      if (!/^\d{1,2}(\.\d{1,3})?$/.test(n) || Number(n) <= 0 || Number(n) > 20) return { error: `${name} must be a percent between 0 and 20, like 6.125.` };
+      v = Number(n);
+    } else if (kind === 'term') {
+      if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return { error: `${name} must be a whole number of years, 1 to 50.` };
+      v = Number(raw);
+    } else if (kind === 'enum') {
+      if (!extra.includes(raw)) return { error: `Choose a ${name.toLowerCase()} from the list.` };
+      v = raw;
+    } else if (kind === 'date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || !realDate(raw) || raw < '1990-01-01') return { error: `Enter a real ${name.toLowerCase()}.` };
+      if (raw > maxDate) return { error: `The ${name.toLowerCase()} is more than a year away.` };
+      v = raw;
+    } else if (kind === 'phone') {
+      const digits = raw.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+      if (digits.length !== 10) return { error: `${name} must be a 10-digit US phone number.` };
+      v = `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+    } else if (kind === 'email') {
+      if (raw.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) return { error: `${name} doesn't look like an email address.` };
+      v = raw.toLowerCase();
+    } else if (kind === 'state') {
+      if (!/^[A-Za-z]{2}$/.test(raw)) return { error: 'State must be a 2-letter code, like NV.' };
+      v = raw.toUpperCase();
+    } else if (kind === 'zip') {
+      if (!/^\d{5}(-\d{4})?$/.test(raw)) return { error: 'Zip code must be 5 digits, like 89138.' };
+      v = raw;
+    }
+    row[key] = v;
+  }
+  if (!row.address) return { error: 'Enter the property address.' };
+  if (!row.loanAmount) return { error: 'Enter the loan amount.' };
+  if (!row.closingDate) return { error: 'Enter the closing/signing date.' };
+  if (row.fundingDate && row.fundingDate < row.closingDate) return { error: 'The funding date can’t be before the closing/signing date.' };
+  // A purchase with no down payment typed: sale price minus loan amount.
+  if (row.downPayment == null && row.loanPurpose === 'Purchase' && row.salePrice && row.salePrice >= row.loanAmount) row.downPayment = row.salePrice - row.loanAmount;
+  return { row };
+}
+
+/* closedloan.save and closedloan.delete. Returns a Response, or null for any other action. */
+export async function closedLoansAction(env, ctx, action, payload) {
+  if (!/^closedloan\./.test(action)) return null;
+  if (!ctx.admin) return json({ ok: false, error: 'Admins only.' }, 403);
+  const now = new Date().toISOString(), by = ctx.user ? ctx.user.name : 'Admin';
+  const note = (leadId, kind, body, outcome) => env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), leadId, kind, body, outcome || '', by, now);
+
+  if (action === 'closedloan.delete') {
+    await env.DB.prepare('DELETE FROM closed_loans WHERE id = ?').bind(String(payload.id || '')).run();
+    return json({ ok: true });
+  }
+  if (action !== 'closedloan.save') return json({ ok: false, error: 'Unknown action.' }, 400);
+
+  const d = payload || {};
+  const c = clean(d);
+  if (c.error) return json({ ok: false, error: c.error }, 400);
+  const r = c.row;
+  const id = d.id ? String(d.id) : 'CL-' + crypto.randomUUID().slice(0, 8);
+  if (r.internalLoanNo) {
+    const dup = await env.DB.prepare('SELECT id FROM closed_loans WHERE internal_loan_no = ? AND id <> ?').bind(r.internalLoanNo, id).first();
+    if (dup) return json({ ok: false, error: `Internal loan number ${r.internalLoanNo} is already used by another closed loan.` }, 400);
+  }
+  const stmts = [];
+
+  // Link to a lead: an existing lead, or a new one made from the names given.
+  let leadId = text(d.leadId, 60);
+  if (leadId) {
+    const lead = await env.DB.prepare('SELECT id, status, transaction_type FROM leads WHERE id = ?').bind(leadId).first();
+    if (!lead) return json({ ok: false, error: 'That lead no longer exists. Pick another lead.' }, 400);
+    if (lead.status !== 'Closed') {
+      stmts.push(env.DB.prepare("UPDATE leads SET status = 'Closed', updated_at = ? WHERE id = ?").bind(now, leadId));
+      stmts.push(note(leadId, 'status', `Stage changed from ${lead.status} to Closed after a closed loan was recorded.`, 'Closed'));
+    }
+    const tt = !lead.transaction_type ? 'Loan' : lead.transaction_type === 'Home' ? 'Both Home and Loans' : null;
+    if (tt) stmts.push(env.DB.prepare('UPDATE leads SET transaction_type = ?, updated_at = ? WHERE id = ?').bind(tt, now, leadId));
+  } else {
+    const first = text(d.firstName, 60), last = text(d.lastName, 80);
+    if (!first && !last) return json({ ok: false, error: 'Pick a lead, or enter a first and last name to create one.' }, 400);
+    leadId = 'L-' + crypto.randomUUID().slice(0, 8);
+    stmts.push(env.DB.prepare(`INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, transaction_type, tags, profile, updated_at)
+      VALUES (?, ?, ?, ?, '', '', 'info', 'closed-loans', ?, '', 'Closed', ?, 0, 'Buyer', 'Loan', '[]', '{}', ?)`)
+      .bind(leadId, [first, last].filter(Boolean).join(' '), first, last, r.address, now, now));
+    stmts.push(note(leadId, 'created', 'Created from Closed Loans.', ''));
+  }
+
+  stmts.push(env.DB.prepare(`INSERT INTO closed_loans (id, lead_id, ${COLS.join(', ')}, created_by, created_at, updated_at)
+    VALUES (?, ?, ${COLS.map(() => '?').join(', ')}, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, ${COLS.map(c => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at`)
+    .bind(id, leadId, ...FIELDS.map(([key]) => r[key]), by, now, now));
+  if (!d.id) stmts.push(note(leadId, 'status', `Closed loan recorded: ${r.address}, $${r.loanAmount.toLocaleString('en-US')} loan, signed ${r.closingDate}.`, 'Closed'));
+  await env.DB.batch(stmts);
+  return json({ ok: true, id, leadId });
+}
