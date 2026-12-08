@@ -12,7 +12,7 @@ export const APP_SECRETS = {
   // Google OAuth client for "Connect Gmail" (Google Cloud Console → Clients → Web application).
   GOOGLE_CLIENT_ID: '',
   GOOGLE_CLIENT_SECRET: '',
-  // Live Trestle (CoreLogic) feed. Leave empty until you have the keys.
-  TRESTLE_CLIENT_ID: '',
+  // Live Trestle (CoreLogic) feed. The client id is committed. The client secret stays a Cloudflare secret.
+  TRESTLE_CLIENT_ID: 'trestle_SOSRealtyGroupCherishHomesbyJana20261201115220',
   TRESTLE_CLIENT_SECRET: ''
 };
