@@ -658,6 +658,70 @@ async function setInternal(env, key, value) {
 export const FEED_SCHEDULE = 'Daily at 6:00 AM Pacific (7:00 AM during daylight saving time)';
 export function feedConfigured(env) { return !!(env.TRESTLE_CLIENT_ID && env.TRESTLE_CLIENT_SECRET); }
 
+const PUBLIC_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition';
+const VALLEY = "(City eq 'Las Vegas' or City eq 'Henderson' or City eq 'North Las Vegas' or City eq 'Boulder City')";
+
+function words(value) {
+  return String(value || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').trim();
+}
+function asList(value) {
+  if (value == null || value === '') return [];
+  const parts = Array.isArray(value) ? value : String(value).split(',');
+  return parts.map(part => words(part)).filter(Boolean);
+}
+function publicProperty(row) {
+  const status = { ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[row.StandardStatus] || row.StandardStatus;
+  const media = (row.Media || []).filter(item => item && item.MediaURL)
+    .sort((a, b) => (/^FrontOfStructure$/i.test(a.ImageOf || '') ? 0 : 1) - (/^FrontOfStructure$/i.test(b.ImageOf || '') ? 0 : 1) || (a.Order || 0) - (b.Order || 0))
+    .slice(0, 8);
+  return {
+    property: {
+      ListingKey: row.ListingKey, ListingId: row.ListingId, StandardStatus: status, ListPrice: row.ListPrice, ClosePrice: row.ClosePrice,
+      UnparsedAddress: row.UnparsedAddress, City: row.City, PublicRemarks: row.PublicRemarks || '', PropertySubType: words(row.PropertySubType),
+      BedroomsTotal: row.BedroomsTotal, BathroomsTotalInteger: row.BathroomsTotalInteger, LivingArea: row.LivingArea, DaysOnMarket: row.DaysOnMarket,
+      GarageSpaces: row.GarageSpaces, Stories: row.Stories, AssociationFee: row.AssociationFee, View: asList(row.View), SubdivisionName: row.SubdivisionName,
+      InteriorFeatures: asList(row.InteriorFeatures), HighSchoolDistrict: row.HighSchoolDistrict, YearBuilt: row.YearBuilt, LotSizeAcres: row.LotSizeAcres,
+      Latitude: row.Latitude, Longitude: row.Longitude, VirtualTourURLUnbranded: row.VirtualTourURLUnbranded || '', CloseDate: row.CloseDate,
+      NewConstructionYN: !!row.NewConstructionYN, BuilderName: row.BuilderName, BuilderModel: row.BuilderModel, PropertyCondition: words(row.PropertyCondition)
+    },
+    media: media.map(item => ({ ResourceRecordKey: row.ListingKey, MediaURL: item.MediaURL, Order: item.Order || 0 }))
+  };
+}
+
+/** Public listing facts for the website. Nothing here is written to the database, and agent-only fields stay out. */
+export async function publicCatalog(env) {
+  if (!feedConfigured(env)) return { live: false, properties: [], media: [] };
+  const tok = await fetch(TRESTLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
+  }).then(r => r.json()).catch(() => ({}));
+  if (!tok.access_token) return { live: false, properties: [], media: [] };
+  const expands = ['Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)'];
+  async function pull(filter, order, top) {
+    let status = 0;
+    for (const expand of expands) {
+      const url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$expand=' + encodeURIComponent(expand);
+      const res = await fetch(url, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+      if (res.ok) return (await res.json()).value || [];
+      status = res.status;
+      if (status !== 400) break;
+    }
+    throw new Error('Trestle answered ' + status + ' for the public catalog.');
+  }
+  try {
+    const forSale = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract') and PropertyType eq 'Residential' and " + VALLEY;
+    const sold = "StandardStatus eq 'Closed' and PropertyType eq 'Residential' and " + VALLEY;
+    const [active, closed] = await Promise.all([
+      pull(forSale, 'ModificationTimestamp desc', 120),
+      pull(sold, 'CloseDate desc', 24).catch(() => pull(sold, 'ModificationTimestamp desc', 24))
+    ]);
+    const rows = [...active, ...closed].map(publicProperty);
+    return { live: true, properties: rows.map(row => row.property), media: rows.flatMap(row => row.media) };
+  } catch {
+    return { live: false, properties: [], media: [] };
+  }
+}
+
 /** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */
 export async function runScheduled(env, source = 'Daily feed pull') {
   if (!feedConfigured(env)) return { skipped: 'The live Trestle feed is not connected yet. Add the TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET secrets.' };
@@ -674,7 +738,7 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     if (!tok.access_token) throw new Error('Trestle sign-in failed: ' + (tok.error_description || tok.error || 'no token'));
     const last = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_scan'").first();
     const started = new Date().toISOString();
-    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'Coming Soon'";
+    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon'";
     // OData wants spaces as %20, not "+".
     let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(TRESTLE_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$top=1000';
     const all = [];

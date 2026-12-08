@@ -4,7 +4,7 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, onFeedScan, runFeedScanners } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction } from './closed.js';
 import { importRows } from './importer.js';
@@ -557,6 +557,7 @@ export default {
       await ensure(env);
       const client = cookie(request, 'sos_client') || crypto.randomUUID();
       const clientCookie = cookie(request, 'sos_client') ? [] : [setCookie('sos_client', client, 60 * 60 * 24 * 365, false, request)];
+      if (url.pathname === '/api/listings' && request.method === 'GET') return json(await publicCatalog(env));
       if (url.pathname === '/api/state' && request.method === 'GET') {
         const state = await readState(env, request);
         return json(state, 200, clientCookie);

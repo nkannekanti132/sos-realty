@@ -122,10 +122,10 @@
   }
   function listingModal(listing) {
     openModal(`<div class="modal-property">
-      <div class="modal-property-image" style="background-image:url('${listing.image}')"><span>ILLUSTRATIVE DEMO LISTING · NOT FOR SALE</span></div>
+      <div class="modal-property-image" style="background-image:url('${listing.image}')">${DataPorts.liveFeed?'':'<span>ILLUSTRATIVE DEMO LISTING · NOT FOR SALE</span>'}</div>
       <div class="modal-property-copy"><span class="mini-label">${listing.tag} · ${listing.city.toUpperCase()}</span><h2 id="modalTitle">${listing.name}</h2><span class="modal-price">${money(listing.price)}</span>
       <p>${listing.description}</p><div class="modal-detail-grid"><span>BEDROOMS<strong>${listing.beds}</strong></span><span>BATHROOMS<strong>${listing.baths}</strong></span><span>SQUARE FEET<strong>${listing.sqft.toLocaleString()}</strong></span></div>
-      <p>Explore your next chapter in ${listing.city}. Price and photos come from the mock Trestle feed.</p>
+      <p>Explore your next chapter in ${listing.city}. ${DataPorts.liveFeed?'Price and photos come from the Trestle feed.':'Price and photos come from the sample Trestle feed.'}</p>
       <div class="modal-actions"><button type="button" class="btn btn-dark" id="modalInquiry">Ask about homes like this <span class="btn-arrow">↗</span></button><button type="button" class="btn modal-secondary" id="modalFavorite">${MockAPI.getFavorites().includes(listing.id)?'♥ Saved':'♡ Save home'}</button></div></div></div>`);
     $('#modalInquiry').addEventListener('click', () => {
       closeModal();

@@ -584,12 +584,13 @@
     return 'House';
   }
 
+  let liveOn = false, liveProperties = [], liveMedia = [], liveHouses = [];
   /** Live Trestle replaces these functions. Same return shape.
    *  options.expand: navigation fields to include, e.g. ['ListAgent', 'Media']. */
-  async function fetchTrestleProperties(options){ return clone(PROPERTIES.map(p => expandProperty(p, options))); }
+  async function fetchTrestleProperties(options){ return clone((liveOn ? liveProperties : PROPERTIES).map(p => expandProperty(p, options))); }
   async function fetchTrestleMembers(options){ return clone(MEMBERS.map(m => expandMember(m, options))); }
-  async function fetchTrestleMedia(){ return clone(MEDIA); }
-  async function fetchTrestleOpenHouses(){ return clone(OPEN_HOUSES); }
+  async function fetchTrestleMedia(){ return clone(liveOn ? liveMedia : MEDIA); }
+  async function fetchTrestleOpenHouses(){ return clone(liveOn ? liveHouses : OPEN_HOUSES); }
 
   // One assumable listing in the mock data. Keep in step with ASSUMABLE in worker.js.
   const SEED_ASSUMABLE = [
@@ -778,34 +779,35 @@
       }));
       const open = byOpen[p.ListingKey];
       const status = p.StandardStatus === 'Closed' ? 'Sold' : p.StandardStatus;
+      const listingId = /^\d+$/.test(String(p.ListingId || '')) ? Number(p.ListingId) : p.ListingKey;
       return {
-        id: UI_IDS[p.ListingKey] || p.ListingKey,
+        id: UI_IDS[p.ListingKey] || listingId,
         listingKey: p.ListingKey,
         name: face.name || p.UnparsedAddress,
         city: p.City,
         address: p.UnparsedAddress,
         price: status === 'Sold' ? (p.ClosePrice || p.ListPrice) : p.ListPrice,
-        beds: p.BedroomsTotal,
-        baths: p.BathroomsTotalInteger,
-        sqft: p.LivingArea,
+        beds: Number(p.BedroomsTotal) || 0,
+        baths: Number(p.BathroomsTotalInteger) || 0,
+        sqft: Number(p.LivingArea) || 0,
         category: face.category || ['family'],
         image: photos[0] || '',
         photos,
         tag: face.tag || p.PropertySubType,
         featured: !!face.featured,
-        newListing: face.newListing != null ? !!face.newListing : p.DaysOnMarket <= 7,
+        newListing: face.newListing != null ? !!face.newListing : p.DaysOnMarket != null && p.DaysOnMarket <= 7,
         openHouse: open ? open.OpenHouseRemarks : null,
         description: p.PublicRemarks,
         type: typeLabel(p.PropertySubType),
         status,
         virtualTour: !!p.VirtualTourURLUnbranded,
-        daysOnSite: p.DaysOnMarket,
+        daysOnSite: p.DaysOnMarket == null ? null : Number(p.DaysOnMarket),
         garage: p.GarageSpaces,
         stories: p.Stories,
         hoa: p.AssociationFee || 0,
-        views: p.View || [],
+        views: Array.isArray(p.View) ? p.View : (p.View ? String(p.View).split(',').map(v => v.trim()).filter(Boolean) : []),
         subdivision: p.SubdivisionName,
-        features: p.InteriorFeatures || [],
+        features: Array.isArray(p.InteriorFeatures) ? p.InteriorFeatures : (p.InteriorFeatures ? String(p.InteriorFeatures).split(',').map(v => v.trim()).filter(Boolean) : []),
         school: p.HighSchoolDistrict,
         year: p.YearBuilt,
         lot: p.LotSizeAcres,
@@ -836,7 +838,21 @@
   }
 
   function catalog(){
-    return join(PROPERTIES, MEDIA, OPEN_HOUSES);
+    return join(liveOn ? liveProperties : PROPERTIES, liveOn ? liveMedia : MEDIA, liveOn ? liveHouses : OPEN_HOUSES);
+  }
+  async function loadLiveFeed(){
+    try {
+      const res = await fetch('/api/listings');
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data || !data.live || !Array.isArray(data.properties) || !data.properties.length) return false;
+      liveProperties = data.properties;
+      liveMedia = data.media || [];
+      liveHouses = data.openHouses || [];
+      liveOn = true;
+      DataPorts.liveFeed = true;
+      return true;
+    } catch { return false; }
   }
 
   async function loadCatalog(){
@@ -878,6 +894,7 @@
     trestleSchema: { Property: clone(TRESTLE_PROPERTY_FIELDS), Member: clone(TRESTLE_MEMBER_FIELDS) },
     /** Raw mock Trestle records, read synchronously by the admin Database screen. */
     trestleRecords(){
+      if (liveOn) return { Property: clone(liveProperties), Member: [] };
       return { Property: clone(PROPERTIES), Member: clone(MEMBERS.map(m => expandMember(m))) };
     },
     db: SiteDatabase,
@@ -901,7 +918,8 @@
     catalog,
     loadCatalog,
     connect,
+    liveFeed: false,
     remoteState: null
   };
-  DataPorts.ready = connect();
+  DataPorts.ready = Promise.all([connect(), loadLiveFeed()]).then(([db]) => db);
 })();
