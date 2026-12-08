@@ -12,7 +12,7 @@
  * Agent Remarks are used to detect only and are never sent to the public site.
  * Investor figures (rent per sq ft, yields, GRM) are worked out from rent, price, size, taxes and HOA.
  */
-import { readFlags, audit, recordErrors } from './assumable-automation.js';
+import { readFlags, audit, recordErrors, phrasePattern } from './assumable-automation.js';
 
 export const RENTALS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rental_listings (
@@ -111,8 +111,8 @@ function rentFrom(text) {
   return null;
 }
 
-/** Rules only. Returns null when nothing points to a tenant or lease. */
-export function detectRental(l) {
+/** Rules only. Returns null when nothing points to a tenant or lease. flags supplies the Configuration phrase lists. */
+export function detectRental(l, flags) {
   const fields = [];
   if (/tenant/i.test(l.occupantType)) fields.push('Occupant type: Tenant');
   if (l.leaseExpiration) fields.push('Lease expiration: ' + l.leaseExpiration);
@@ -120,8 +120,10 @@ export function detectRental(l) {
   if (l.existingLeaseType) fields.push('Existing lease: ' + l.existingLeaseType);
   const pub = l.pub.replace(/\s+/g, ' '), agent = l.agent.replace(/\s+/g, ' ');
   const scan = (text, list) => { for (const re of list) { const m = re.exec(text); if (m) return { m, text }; } return null; };
-  const posPub = scan(pub, POSITIVE), posAgent = scan(agent, POSITIVE);
-  const neg = scan(pub, NEGATIVE) || scan(agent, NEGATIVE), leaving = scan(pub, LEAVING) || scan(agent, LEAVING);
+  const extra = (text, re) => { if (!re) return null; const m = re.exec(text); return m ? { m, text } : null; };
+  const posExtra = phrasePattern(flags && flags.rentals_match), negExtra = phrasePattern(flags && flags.rentals_block);
+  const posPub = scan(pub, POSITIVE) || extra(pub, posExtra), posAgent = scan(agent, POSITIVE) || extra(agent, posExtra);
+  const neg = scan(pub, NEGATIVE) || scan(agent, NEGATIVE) || extra(pub, negExtra) || extra(agent, negExtra), leaving = scan(pub, LEAVING) || scan(agent, LEAVING);
   const vacantField = /vacant|owner/i.test(l.occupantType);
   const rent = num(l.totalActualRent) || (fields.length && /month/i.test(l.leaseAmountFrequency || 'month') ? num(l.leaseAmount) : null);
   const textRent = rentFrom(pub) || rentFrom(agent);
@@ -233,7 +235,7 @@ export async function scanRentals(env, listings, source) {
           continue;
         }
         const hash = hashText(l.pub + '\u0000' + l.agent + '\u0000' + l.occupantType + l.leaseExpiration + (l.totalActualRent || ''));
-        let d = detectRental(l);
+        let d = detectRental(l, flags);
         // AI: for listings the rules flagged or that mention tenants / leases / rent, when the remarks changed.
         let ai = null, aiError = null, aiHash = row ? row.ai_checked_hash : null;
         if (useAi && d && (!row || row.ai_checked_hash !== hash) && aiLeft > 0) {

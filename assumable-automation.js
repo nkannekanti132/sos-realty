@@ -67,6 +67,15 @@ export const FLAGS = [
   { key: 'review_and_post', group: 'Assumable Listings', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = assumable listings wait in "Assumable Listing for Review" until an admin approves them. No = exact keyword matches post to the website straight away. "Not assumable" mentions and related wording always wait for review.',
     confirmText: 'Assumable listings will post to the website without review. Continue?' },
+  { key: 'assumable_match', group: 'Assumable Listings', name: 'Match phrases', type: 'longtext',
+    def: 'assumable loan\nassumable financing\nassumable mortgage\nloan is assumable\nassumption of the loan',
+    info: 'One phrase per line. A listing is flagged when Public or Agent Remarks contain any of these, in any capitalization. The built-in check for “assumable”, including common misspellings, always runs as well.' },
+  { key: 'assumable_block', group: 'Assumable Listings', name: 'Not assumable phrases', type: 'longtext',
+    def: 'not assumable\nnon-assumable\nnonassumable\ncannot be assumed\ncan\'t be assumed',
+    info: 'One phrase per line. Remarks that contain one of these wait for review as a possible negative mention and are never posted automatically. “Not assumable” and similar wording are also caught by the built-in check.' },
+  { key: 'assumable_related', group: 'Assumable Listings', name: 'Related phrases', type: 'longtext',
+    def: 'assumption\ntake over the loan\ntake over the mortgage\ntake over the payments',
+    info: 'One phrase per line. Weaker matches. These always wait in Assumable for review, even when Review and Post is No.' },
   { key: 'verified_definition', group: 'Assumable Listings', name: 'Verified — definition', type: 'longtext',
     def: 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.',
     info: 'The text shown in the ⓘ next to the Verified tag, in the admin portal and on the website.' },
@@ -147,6 +156,12 @@ export const FLAGS = [
   { key: 'rentals_review', group: 'Turnkey Rentals', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = listings found with a tenant or lease in place wait in Admin → Turnkey rentals until you post them. No = high-confidence finds from Trestle fields or Public Remarks post to the Investors → Turnkey rentals page straight away. Finds that rely on Agent Remarks always wait for review.',
     confirmText: 'Turnkey rentals will post to the website without review. Continue?' },
+  { key: 'rentals_match', group: 'Turnkey Rentals', name: 'Tenant phrases', type: 'longtext',
+    def: 'tenant occupied\ncurrently leased\nlease in place\ntenant in place\nleased at $\nrented at $\nmonth to month tenant\nturnkey rental\ncurrent rent\nin-place tenant',
+    info: 'One phrase per line. Added to the built-in tenant and lease wording. A listing is also flagged when the MLS occupant type is Tenant, or the lease fields are filled in.' },
+  { key: 'rentals_block', group: 'Turnkey Rentals', name: 'Not a rental phrases', type: 'longtext',
+    def: 'delivered vacant\nvacant at close\nowner occupied\nfor lease\npreviously rented\nno tenant',
+    info: 'One phrase per line. Added to the built-in vacant and owner-occupied checks. A listing that says one of these is kept out, or marked low confidence when the MLS still shows a tenant.' },
   { key: 'rentals_ai', group: 'Turnkey Rentals', name: 'Use AI to read remarks', type: 'yesno', def: 'Yes',
     info: 'Yes = Cloudflare Workers AI also reads the remarks of likely listings during each scan, to confirm a tenant is in place and pick out the rent and lease end. Remarks are only sent again when they change. No = rules only.' },
   { key: 'rentals_ai_model', group: 'Turnkey Rentals', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
@@ -251,19 +266,37 @@ function snippetAround(text, index, length) {
   return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
 }
 
-function matchField(text) {
+/** One phrase per line, matched in any capitalization. */
+export function phrasePattern(text) {
+  const list = String(text || '').split(/\n/).map(s => s.trim()).filter(Boolean);
+  if (!list.length) return null;
+  return new RegExp(list.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|'), 'i');
+}
+
+function matchField(text, extras) {
   const t = normalizeRemarks(text);
   if (!t) return null;
-  for (const p of PATTERNS) {
+  const steps = [
+    extras && extras.block && { type: 'Possible negative mention', rank: 0, re: extras.block },
+    ...PATTERNS,
+    extras && extras.match && { type: 'Exact', rank: 1, re: extras.match },
+    extras && extras.related && { type: 'Related term', rank: 3, re: extras.related }
+  ].filter(Boolean);
+  for (const p of steps) {
     const m = p.re.exec(t);
     if (m) return { type: p.type, rank: p.rank, term: m[0], snippet: snippetAround(t, m.index, m[0].length) };
   }
   return null;
 }
 
-/** Returns null when neither field mentions an assumable loan. */
-export function detectAssumable(publicRemarks, agentRemarks) {
-  const pub = matchField(publicRemarks), agent = matchField(agentRemarks);
+/** Returns null when neither field mentions an assumable loan. flags supplies the Configuration phrase lists. */
+export function detectAssumable(publicRemarks, agentRemarks, flags) {
+  const extras = flags ? {
+    block: phrasePattern(flags.assumable_block),
+    match: phrasePattern(flags.assumable_match),
+    related: phrasePattern(flags.assumable_related)
+  } : null;
+  const pub = matchField(publicRemarks, extras), agent = matchField(agentRemarks, extras);
   if (!pub && !agent) return null;
   const best = !pub ? agent : !agent ? pub : (agent.rank < pub.rank ? agent : pub);
   return {
@@ -326,7 +359,7 @@ export async function scanListings(env, listings, source) {
       if (!l.key) continue;
       summary.scanned++;
       try {
-        const m = detectAssumable(l.pub, l.agent);
+        const m = detectAssumable(l.pub, l.agent, flags);
         const hash = hashText(l.pub + '\u0000' + l.agent);
         const row = existing.get(l.key);
         const active = ACTIVE.has(l.status);

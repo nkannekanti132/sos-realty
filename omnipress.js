@@ -468,7 +468,7 @@
     if(action==='ch-edit'){A.closedEdit=id;if(id!=='new')A.closedPrefill=null;paint();setTimeout(()=>{const f=$('#admClosedForm');(f?.elements.leadId)?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
     if(action==='ch-cancel'){A.closedEdit=null;A.closedPrefill=null;paint();return true;}
     if(action==='ch-del'){const c=MockAPI.getClosed().find(x=>x.id===id);if(!confirm(`Delete the closed home at ${c?.address||'this address'}? This cannot be undone. The lead is kept.`))return true;const res=await MockAPI.deleteClosed(id);feedback(res&&res.ok===false?res.error:'Closed home deleted.');if(A.closedEdit===id)A.closedEdit=null;paint();return true;}
-    if(action==='ch-add-for-lead'){Object.assign(A,{tab:'closed',closedEdit:'new',closedPrefill:{leadId:id},chQ:'',chYear:'',chSide:'',chFin:''});paint();root.scrollTo({top:0});return true;}
+    if(action==='ch-add-for-lead'){Object.assign(A,{tab:'closed',closedEdit:'new',closedPrefill:{leadId:id},chQ:'',chYear:'',chSide:'',chFin:''});paint();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     return false;}
   async function chSubmit(f){const d=Object.fromEntries(new FormData(f));if(A.closedEdit&&A.closedEdit!=='new')d.id=A.closedEdit;
     const res=await MockAPI.saveClosed(d);if(res&&res.ok===false){feedback(res.error||'Not saved.');return;}
@@ -531,7 +531,7 @@
     if(action==='cl-edit'){A.loanEdit=id;if(id!=='new')A.loanPrefill=null;paint();setTimeout(()=>{const f=$('#admLoanForm');if(f){const o=$('#clLtvOut');if(o)o.value=clLtvPreview(f);f.elements.leadId?.focus();f.scrollIntoView({block:'start',behavior:'smooth'});}},0);return true;}
     if(action==='cl-cancel'){A.loanEdit=null;A.loanPrefill=null;paint();return true;}
     if(action==='cl-del'){const c=MockAPI.getClosedLoans().find(x=>x.id===id);if(!confirm(`Delete the closed loan${c?.internalLoanNo?' '+c.internalLoanNo:''} at ${c?.address||'this address'}? This cannot be undone. The lead is kept.`))return true;const res=await MockAPI.deleteClosedLoan(id);feedback(res&&res.ok===false?res.error:'Closed loan deleted.');if(A.loanEdit===id)A.loanEdit=null;paint();return true;}
-    if(action==='cl-add-for-lead'){Object.assign(A,{tab:'loans',loanEdit:'new',loanPrefill:{leadId:id},clQ:'',clYear:'',clType:'',clPurpose:'',clLo:''});paint();root.scrollTo({top:0});return true;}
+    if(action==='cl-add-for-lead'){Object.assign(A,{tab:'loans',loanEdit:'new',loanPrefill:{leadId:id},clQ:'',clYear:'',clType:'',clPurpose:'',clLo:''});paint();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     return false;}
   async function clSubmit(f){const d=Object.fromEntries(new FormData(f));if(A.loanEdit&&A.loanEdit!=='new')d.id=A.loanEdit;
     const res=await MockAPI.saveClosedLoan(d);if(res&&res.ok===false){feedback(res.error||'Not saved.');return;}
@@ -624,7 +624,7 @@
     const tax=cpNum(E.taxPct.value),at=$('#cpAfterTax');if(at)at.value=net!=null?cpMoney(cpR2(net*(1-(tax||0)/100))):'';}
   async function cpDo(action,t){const id=t.dataset.id;
     if(action==='cp-edit'){A.payEdit=id;A.payPrefill=null;paint();setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');f.scrollIntoView({block:'start',behavior:'smooth'});}},0);return true;}
-    if(action==='cp-for-home'){const ex=MockAPI.getPayments().find(p=>p.closedHomeId===id);Object.assign(A,{tab:'payments',payEdit:ex?ex.id:'new',payPrefill:ex?null:id,cpQ:'',cpYear:'',cpJana:'',cpNeetha:''});paint();root.scrollTo({top:0});setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');}},0);return true;}
+    if(action==='cp-for-home'){const ex=MockAPI.getPayments().find(p=>p.closedHomeId===id);Object.assign(A,{tab:'payments',payEdit:ex?ex.id:'new',payPrefill:ex?null:id,cpQ:'',cpYear:'',cpJana:'',cpNeetha:''});paint();root.scrollTo({top:0,behavior:'instant'});admTop();setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');}},0);return true;}
     if(action==='cp-open-home'){Object.assign(A,{tab:'closed',chQ:id,chYear:'',chSide:'',chFin:''});paint();return true;}
     if(action==='cp-cancel'){A.payEdit=null;A.payPrefill=null;paint();return true;}
     if(action==='cp-del'){const p=MockAPI.getPayments().find(x=>x.id===id);if(!confirm(`Delete the payment record for ${p?.address||'this closed home'}? This cannot be undone. The closed home is kept.`))return true;const res=await MockAPI.deletePayment(id);feedback(res&&res.ok===false?res.error:'Payment deleted.');if(A.payEdit===id)A.payEdit=null;paint();return true;}
@@ -694,7 +694,7 @@
   async function lpDo(action,t){const id=t.dataset.id;
     const after=()=>setTimeout(()=>{const f=$('#admLoanPayForm');if(f){lpRecalc(f);f.scrollIntoView({block:'start',behavior:'smooth'});}},0);
     if(action==='lp-edit'){A.loanPayEdit=id;A.loanPayPrefill=null;paint();after();return true;}
-    if(action==='lp-for-loan'){const ex=MockAPI.getLoanPayments().find(p=>p.closedLoanId===id);Object.assign(A,{tab:'loanpays',loanPayEdit:ex?ex.id:'new',loanPayPrefill:ex?null:id,lpQ:'',lpYear:'',lpChannel:'',lpJana:'',lpNeetha:''});paint();root.scrollTo({top:0});after();return true;}
+    if(action==='lp-for-loan'){const ex=MockAPI.getLoanPayments().find(p=>p.closedLoanId===id);Object.assign(A,{tab:'loanpays',loanPayEdit:ex?ex.id:'new',loanPayPrefill:ex?null:id,lpQ:'',lpYear:'',lpChannel:'',lpJana:'',lpNeetha:''});paint();root.scrollTo({top:0,behavior:'instant'});admTop();after();return true;}
     if(action==='lp-open-loan'){Object.assign(A,{tab:'loans',clQ:id,clYear:'',clType:'',clPurpose:'',clLo:''});paint();return true;}
     if(action==='lp-cancel'){A.loanPayEdit=null;A.loanPayPrefill=null;paint();return true;}
     if(action==='lp-del'){const p=MockAPI.getLoanPayments().find(x=>x.id===id);if(!confirm(`Delete the payment record for ${p?.address||'this closed loan'}? This cannot be undone. The closed loan is kept.`))return true;const res=await MockAPI.deleteLoanPayment(id);feedback(res&&res.ok===false?res.error:'Loan payment deleted.');if(A.loanPayEdit===id)A.loanPayEdit=null;paint();return true;}
@@ -1261,11 +1261,11 @@
   const crmDone=(res,msg)=>{feedback(res&&res.ok===false?res.error:msg);return !(res&&res.ok===false);};
 
   async function crmDo(action,t){const id=t.dataset.id;
-    if(action==='crm-view'){C.view=t.dataset.view;C.lead=null;C.data=null;if(t.dataset.sort)A.crmSort=t.dataset.sort;paintAdm();root.scrollTo({top:0});return true;}
+    if(action==='crm-view'){C.view=t.dataset.view;C.lead=null;C.data=null;if(t.dataset.sort)A.crmSort=t.dataset.sort;paintAdm();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     if(action==='crm-filter'){Object.assign(A,{crmTxn:'',crmQ:'',crmStage:t.dataset.stage||'',crmType:'',crmSrc:t.dataset.src||'',crmTag:'',crmHeat:t.dataset.heat||'',crmOwner:'',crmShow:'active'});C.star=false;C.view='list';C.lead=null;paintAdm();return true;}
     if(action==='crm-clear'){Object.assign(A,{crmTxn:'',crmQ:'',crmStage:'',crmType:'',crmSrc:'',crmTag:'',crmHeat:'',crmOwner:'',crmShow:'active'});C.star=false;paintAdm();return true;}
     if(action==='crm-star-filter'){C.star=!C.star;paintAdm();return true;}
-    if(action==='crm-open'){C.add=false;C.dupe=null;crmLoad(id);root.scrollTo({top:0});return true;}
+    if(action==='crm-open'){C.add=false;C.dupe=null;crmLoad(id);root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     if(action==='crm-back'){C.lead=null;C.data=null;paintAdm();return true;}
     if(action==='crm-add'){C.add=!C.add;C.dupe=null;C.draft={};C.imports=null;paintAdm();if(C.add)$('#crmAddForm [name=firstName]')?.focus();return true;}
     if(action==='crm-import'){C.imports=C.imports?null:[];C.add=false;paintAdm();return true;}
@@ -1276,8 +1276,8 @@
     if(action==='crm-kind'){C.kind=t.dataset.kind;const body=$('#crmNoteForm textarea')?.value||'';paintAdm();const ta=$('#crmNoteForm textarea');if(ta){ta.value=body;ta.focus();}return true;}
     if(action==='crm-tl'){C.tl=t.dataset.tl;paintAdm();return true;}
     if(action==='crm-note-del'){if(!confirm('Delete this entry from the timeline?'))return true;const res=await MockAPI.deleteNote(id);crmDone(res,'Entry deleted.');crmLoad(C.lead,{quiet:true});return true;}
-    if(action==='crm-open-task-lead'){A.tab='leads';C.view='list';C.add=false;paint();crmLoad(id);root.scrollTo({top:0});return true;}
-    if(action==='crm-lead-tasks'){Object.assign(A,{tab:'tasks',taskEdit:null,taskQ:'',taskSt:'',taskPri:'',taskOwner:'',taskCat:'',taskLead:id});paint();root.scrollTo({top:0});return true;}
+    if(action==='crm-open-task-lead'){A.tab='leads';C.view='list';C.add=false;paint();crmLoad(id);root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
+    if(action==='crm-lead-tasks'){Object.assign(A,{tab:'tasks',taskEdit:null,taskQ:'',taskSt:'',taskPri:'',taskOwner:'',taskCat:'',taskLead:id});paint();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     if(action==='crm-bulk-task'){const text=prompt(`Task to create for each of the ${C.sel.size} selected leads:`);if(!text||!text.trim())return true;const due=(prompt('Due date (YYYY-MM-DD), or leave blank:','')||'').trim();if(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due)){feedback('Use a date like 2026-12-15.');return true;}
       let made=0,err='';for(const lid of C.sel){const l=crmAll().find(x=>x.id===lid);if(!l)continue;const res=await MockAPI.saveTask({task:text.trim(),dueDate:due,owner:l.assignedTo||crmOwners()[0]||'',priority:'2',frequency:'One-time',status:'Not started',category:'Homes',client:l.name||l.email,leadId:l.id});if(res&&res.ok===false)err=res.error;else made++;}
       feedback(err?`Created ${made} tasks. ${err}`:`Created ${made} task${made===1?'':'s'}. They are in the Tasks tab.`);paintAdm();return true;}
@@ -1430,7 +1430,7 @@
   function flagRow(f){const id='cfg-'+f.key,changed=f.value!==f.def,def=f.def.length>70?f.def.slice(0,70)+'…':f.def;
     const control=f.type==='yesno'
       ?`<label class="cfg-switch"><input type="checkbox" role="switch" id="${id}" data-flag-toggle="${esc(f.key)}" ${f.value==='Yes'?'checked':''}><span></span><b>${f.value==='Yes'?'Yes':'No'}</b></label>`
-      :`<form class="cfg-form" data-flag-form="${esc(f.key)}">${f.type==='longtext'?`<textarea id="${id}" name="value" rows="${f.key==='email_body'?12:3}">${esc(f.value)}</textarea>`:`<input id="${id}" name="value" type="${f.type==='gmail'||f.type==='email'?'email':'text'}" value="${esc(f.value)}">`}<button class="adm-mini" type="submit">Save</button></form>`;
+      :`<form class="cfg-form" data-flag-form="${esc(f.key)}">${f.type==='longtext'?`<textarea id="${id}" name="value" rows="${f.key==='email_body'?12:/_(match|block|related)$/.test(f.key)?8:3}">${esc(f.value)}</textarea>`:`<input id="${id}" name="value" type="${f.type==='gmail'||f.type==='email'?'email':'text'}" value="${esc(f.value)}">`}<button class="adm-mini" type="submit">Save</button></form>`;
     return `<div class="cfg-row"><div class="cfg-label"><span class="cfg-name"><label for="${id}">${esc(f.name)}</label>${info(f.info,f.name)}</span><small class="adm-muted">Default: ${esc(def.replace(/\n/g,' '))}</small><small class="adm-muted">${f.updatedBy?`Changed by ${esc(f.updatedBy)} · ${esc(when(f.updatedAt))}`:'Using the default'}</small>${changed?`<button type="button" class="adm-link" data-action="cfg-reset" data-key="${esc(f.key)}">Reset to default</button>`:''}</div><div class="cfg-control">${control}</div></div>`;}
   function errorsPanel(){const es=MockAPI.getAutomationErrors(),off=MockAPI.flag('error_alerts')==='No';
     return `<section class="adm-panel cfg-errors"><header><h3>Automation errors${es.length?` <span class="rv-count">${es.length}</span>`:''}</h3>${es.length?'<button data-action="cfg-err-dismiss" data-id="all">Dismiss all</button>':''}</header>${es.length?`<ul>${es.map(e=>`<li><div><b>${esc(e.automation)}</b>${e.listingKey?` · ${esc(e.listingKey)}`:''}<small class="adm-muted">${esc(when(e.at))} · ${e.notified===1?'Emailed to you':e.notified===2?'Already emailed today':e.notifyError?esc(e.notifyError):off?'Alerts are off':'Not emailed'}</small><p>${esc(e.message)}</p></div><button class="adm-link" data-action="cfg-err-dismiss" data-id="${e.id}">Dismiss</button></li>`).join('')}</ul>`:'<p class="adm-muted">No errors. When an automation fails, it shows here and is emailed to you.</p>'}</section>`;}
@@ -1558,7 +1558,7 @@
   async function admAction(action,t){if(action.startsWith('ch-')&&await chDo(action,t))return true;if(action.startsWith('cl-')&&await clDo(action,t))return true;if(action.startsWith('gr-')&&await grDo(action,t))return true;if(action.startsWith('cp-')&&await cpDo(action,t))return true;if(action.startsWith('lp-')&&await lpDo(action,t))return true;if(action.startsWith('im-')&&await imDo(action,t))return true;if(action.startsWith('pc-')&&await pcDo(action,t))return true;if(action.startsWith('tr-')&&await trDo(action,t))return true;if(action.startsWith('inv-')&&await invDo(action,t))return true;if(action.startsWith('deal-')&&await dealDo(action,t))return true;if(action.startsWith('nc-')&&ncDo(action,t))return true;if(action.startsWith('crm-')&&await crmDo(action,t))return true;
     if(action==='adm-excel-pick'){$('#admExcel')?.click();return true;}
     if(action==='adm-excel-template'){try{const XLSX=await loadSheet();const rows=[['Listing key','Listing number','Assumable','Interest rate','Remaining balance','Down payment','Rental restrictions','Loan term months','Loan program'],['GLVAR24001','24001','Yes',2.75,598000,177000,'Not known',312,'VA']];const ws=XLSX.utils.aoa_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Assumable');XLSX.writeFile(wb,'assumable-template.xlsx');}catch(err){download('assumable-template.csv','Listing key,Listing number,Assumable,Interest rate,Remaining balance,Down payment,Rental restrictions,Loan term months,Loan program\nGLVAR24001,24001,Yes,2.750,598000,177000,Not known,312,VA\n','text/csv');feedback(err.message||'Downloaded a CSV template instead.');}return true;}
-    if(action==='adm-tab'){if(A.tab==='config'&&t.dataset.tab!=='config'&&A.cfgDirty.size&&!confirm('You have unsaved settings. Leave without saving?'))return true;A.cfgDirty.clear();A.tab=t.dataset.tab;A.edit=null;if(t.dataset.ver){A.ver=t.dataset.ver;A.assum='yes';}paint();root.scrollTo({top:0});return true;}
+    if(action==='adm-tab'){if(A.tab==='config'&&t.dataset.tab!=='config'&&A.cfgDirty.size&&!confirm('You have unsaved settings. Leave without saving?'))return true;A.cfgDirty.clear();A.tab=t.dataset.tab;A.edit=null;if(t.dataset.ver){A.ver=t.dataset.ver;A.assum='yes';}paint();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     if(action==='adm-range'){A.range=Number(t.dataset.d);paint();return true;}
     if(action==='adm-clear'){Object.assign(A,{q:'',city:'',assum:'',loan:'',ver:'',status:''});paint();return true;}
     if(action==='adm-edit'){A.edit=t.dataset.id?Number(t.dataset.id):null;A.forceAssume=t.dataset.assume&&A.edit?A.edit:null;if(!A.edit)A.draft=null;paintAdm();if(A.edit)$('#admEditForm')?.scrollIntoView({block:'nearest',behavior:'smooth'});return true;}
@@ -1628,13 +1628,19 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     for(const key of ['price','balance','rate','years','market']){$(`#a-o-${key}`).textContent=key==='price'||key==='balance'?usd(d[key]):key==='years'?d[key]+' years':d[key]+'%';}
     $('#assumePayment').textContent=usd(Math.round(assumed))+' / mo';$('#assumeMarket').textContent=usd(Math.round(compare))+' / mo';$('#assumeDifference').textContent=usd(Math.round(compare-assumed))+' / mo';$('#assumeGap').textContent=gap>=0?usd(gap):'Existing balance above purchase price';
   }
+  function admTop(){const m=$('.adm-main');if(m)m.scrollTop=0;}
   function paint(){const content=$('#studioContent');if(!content)return;
+    const keep=state.route==='admin'&&!!content.querySelector('.adm-side');
+    const navTop=keep?(content.querySelector('.adm-side nav')?.scrollTop||0):0;
+    const pageTop=keep?(root?.scrollTop||0):0;
+    const mainTop=keep?(content.querySelector('.adm-main')?.scrollTop||0):0;
     let r=state.route;content.innerHTML=`<div class="studio-shell">${['search','advanced','map'].includes(r)?finderView(r):r==='map'?mapView():r==='communities'?communitiesView():r==='community-detail'?communityDetail():r==='property-detail'?propertyDetail():r==='valuation'?valuation():r==='about-agent'?aboutAgent():r==='assumable'?assumableView():r==='assumable-loans'?assumableLoansView():r==='rentals'?rentalsView():r==='new-construction'?newConstructionView():r==='new-home-search'?newHomeSearchView():r==='account'?accountView():r==='admin'?adminView():r==='contact'?leadForm():guidePages[r]?guideView(r):r==='calculator'?calcView():r==='alerts'?alertsView():r==='organizer'?organizerView():r==='blog'?blogView():r==='article'?articleView():searchView(r)}</div>`;
     viewer?.dispose();viewer=null;root?.classList.toggle('is-admin',r==='admin');
 
     if(r==='calculator')calc();if(r==='assumable')calcAssume();if(r==='property-detail')calcPd();
     const sort=$('#studioSort');if(sort)sort.addEventListener('change',()=>{state.sort=sort.value;state.page=1;paint();});
-    content.scrollIntoView({block:'start',behavior:'instant'});
+    if(keep){const nav=$('.adm-side nav');if(nav)nav.scrollTop=navTop;if(root)root.scrollTop=pageTop;const main=$('.adm-main');if(main)main.scrollTop=mainTop;}
+    else content.scrollIntoView({block:'start',behavior:'instant'});
     reveal();initMap();
   }
   function shell(){root=document.createElement('div');root.id='studioOverlay';root.className='studio-overlay';root.setAttribute('role','main');root.setAttribute('aria-label','Janardhan Vangala real estate');root.innerHTML=`<div class="studio-wrap"><div id="studioContent" class="studio-content" tabindex="-1"></div><div class="studio-site-footer"><section class="studio-cta-band"><div><span class="studio-eyebrow">READY WHEN YOU ARE</span><h2>Let’s talk about your <em>next move.</em></h2><p>Tell Janardhan what you have in mind, and he will map out the next steps.</p></div><div class="photo-hero-actions"><a class="gold" href="tel:+17022151838">Call (702) 215-1838 ↗</a><button class="ghost" data-go="contact">Send a message</button><button class="ghost" data-go="valuation">What’s my home worth?</button></div></section></div></div>`;
