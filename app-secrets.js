@@ -7,10 +7,9 @@
  * Leave a value empty ('') to turn that feature off.
  */
 export const APP_SECRETS = {
-  // The Google keys are stored as Cloudflare secrets (Workers & Pages → sos-realty → Settings → Variables and Secrets),
-  // so they are not in git. Leave these empty.
   // Google OAuth client for "Connect Gmail" (Google Cloud Console → Clients → Web application).
-  GOOGLE_CLIENT_ID: '',
+  // The client id is public and is also set in wrangler.jsonc. The client secret stays a Cloudflare secret.
+  GOOGLE_CLIENT_ID: '405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: '',
   // Live Trestle (CoreLogic) feed. The client id is committed. The client secret stays a Cloudflare secret.
   TRESTLE_CLIENT_ID: 'trestle_SOSRealtyGroupCherishHomesbyJana20261201115220',
