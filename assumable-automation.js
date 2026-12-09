@@ -122,7 +122,7 @@ export const FLAGS = [
       '',
       'This email is intended only for the person it is addressed to. If you received it by mistake, please let us know and delete it. If you would prefer not to receive emails like this, reply with "Unsubscribe".',
       '',
-      'SOS Realty Group LLC · Las Vegas, Nevada · Equal Housing Opportunity'
+      'SOS Realty Group LLC · Broker: Sergio Osorio, Nevada Broker License B.143998 · Las Vegas, Nevada · Equal Housing Opportunity'
     ].join('\n'),
     info: 'Added at the bottom of every assumable-loan email to listing agents, below a line. Same placeholders as the subject. Leave empty and save to send no disclaimer. Add your Nevada license number and the office street address here if your broker requires them.' },
   { key: 'birthday_emails', group: 'Client Greetings', name: 'Birthday wishes', type: 'yesno', def: 'Yes', confirm: 'No',
@@ -172,7 +172,7 @@ export const FLAGS = [
       '',
       'If you would rather not receive these greetings, reply with "Unsubscribe" and we will remove you.',
       '',
-      'SOS Realty Group LLC · Las Vegas, Nevada · Equal Housing Opportunity'
+      'SOS Realty Group LLC · Broker: Sergio Osorio, Nevada Broker License B.143998 · Las Vegas, Nevada · Equal Housing Opportunity'
     ].join('\n'),
     info: 'Added at the bottom of every birthday and loan anniversary email, below a line. Placeholders: {FirstName} {LastName} {SenderName} {SenderPhone} {SenderEmail}. Leave empty and save to send no disclaimer. Add your Nevada license number, NMLS ID and the office street address here if your broker or lender requires them.' },
   { key: 'rentals_review', group: 'Turnkey Rentals', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
