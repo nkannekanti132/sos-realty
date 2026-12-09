@@ -1,6 +1,7 @@
 /**
- * Automatic client greetings: birthday wishes (from the lead's Date of Birth) and
- * loan anniversaries (from Closed Loans' Closing/Signing Date).
+ * Automatic client greetings: birthday wishes (from the lead's Date of Birth),
+ * loan anniversaries (from Closed Loans' Closing/Signing Date) and home closing
+ * anniversaries (from Closed Homes' Close Date).
  *
  * Runs on the daily schedule, and from Admin → Greetings. Dates are checked in Pacific time.
  * Each greeting goes out at most once per person, occasion and year.
@@ -46,11 +47,14 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 async function candidates(env, from) {
   const year = Number(from.slice(0, 4));
   const next = d => { const t = occasionIn(year, d); return t >= from ? t : occasionIn(year + 1, d); };
-  const [leads, loans, dnc] = await Promise.all([
+  const [leads, loans, homes, dnc] = await Promise.all([
     env.DB.prepare("SELECT id, first_name, last_name, name, email, date_of_birth FROM leads WHERE archived = 0 AND date_of_birth IS NOT NULL AND date_of_birth <> ''").all(),
     env.DB.prepare(`SELECT c.id, c.lead_id, c.closing_date, c.address, c.lender, c.interest_rate, c.loan_type, c.loan_amount,
         l.first_name, l.last_name, l.name, l.email FROM closed_loans c JOIN leads l ON l.id = c.lead_id
         WHERE l.archived = 0 AND c.closing_date IS NOT NULL AND c.closing_date <> ''`).all(),
+    env.DB.prepare(`SELECT h.id, h.lead_id, h.close_date, h.address, h.sale_price,
+        l.first_name, l.last_name, l.name, l.email FROM closed_homes h JOIN leads l ON l.id = h.lead_id
+        WHERE l.archived = 0 AND h.close_date IS NOT NULL AND h.close_date <> ''`).all(),
     env.DB.prepare('SELECT email FROM do_not_contact').all()
   ]);
   const blocked = new Set(dnc.results.map(r => String(r.email).toLowerCase()));
@@ -72,9 +76,24 @@ async function candidates(env, from) {
       lender: r.lender || '', interestRate: r.interest_rate, loanType: r.loan_type || '', loanAmount: r.loan_amount,
       detail: `${plural(y, 'year')} · ${r.address || ''}` });
   }
+  for (const r of homes.results) {
+    if (!validIso(r.close_date)) continue;
+    let date = next(r.close_date);
+    if (Number(date.slice(0, 4)) - Number(r.close_date.slice(0, 4)) < 1) date = occasionIn(Number(r.close_date.slice(0, 4)) + 1, r.close_date);
+    const y = Number(date.slice(0, 4)) - Number(r.close_date.slice(0, 4));
+    out.push({ kind: 'Home anniversary', refId: r.id, ...base(r), date, years: y, closeDate: r.close_date, address: r.address || '',
+      salePrice: r.sale_price, detail: `${plural(y, 'year')} · ${r.address || ''}` });
+  }
   out.forEach(c => { c.blocked = !!c.email && blocked.has(c.email); });
   return out;
 }
+
+/* Which Configuration settings each kind of greeting uses. */
+const TEMPLATES = {
+  'Birthday': { on: 'birthday_emails', subject: 'birthday_subject', body: 'birthday_body', label: 'Birthday wish', off: 'Birthday wishes' },
+  'Loan anniversary': { on: 'anniversary_emails', subject: 'anniversary_subject', body: 'anniversary_body', label: 'Loan anniversary', off: 'Loan anniversaries' },
+  'Home anniversary': { on: 'home_anniversary_emails', subject: 'home_anniversary_subject', body: 'home_anniversary_body', label: 'Home closing anniversary', off: 'Home closing anniversaries' }
+};
 
 /* Send (or skip) one greeting and log it. */
 async function sendOne(env, flags, c, trigger) {
@@ -91,17 +110,18 @@ async function sendOne(env, flags, c, trigger) {
     await log('Failed', { error });
     return { error };
   }
-  const isBirthday = c.kind === 'Birthday';
+  const tpl = TEMPLATES[c.kind] || TEMPLATES.Birthday;
   const vars = {
     FirstName: c.firstName || 'there', LastName: c.lastName,
     Years: c.years, YearsText: c.years != null ? plural(c.years, 'year') : '', Address: c.address, CloseDate: c.closeDate ? longDate(c.closeDate) : '',
     Lender: c.lender, InterestRate: c.interestRate != null ? (+Number(c.interestRate).toFixed(3)) + '%' : '', LoanType: c.loanType,
     LoanAmount: c.loanAmount != null ? '$' + Number(c.loanAmount).toLocaleString('en-US') : '',
+    SalePrice: c.salePrice != null ? '$' + Number(c.salePrice).toLocaleString('en-US') : '',
     SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
   };
-  const subject = (production ? '' : '[TEST] ') + fill(isBirthday ? flags.birthday_subject : flags.anniversary_subject, vars);
+  const subject = (production ? '' : '[TEST] ') + fill(flags[tpl.subject], vars);
   const body = (production ? '' : `TEST MODE: Production is set to No in Configuration. In production this ${c.kind.toLowerCase()} email goes to ${c.firstName} ${c.lastName} (${c.email}).\n\n`)
-    + fill(isBirthday ? flags.birthday_body : flags.anniversary_body, vars) + withDisclaimer(flags.greetings_disclaimer, vars);
+    + fill(flags[tpl.body], vars) + withDisclaimer(flags[c.kind === 'Loan anniversary' ? 'loan_anniversary_disclaimer' : 'greetings_disclaimer'], vars);
   const draft = flags.greetings_review === 'Yes';
   try {
     const res = await deliver(env, flags, { to, subject, body, draft });
@@ -125,24 +145,23 @@ async function alreadyDone(env, c, mode) {
 
 /** Sends today's birthday wishes and loan anniversaries. Called by the daily schedule and by "Run now". */
 export async function runGreetings(env, trigger = 'Daily schedule') {
-  const summary = { date: pacificToday(), birthdays: 0, anniversaries: 0, sent: 0, skipped: 0, already: 0, failed: 0, off: [] };
+  const summary = { date: pacificToday(), birthdays: 0, anniversaries: 0, homeAnniversaries: 0, sent: 0, skipped: 0, already: 0, failed: 0, off: [] };
   const errors = [];
   let flags;
   try {
     flags = await readFlags(env);
     const mode = flags.production === 'Yes' ? 'live' : 'test';
-    const on = { Birthday: flags.birthday_emails === 'Yes', 'Loan anniversary': flags.anniversary_emails === 'Yes' };
-    if (!on.Birthday) summary.off.push('Birthday wishes');
-    if (!on['Loan anniversary']) summary.off.push('Loan anniversaries');
+    const on = {};
+    for (const [kind, t] of Object.entries(TEMPLATES)) { on[kind] = flags[t.on] === 'Yes'; if (!on[kind]) summary.off.push(t.off); }
     const today = summary.date;
     const due = (await candidates(env, today)).filter(c => c.date === today && on[c.kind]);
     for (const c of due.slice(0, MAX_PER_RUN)) {
-      if (c.kind === 'Birthday') summary.birthdays++; else summary.anniversaries++;
+      if (c.kind === 'Birthday') summary.birthdays++; else if (c.kind === 'Home anniversary') summary.homeAnniversaries++; else summary.anniversaries++;
       if (await alreadyDone(env, c, mode)) { summary.already++; continue; }
       const res = await sendOne(env, flags, c, trigger);
       if (res.sent) summary.sent++;
       else if (res.skipped) summary.skipped++;
-      else { summary.failed++; errors.push({ automation: c.kind === 'Birthday' ? 'Birthday wish' : 'Loan anniversary', listing: c.leadId, message: res.error }); }
+      else { summary.failed++; errors.push({ automation: TEMPLATES[c.kind].label, listing: c.leadId, message: res.error }); }
     }
   } catch (err) {
     errors.push({ automation: 'Client greetings', listing: null, message: err.message || String(err) });
@@ -176,7 +195,7 @@ export async function greetingsState(env, isAdmin) {
   try { lastRun = last && last.value ? JSON.parse(last.value) : null; } catch { lastRun = null; }
   return {
     today, mode, toEmail: flags.to_email, fromEmail: flags.outreach_email, review: flags.greetings_review === 'Yes',
-    birthdaysOn: flags.birthday_emails === 'Yes', anniversariesOn: flags.anniversary_emails === 'Yes',
+    birthdaysOn: flags.birthday_emails === 'Yes', anniversariesOn: flags.anniversary_emails === 'Yes', homeAnniversariesOn: flags.home_anniversary_emails === 'Yes',
     schedule: 'Every day at 6:00 AM Pacific (7:00 AM during daylight saving time)', lastRun, upcoming,
     log: logs.slice(0, 100).map(r => ({ id: r.id, kind: r.kind, leadId: r.lead_id, name: names.get(r.lead_id) || '', occasion: r.occasion, mode: r.mode, trigger: r.trigger,
       to: r.to_email, intended: r.intended_email, subject: r.subject, status: r.status, error: r.error, at: r.created_at }))
@@ -194,13 +213,13 @@ export async function greetingsAction(env, ctx, action, payload) {
     return json({ ok: true, summary });
   }
   if (action === 'greeting.send') {
-    const kind = payload.kind === 'Loan anniversary' ? 'Loan anniversary' : 'Birthday';
+    const kind = TEMPLATES[payload.kind] ? payload.kind : 'Birthday';
     const today = pacificToday();
     const c = (await candidates(env, today)).find(x => x.kind === kind && x.leadId === String(payload.leadId || '') && (x.refId || '') === String(payload.refId || ''));
-    if (!c) return json({ ok: false, error: kind === 'Birthday' ? 'That lead has no date of birth, or is archived.' : 'That closed loan has no closing date, or its lead is archived.' }, 400);
+    if (!c) return json({ ok: false, error: kind === 'Birthday' ? 'That lead has no date of birth, or is archived.' : kind === 'Home anniversary' ? 'That closed home has no close date, or its lead is archived.' : 'That closed loan has no closing date, or its lead is archived.' }, 400);
     const flags = await readFlags(env);
     const res = await sendOne(env, flags, c, who + ' (Send now)');
-    if (res.error) { await recordErrors(env, flags, [{ automation: kind === 'Birthday' ? 'Birthday wish' : 'Loan anniversary', listing: c.leadId, message: res.error }]); return json({ ok: false, error: res.error }, 502); }
+    if (res.error) { await recordErrors(env, flags, [{ automation: TEMPLATES[kind].label, listing: c.leadId, message: res.error }]); return json({ ok: false, error: res.error }, 502); }
     if (res.skipped) return json({ ok: false, error: c.blocked ? 'That email is on the do-not-contact list.' : 'That lead has no email address.' }, 400);
     return json({ ok: true, to: flags.production === 'Yes' ? c.email : flags.to_email });
   }
