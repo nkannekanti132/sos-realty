@@ -15,6 +15,7 @@ import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction }
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
+import { menuState, menuAction } from './site-menu.js';
 import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
@@ -219,6 +220,7 @@ async function readState(env, request) {
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
   const rentals = await rentalsState(env, isAdmin);
+  const menu = await menuState(env);
   const num = v => v == null ? null : Number(v);
   // Investor access: without a signed agreement, nothing that ties an assumable or rental deal to a listing is sent.
   const investor = await investorAccess(env, user, isAdmin);
@@ -251,6 +253,7 @@ async function readState(env, request) {
     closedPayments,
     loanPayments,
     ...rentals,
+    siteMenu: menu.siteMenu,
     investor: { gate: investor.gate, signedIn: investor.signedIn, agreed: investor.agreed, access: investor.access, version: investor.version, agreement: investor.agreement, signedAt: investor.signedAt, signedOldVersion: investor.signedOldVersion },
     investorTeasers: teasers,
     investorAgreements,
@@ -309,6 +312,8 @@ async function mutate(env, request, body) {
   if (loanPayResult) return loanPayResult;
   const rentalResult = await rentalsAction(env, { user, client, admin }, action, payload);
   if (rentalResult) return rentalResult;
+  const menuResult = await menuAction(env, { user, client, admin }, action, payload);
+  if (menuResult) return menuResult;
   const investorResult = await investorAction(env, { user, client, admin }, action, payload, request);
   if (investorResult) return investorResult;
   if (action === 'listing.save') {

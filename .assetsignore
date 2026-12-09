@@ -10,6 +10,7 @@ loan-payments.js
 importer.js
 rentals.js
 investor.js
+site-menu.js
 app-secrets.js
 .dev.vars
 start-local.bat
