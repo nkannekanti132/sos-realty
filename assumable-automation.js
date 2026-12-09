@@ -114,6 +114,17 @@ export const FLAGS = [
       '{SenderPhone} · {SenderEmail}'
     ].join('\n'),
     info: 'Same placeholders as the subject.' },
+  { key: 'email_disclaimer', group: 'Agent Emails', name: 'Email disclaimer', type: 'longtext', optional: true,
+    def: [
+      'Disclaimer: This email is a request for information about the loan on the listing named above, sent by {SenderName}, a licensed real estate professional with SOS Realty Group LLC, on behalf of prospective buyers. It is not an offer to purchase, a contract or a commitment of any kind, and it does not create an agency relationship with you or your seller.',
+      '',
+      'Whether a loan can be assumed, and on what terms, is decided by the loan servicer and the loan program (FHA, VA, USDA or other). Any assumption requires the buyer to qualify and the servicer to approve. Loan details you share will be used only to evaluate a possible assumption for our buyers. Nothing in this email is legal, tax or financial advice.',
+      '',
+      'This email is intended only for the person it is addressed to. If you received it by mistake, please let us know and delete it. If you would prefer not to receive emails like this, reply with "Unsubscribe".',
+      '',
+      'SOS Realty Group LLC · Las Vegas, Nevada · Equal Housing Opportunity'
+    ].join('\n'),
+    info: 'Added at the bottom of every assumable-loan email to listing agents, below a line. Same placeholders as the subject. Leave empty and save to send no disclaimer. Add your Nevada license number and the office street address here if your broker requires them.' },
   { key: 'birthday_emails', group: 'Client Greetings', name: 'Birthday wishes', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = every lead with a Date of Birth and an email gets a birthday email on their birthday (Pacific time), once a year. Archived leads and addresses on the do-not-contact list are skipped. Follows Production and To Email above.',
     confirmText: 'Birthday wishes will stop. Continue?' },
@@ -153,6 +164,17 @@ export const FLAGS = [
       '{SenderPhone} · {SenderEmail}'
     ].join('\n'),
     info: 'Same placeholders as the anniversary subject.' },
+  { key: 'greetings_disclaimer', group: 'Client Greetings', name: 'Greeting email disclaimer', type: 'longtext', optional: true,
+    def: [
+      'Disclaimer: This is a personal greeting from {SenderName} of SOS Realty Group LLC, sent because you are a valued past or current client. If your home is currently listed with another broker, this is not a solicitation of that listing.',
+      '',
+      'Any mention of interest rates, refinancing, mortgage insurance, payments or home values is general information only. It is not a loan offer, a commitment to lend, a rate lock or a loan approval, and it is not legal, tax or financial advice. All loans are subject to credit approval, underwriting, property eligibility and program guidelines, and rates and terms can change without notice. Please talk with a tax or legal professional about your own situation.',
+      '',
+      'If you would rather not receive these greetings, reply with "Unsubscribe" and we will remove you.',
+      '',
+      'SOS Realty Group LLC · Las Vegas, Nevada · Equal Housing Opportunity'
+    ].join('\n'),
+    info: 'Added at the bottom of every birthday and loan anniversary email, below a line. Placeholders: {FirstName} {LastName} {SenderName} {SenderPhone} {SenderEmail}. Leave empty and save to send no disclaimer. Add your Nevada license number, NMLS ID and the office street address here if your broker or lender requires them.' },
   { key: 'rentals_review', group: 'Turnkey Rentals', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = listings found with a tenant or lease in place wait in Admin → Turnkey rentals until you post them. No = high-confidence finds from Trestle fields or Public Remarks post to the Investors → Turnkey rentals page straight away. Finds that rely on Agent Remarks always wait for review.',
     confirmText: 'Turnkey rentals will post to the website without review. Continue?' },
@@ -230,7 +252,7 @@ export function validateFlag(key, raw) {
   }
   if (f.type === 'longtext') {
     const v = value.replace(/\r\n/g, '\n').trim();
-    if (!v) return { error: f.name + ' cannot be empty.' };
+    if (!v) return f.optional ? { value: '' } : { error: f.name + ' cannot be empty.' };
     return v.length > 5000 ? { error: f.name + ' must be 5,000 characters or fewer.' } : { value: v };
   }
   return { error: 'Unknown setting type.' };
@@ -440,7 +462,13 @@ async function processQueuedEmails(env, flags, errors, onlyKey) {
   return done;
 }
 
-function fill(template, vars) {
+// A disclaimer goes under the message, below a separator line. Empty = none.
+export function withDisclaimer(text, vars) {
+  const t = String(text || '').trim();
+  return t ? '\n\n----------\n' + fill(t, vars) : '';
+}
+
+export function fill(template, vars) {
   return String(template).replace(/\{(\w+)\}/g, (all, k) => vars[k] != null ? String(vars[k]) : all);
 }
 
@@ -468,7 +496,7 @@ async function emailAgent(env, flags, row) {
   };
   const draft = flags.review_and_send_email === 'Yes';
   const subject = (production ? '' : '[TEST] ') + fill(flags.email_subject, vars);
-  const body = (production ? '' : 'TEST MODE: Production is set to No in Configuration. In production this email goes to the listing agent, ' + agent + '.\n\n') + fill(flags.email_body, vars);
+  const body = (production ? '' : 'TEST MODE: Production is set to No in Configuration. In production this email goes to the listing agent, ' + agent + '.\n\n') + fill(flags.email_body, vars) + withDisclaimer(flags.email_disclaimer, vars);
   try {
     const result = await deliver(env, flags, { to, subject, body, draft });
     await set(production ? (draft ? 'Draft created' : 'Sent') : (draft ? 'Test draft created' : 'Test sent'), { at: new Date().toISOString(), id: result.id });
@@ -837,7 +865,7 @@ export async function automationState(env, isAdmin) {
   const metaBy = Object.fromEntries(meta.results.map(r => [r.key, r]));
   out.assumable_review = review.results.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
   out.flags = FLAGS.map(f => ({
-    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null,
+    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null, optional: !!f.optional,
     value: flags[f.key], updatedBy: metaBy[f.key] ? metaBy[f.key].updated_by : null, updatedAt: metaBy[f.key] ? metaBy[f.key].updated_at : null
   }));
   out.gmail = await gmailStatus(env, flags);

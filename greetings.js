@@ -7,7 +7,7 @@
  * Production = No: every email goes from the Email in Configuration to the To Email in
  * Configuration, with [TEST] in the subject. Production = Yes: it goes to the lead's email.
  */
-import { readFlags, deliver, audit, recordErrors, EMAIL_RE } from './assumable-automation.js';
+import { readFlags, deliver, audit, recordErrors, EMAIL_RE, withDisclaimer } from './assumable-automation.js';
 
 export const GREETINGS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS greeting_log (
@@ -101,7 +101,7 @@ async function sendOne(env, flags, c, trigger) {
   };
   const subject = (production ? '' : '[TEST] ') + fill(isBirthday ? flags.birthday_subject : flags.anniversary_subject, vars);
   const body = (production ? '' : `TEST MODE: Production is set to No in Configuration. In production this ${c.kind.toLowerCase()} email goes to ${c.firstName} ${c.lastName} (${c.email}).\n\n`)
-    + fill(isBirthday ? flags.birthday_body : flags.anniversary_body, vars);
+    + fill(isBirthday ? flags.birthday_body : flags.anniversary_body, vars) + withDisclaimer(flags.greetings_disclaimer, vars);
   const draft = flags.greetings_review === 'Yes';
   try {
     const res = await deliver(env, flags, { to, subject, body, draft });
