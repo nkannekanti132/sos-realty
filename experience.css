@@ -1031,3 +1031,11 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
   .cd-snapshot{grid-template-columns:minmax(0,1fr);padding-left:18px;padding-right:18px}
   .cd-snapshot dl{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ===== Social media icons in the footer (Admin → Configuration → Social Media) ===== */
+.social-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.social-links[hidden]{display:none}
+.social-link{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:1px solid rgba(231,211,161,.4);color:#e7d3a1;transition:background .2s,color .2s,border-color .2s,transform .2s}
+.social-link svg{width:18px;height:18px;fill:currentColor}
+.social-link:hover,.social-link:focus-visible{background:#e7d3a1;color:#0a1830;border-color:#e7d3a1;transform:translateY(-2px)}
+.social-link:focus-visible{outline:2px solid #e7d3a1;outline-offset:3px}

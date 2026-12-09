@@ -914,6 +914,8 @@
         BedroomsTotal: p.BedroomsTotal, BathroomsTotalInteger: p.BathroomsTotalInteger, TaxAnnualAmount: p.TaxAnnualAmount, AssociationFee: p.AssociationFee,
         AssociationFeeFrequency: p.AssociationFeeFrequency }));
     },
+    /** Public site settings from Admin → Configuration (social links, Verified definition). */
+    siteFlags(){ return readDb().site_flags || {}; },
     verifiedDefinition(){ return (readDb().site_flags || {}).verified_definition || 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.'; },
     catalog,
     loadCatalog,

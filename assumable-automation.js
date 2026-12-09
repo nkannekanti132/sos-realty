@@ -171,6 +171,15 @@ export const FLAGS = [
     confirmText: 'Assumable and turnkey rental addresses and photos will be visible to everyone. Continue?' },
   { key: 'investor_agreement', group: 'Investor Access', name: 'Investor Access Agreement', type: 'longtext', def: DEFAULT_AGREEMENT,
     info: 'The agreement visitors sign (typed name + I agree) to see full details. If you change it, everyone is asked to sign the new version. Have your broker or attorney review the wording.' },
+  // Social media links: shown as icons in the footer of every page. Empty = hidden.
+  { key: 'social_facebook', group: 'Social Media', name: 'Facebook', type: 'url', def: 'https://www.facebook.com/share/1FBbnVC4h5/?mibextid=wwXIfr', hosts: ['facebook.com', 'fb.com', 'fb.me'],
+    info: 'Link to your Facebook page or profile. It shows as a Facebook icon in the footer of every page. Leave it empty and click Save to hide the icon.' },
+  { key: 'social_instagram', group: 'Social Media', name: 'Instagram', type: 'url', def: '', hosts: ['instagram.com', 'instagr.am'],
+    info: 'Link to your Instagram profile, for example https://www.instagram.com/yourname. It shows as an Instagram icon in the footer of every page. Leave it empty to hide the icon.' },
+  { key: 'social_linkedin', group: 'Social Media', name: 'LinkedIn', type: 'url', def: '', hosts: ['linkedin.com', 'lnkd.in'],
+    info: 'Link to your LinkedIn profile or company page, for example https://www.linkedin.com/in/yourname. It shows as a LinkedIn icon in the footer of every page. Leave it empty to hide the icon.' },
+  { key: 'social_youtube', group: 'Social Media', name: 'YouTube', type: 'url', def: '', hosts: ['youtube.com', 'youtu.be'],
+    info: 'Link to your YouTube channel, for example https://www.youtube.com/@yourname. It shows as a YouTube icon in the footer of every page. Leave it empty to hide the icon.' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];
@@ -204,6 +213,20 @@ export function validateFlag(key, raw) {
     if (!v) return { error: f.name + ' cannot be empty.' };
     if (/[\r\n]/.test(v)) return { error: f.name + ' must be one line.' };
     return v.length > 200 ? { error: f.name + ' must be 200 characters or fewer.' } : { value: v };
+  }
+  if (f.type === 'url') {
+    // Optional link (empty hides it). Must be a web address on one of the flag's own sites, e.g. facebook.com for Facebook.
+    let v = value.trim();
+    if (!v) return { value: '' };
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v;
+    let u;
+    try { u = new URL(v); } catch { return { error: 'Enter a full web address, like https://www.' + (f.hosts ? f.hosts[0] : 'example.com') + '/yourname.' }; }
+    if (u.protocol === 'http:') u.protocol = 'https:';
+    if (u.protocol !== 'https:') return { error: f.name + ' must be a web address starting with https://.' };
+    const host = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    if (f.hosts && !f.hosts.some(h => host === h || host.endsWith('.' + h))) return { error: 'That is not ' + (/^[AEIOU]/i.test(f.name) ? 'an ' : 'a ') + f.name + ' address. It should be on ' + f.hosts.join(' or ') + '.' };
+    const out = u.toString();
+    return out.length > 500 ? { error: f.name + ' link must be 500 characters or fewer.' } : { value: out };
   }
   if (f.type === 'longtext') {
     const v = value.replace(/\r\n/g, '\n').trim();
@@ -802,7 +825,8 @@ export async function automationState(env, isAdmin) {
   const review = await env.DB.prepare('SELECT * FROM assumable_review ORDER BY first_detected_at DESC').all();
   // The public site only learns which listings are posted and verified. No remarks, no agent details.
   const publicRows = review.results.map(r => ({ listing_key: r.listing_key, review_status: r.review_status, verified: !!r.verified }));
-  const out = { assumable_review: publicRows, site_flags: { verified_definition: flags.verified_definition } };
+  const out = { assumable_review: publicRows, site_flags: { verified_definition: flags.verified_definition,
+    social: { facebook: flags.social_facebook, instagram: flags.social_instagram, linkedin: flags.social_linkedin, youtube: flags.social_youtube } } };
   if (!isAdmin) return out;
   const [meta, errs, auditRows, dnc] = await Promise.all([
     env.DB.prepare('SELECT key, updated_by, updated_at FROM settings').all(),
