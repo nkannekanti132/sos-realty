@@ -88,3 +88,13 @@ th .cfg-tip{bottom:auto;top:calc(100% + 8px)}
 .rv-feed b{color:#0a1830}
 .rv-feed button{margin-left:auto}
 .rv-modes .rv-test{color:#8a5a00;background:#fff6e5;border-radius:999px;padding:2px 10px}
+/* Automation errors: collapsible panel */
+.cfg-errors>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;cursor:pointer;list-style:none}
+.cfg-errors>summary::-webkit-details-marker{display:none}
+.cfg-errors>summary::before{content:'▸';color:#a8792a;transition:transform .15s}
+.cfg-errors[open]>summary::before{transform:rotate(90deg)}
+.cfg-errors>summary h3{margin:0;display:inline-flex;align-items:center;gap:6px}
+.cfg-errors>summary small{display:inline}
+.cfg-errors>summary:focus-visible{outline:2px solid #c9a24e;outline-offset:4px;border-radius:6px}
+.cfg-err-bar{display:flex;justify-content:flex-end;margin:10px 0 2px}
+.cfg-errors ul{max-height:480px;overflow-y:auto}

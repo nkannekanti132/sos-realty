@@ -85,7 +85,10 @@
     toggleAlert(id){if(!remote.on)return [];remote.alerts.forEach(x=>{if(String(x.id)===String(id))x.active=!x.active});mutate('alert.toggle',{id});return remote.alerts;}
   };
 
-  /* Accounts below only pre-fill the sign-in form. The user rows live in the database. */
+  /* DEV COPY ONLY: keep these two test accounts here permanently. They show as one-tap buttons on the
+     Sign in page (omnipress.js, "Database accounts" box) so testing is quick.
+     PROD COPY: remove them (empty this list) and change the admin password, because anyone can see them.
+     Accounts below only pre-fill the sign-in form. The user rows live in the database. */
   const DEMO_USERS=[
     {email:'admin@sosrealty.demo',password:'Admin@2026',role:'admin',name:'Janardhan Vangala'},
     {email:'buyer@sosrealty.demo',password:'Buyer@2026',role:'user',name:'Alex Morgan'}
