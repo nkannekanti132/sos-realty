@@ -1008,7 +1008,7 @@
   const initials=n=>String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join('');
   const verifiedChip=h=>(h.badges||[]).map(b=>`<b class="hf-chip ver" title="${esc(b.title||b.label)}">${ICON[b.icon]||ICON.check}${esc(b.label)}</b>`).join('');
   function refreshAuth(){const u=MockAPI.currentUser(),b=$('#headerAccount');if(b){b.dataset.studio=u?.role==='admin'?'admin':'account';b.classList.toggle('in',!!u);b.setAttribute('aria-label',u?`${u.role==='admin'?'Open admin dashboard':'Open your account'} (${u.name})`:'Sign in or create an account');b.innerHTML=u?`<span class="hdr-avatar">${esc(initials(u.name))}</span><span class="hdr-acct-label">${esc(u.role==='admin'?'Dashboard':u.name.split(' ')[0])}</span>`:`${ICON.user}<span class="hdr-acct-label">Sign in</span>`;}
-    const m=$('#mobileAccount');if(m){m.dataset.studio=u?.role==='admin'?'admin':'account';m.firstChild.textContent=u?(u.role==='admin'?'Admin dashboard ':`My account (${u.name.split(' ')[0]}) `):'Sign in / create account ';}}
+    const m=$('#mobileAccount');if(m){m.dataset.studio=u?.role==='admin'?'admin':'account';m.firstChild.textContent=u?(u.role==='admin'?'Admin dashboard ':`My account (${u.name.split(' ')[0]}) `):'Sign in / create account ';}if(typeof fitHeader==="function")fitHeader();}
 
   /* ---------- Sign in / sign up ---------- */
   function authView(note=''){const up=state.accountMode==='up',demo=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)?MockAPI.DEMO_USERS:[]; // test logins only on the local test copy, never on the live site
@@ -1047,9 +1047,21 @@
         items:[...d.querySelectorAll('.nav-pop > button')].map((b,j)=>({id:'d'+i+'-'+j,label:b.textContent.trim(),link:linkOf(b),hidden:false}))};})};}
   const menuLinkAttrs=l=>l.type==='url'?`data-menu-url="${esc(l.url)}"`:l.type==='area'?`data-studio="community-detail" data-area="${esc(l.area)}"`:`data-studio="${esc(l.page)}"`;
   const menuExt=l=>l.type==='url'?' <span class="nav-ext" aria-hidden="true">↗</span>':'';
+  // --ovw = the page overlay's width without its scrollbar. Full-width sections use it instead of 100vw (see experience.css).
+  let ovwObserver=null;
+  function trackOverlayWidth(el){const set=()=>el.style.setProperty('--ovw',el.clientWidth+'px');set();ovwObserver?.disconnect();if('ResizeObserver' in window){ovwObserver=new ResizeObserver(set);ovwObserver.observe(el,{box:'content-box'});}}
+  // Header fit: if the menu does not fit between the logo and the header buttons, first hide the name text next to
+  // the logo and tighten the menu (hdr-compact); if it still does not fit, switch to the ☰ menu (hdr-burger).
+  // Measured live, so it also copes with renamed or added menus from Admin → Website menu and with any browser zoom.
+  function fitHeader(){const h=$('#siteHeader'),nav=$('#siteHeader .main-nav'),brand=$('#siteHeader .brand'),acts=$('#siteHeader .header-actions');if(!h||!nav||!brand||!acts)return;
+    h.classList.remove('hdr-compact','hdr-burger');if(getComputedStyle(nav).display==='none')return;
+    const fits=()=>{const t=[...nav.querySelectorAll(':scope > .nav-dropdown > .nav-trigger')];if(!t.length)return true;const b=brand.getBoundingClientRect(),a=acts.getBoundingClientRect(),f=t[0].getBoundingClientRect(),l=t[t.length-1].getBoundingClientRect();return f.left>=b.right+12&&l.right<=a.left-12&&t.every(x=>x.getBoundingClientRect().height<48);};
+    if(fits())return;h.classList.add('hdr-compact');if(fits())return;h.classList.add('hdr-burger');}
+  let fitRaf=0;addEventListener('resize',()=>{cancelAnimationFrame(fitRaf);fitRaf=requestAnimationFrame(fitHeader);});
+  document.fonts?.ready?.then(()=>fitHeader());
   function renderSiteMenu(){captureDefaultMenu();const nav=$('#siteHeader .main-nav'),mob=$('#mobileMenu nav');if(!nav||!SITE_MENU.default)return;
     const menu=MockAPI.getSiteMenu?MockAPI.getSiteMenu():null;
-    if(!menu||!Array.isArray(menu.menus)){if(nav.dataset.custom){nav.innerHTML=SITE_MENU.defaultHtml;if(mob)mob.innerHTML=SITE_MENU.mobileHtml;delete nav.dataset.custom;refreshAuth();}return;}
+    if(!menu||!Array.isArray(menu.menus)){if(nav.dataset.custom){nav.innerHTML=SITE_MENU.defaultHtml;if(mob)mob.innerHTML=SITE_MENU.mobileHtml;delete nav.dataset.custom;refreshAuth();}fitHeader();return;}
     nav.dataset.custom='1';const shown=menu.menus.filter(m=>!m.hidden);
     nav.innerHTML=shown.map(m=>{const items=m.items.filter(i=>!i.hidden);
       if(!items.length)return `<div class="nav-dropdown nav-single"><button class="nav-trigger" type="button" ${menuLinkAttrs(m.link)}>${esc(m.label)}${menuExt(m.link)}</button></div>`;
@@ -1057,7 +1069,20 @@
     if(mob){const tmp=document.createElement('div');tmp.innerHTML=SITE_MENU.mobileHtml;const acct=tmp.querySelector('#mobileAccount'),contact=tmp.querySelector('a[href="#contact"]');
       mob.innerHTML=(acct?acct.outerHTML:'')+shown.map(m=>{const items=m.items.filter(i=>!i.hidden),list=items.length?items:[m];
         return `<span class="mm-group">${esc(m.label)}</span>`+list.map(i=>`<button type="button" ${menuLinkAttrs(i.link)}>${esc(i.label)} <span>↗</span></button>`).join('');}).join('')+(contact?contact.outerHTML:'');}
-    refreshAuth();}
+    refreshAuth();fitHeader();}
+  // Filter panels on the search/map bar: when one opens on a desktop-width window, keep it inside the window
+  // (it could open past the right edge, and "More filters" opened off the left edge). Phones use a bottom sheet instead.
+  function placeFilterPanel(pop){const pan=pop.querySelector(':scope > .hf-panel');if(!pan)return;pan.style.left='';pan.style.right='';pan.style.maxHeight='';
+    if(getComputedStyle(pan).position!=='absolute')return;
+    const vw=document.querySelector('#studioOverlay')?.clientWidth||document.documentElement.clientWidth,vh=innerHeight,m=12,p=pop.getBoundingClientRect(),r=pan.getBoundingClientRect();
+    const want=Math.min(Math.max(r.left,m),Math.max(m,vw-m-r.width));if(Math.abs(want-r.left)>0.5){pan.style.left=Math.round(want-p.left)+'px';pan.style.right='auto';}
+    const room=vh-r.top-m;if(r.height>room&&room>160){pan.style.maxHeight=Math.floor(room)+'px';pan.style.overflow='auto';}}
+  document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.matches&&d.matches('.hf-pop')&&d.open)placeFilterPanel(d);},true);
+  addEventListener('resize',()=>document.querySelectorAll('.hf-pop[open]').forEach(placeFilterPanel),{passive:true});
+  // Info tooltips (ⓘ): after one opens, nudge it back inside the window if it would run off an edge.
+  function tipPlace(e){const info=e.target.closest&&e.target.closest('.cfg-info');if(!info)return;const tip=info.querySelector('.cfg-tip');if(!tip)return;tip.style.transform='';
+    requestAnimationFrame(()=>{const r=tip.getBoundingClientRect();if(!r.width)return;let dx=0;if(r.right>innerWidth-8)dx=innerWidth-8-r.right;else if(r.left<8)dx=8-r.left;if(dx)tip.style.transform=`translateX(calc(-50% + ${Math.round(dx)}px))`;});}
+  document.addEventListener('mouseover',tipPlace,{passive:true});document.addEventListener('focusin',tipPlace);
   // Outside links in the menu open in a new tab (mailto:/tel: open the mail or phone app).
   document.addEventListener('click',e=>{const u=e.target.closest('[data-menu-url]');if(!u)return;e.preventDefault();e.stopPropagation();const url=u.dataset.menuUrl;
     if(/^https?:/i.test(url))window.open(url,'_blank','noopener');else location.href=url;
@@ -1732,7 +1757,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
   }
   function shell(){root=document.createElement('div');root.id='studioOverlay';root.className='studio-overlay';root.setAttribute('role','main');root.setAttribute('aria-label','Janardhan Vangala real estate');root.innerHTML=`<div class="studio-wrap"><div id="studioContent" class="studio-content" tabindex="-1"></div><div class="studio-site-footer"><section class="studio-cta-band"><div><span class="studio-eyebrow">READY WHEN YOU ARE</span><h2>Let’s talk about your <em>next move.</em></h2><p>Tell Janardhan what you have in mind, and he will map out the next steps.</p></div><div class="photo-hero-actions"><a class="gold" href="tel:+17022151838">Call (702) 215-1838 ↗</a><button class="ghost" data-go="contact">Send a message</button><button class="ghost" data-go="valuation">What’s my home worth?</button></div></section></div></div>`;
     const foot=$('.studio-site-footer',root);$$('.footer-directory,.photo-credits,.site-footer').forEach(n=>{const c=n.cloneNode(true);c.removeAttribute('id');$$('[id]',c).forEach(x=>x.removeAttribute('id'));foot.appendChild(c);});const yr=$('.footer-bottom span span',foot);if(yr)yr.textContent=new Date().getFullYear();
-    document.body.appendChild(root);document.body.classList.add('studio-open');root.addEventListener('scroll',()=>$('#siteHeader')?.classList.toggle('studio-scrolled',root.scrollTop>40),{passive:true});
+    document.body.appendChild(root);document.body.classList.add('studio-open');trackOverlayWidth(root);root.addEventListener('scroll',e=>$('#siteHeader')?.classList.toggle('studio-scrolled',e.currentTarget.scrollTop>40),{passive:true});
     root.addEventListener('click',handleClick);root.addEventListener('input',admInput);root.addEventListener('change',admInput);root.addEventListener('submit',handleSubmit);root.addEventListener('input',e=>{if(e.target.closest('#studioCalcForm'))calc();if(e.target.closest('#studioAssumeForm'))calcAssume();if(e.target.closest('#studioPdCalc'))calcPd();});root.addEventListener('change',e=>{if(e.target.closest('#studioPdCalc'))calcPd();if(e.target.matches('.hf-auto'))e.target.form?.requestSubmit();});root.addEventListener('click',e=>{$$('.hf-pop[open]',root).forEach(d=>{if(!d.contains(e.target))d.open=false;});},true);root.addEventListener('mouseover',e=>{const c=e.target.closest('.hf-card');if(c&&!c.classList.contains('is-hot'))hot(c.dataset.hf,false);});
   }
   function open(route='search',params={},rememberHistory=true){if(!routes[route])route='search';if(!root){returnFocus=document.activeElement;shell();}state.route=route;state.params=params||{};if(route!=='property-detail')state.page=Number(params?.page)||1;if(route==='search'&&params&&(params.city!==undefined||params.maxPrice!==undefined))state.filters={...state.filters,city:params.city||'',maxPrice:params.maxPrice||''};if(params?.filters)state.filters={...params.filters};if(params?.q)state.filters={...parseQuery(params.q),...(params.city?{city:params.city}:{}),...(params.maxPrice?{maxPrice:params.maxPrice}:{}),q:params.q};MockAPI.track('view',{route,...(params?.id?{id:Number(params.id)}:{})});paint();markCurrent(route);root.scrollTo({top:0,behavior:'instant'});$('#siteHeader')?.classList.remove('studio-scrolled');$('#studioContent')?.focus({preventScroll:true});if(rememberHistory){history.pushState({studio:route,params},'',`#studio/${encodeURIComponent(route)}${params.city?'/'+encodeURIComponent(params.city):params.id?'/'+params.id:params.article!==undefined?'/'+params.article:''}`);}$$('.nav-dropdown').forEach(n=>n.classList.remove('is-open'));const nd=document.activeElement?.closest?.('#siteHeader .nav-dropdown');if(nd){nd.classList.add('nav-hush');document.activeElement.blur();nd.addEventListener('mouseleave',()=>nd.classList.remove('nav-hush'),{once:true});}$('#mobileMenu')?.classList.remove('is-open');document.body.classList.remove('menu-open');$('#menuToggle')?.setAttribute('aria-expanded','false');}

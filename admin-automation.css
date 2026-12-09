@@ -135,3 +135,13 @@ th .cfg-tip{bottom:auto;top:calc(100% + 8px)}
 .mb-add-item{margin-top:4px}
 .mb-add-menu{margin-top:4px}
 @media (max-width:900px){.mb-item{grid-template-columns:auto 1fr;}.mb-item>.mb-link,.mb-item>.cfg-switch,.mb-item>.mb-moveto,.mb-item>.danger{grid-column:2}.mb-menu-meta{grid-template-columns:1fr}}
+
+/* ===== Layout fixes from the Dec 2026 screen-size / zoom audit ===== */
+/* The hidden checkbox inside each on/off switch stays inside its switch (it was escaping scrolling tables and
+   making the whole admin page scroll sideways on phones). */
+.cfg-switch{position:relative}
+.adm-table-wrap{position:relative}
+/* Info tooltips never run off the screen; tipPlace() in omnipress.js nudges them back inside. */
+.cfg-tip{max-width:min(300px,calc(100vw - 24px));box-sizing:border-box}
+.cfg-tip{display:none}
+.cfg-info:hover .cfg-tip,.cfg-info:focus .cfg-tip{display:block}

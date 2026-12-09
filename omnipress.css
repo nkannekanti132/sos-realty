@@ -89,7 +89,7 @@ html{scroll-behavior:smooth}
 /* ===== New Construction page ===== */
 .hf-chip.new-build{background:#1f7a52;color:#fff}
 .nc-kpis{margin-top:22px}
-.nc-deals{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:6px}
+.nc-deals{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:16px;margin-top:6px}
 .nc-deal{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid #e6e1d6;border-top:4px solid #c9a24e;border-radius:14px;padding:18px 20px}
 .nc-deal header{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .nc-deal-type{font:700 11px/1.2 Manrope,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8a7a5c}
