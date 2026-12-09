@@ -122,9 +122,9 @@ export const FLAGS = [
       '',
       'This email is intended only for the person it is addressed to. If you received it by mistake, please let us know and delete it. If you would prefer not to receive emails like this, reply with "Unsubscribe".',
       '',
-      'Janardhan Vangala, Nevada Real Estate License S.0199103 · SOS Realty Group LLC · Broker: Sergio Osorio, Nevada Broker License B.143998 · Las Vegas, Nevada · Equal Housing Opportunity'
+      'Janardhan Vangala, Nevada Real Estate License S.0199103 · SOS Realty Group LLC · Broker: Sergio Osorio, Nevada Broker License B.143998 · 3450 E Russell Rd, Unit 209, Las Vegas, NV 89120 · Equal Housing Opportunity'
     ].join('\n'),
-    info: 'Added at the bottom of every assumable-loan email to listing agents, below a line. Same placeholders as the subject. Leave empty and save to send no disclaimer. Add your Nevada license number and the office street address here if your broker requires them.' },
+    info: 'Added at the bottom of every assumable-loan email to listing agents, below a line. Same placeholders as the subject. Leave empty and save to send no disclaimer. Your license, broker and office address are in the last line.' },
   { key: 'birthday_emails', group: 'Client Greetings', name: 'Birthday wishes', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = every lead with a Date of Birth and an email gets a birthday email on their birthday (Pacific time), once a year. Archived leads and addresses on the do-not-contact list are skipped. Follows Production and To Email above.',
     confirmText: 'Birthday wishes will stop. Continue?' },
@@ -172,9 +172,9 @@ export const FLAGS = [
       '',
       'If you would rather not receive these greetings, reply with "Unsubscribe" and we will remove you.',
       '',
-      'Janardhan Vangala, Nevada Real Estate License S.0199103 · SOS Realty Group LLC · Broker: Sergio Osorio, Nevada Broker License B.143998 · Las Vegas, Nevada · Equal Housing Opportunity'
+      'Janardhan Vangala, Nevada Real Estate License S.0199103 · SOS Realty Group LLC · Broker: Sergio Osorio, Nevada Broker License B.143998 · 3450 E Russell Rd, Unit 209, Las Vegas, NV 89120 · Equal Housing Opportunity'
     ].join('\n'),
-    info: 'Added at the bottom of every birthday and loan anniversary email, below a line. Placeholders: {FirstName} {LastName} {SenderName} {SenderPhone} {SenderEmail}. Leave empty and save to send no disclaimer. Add your Nevada license number, NMLS ID and the office street address here if your broker or lender requires them.' },
+    info: 'Added at the bottom of every birthday and loan anniversary email, below a line. Placeholders: {FirstName} {LastName} {SenderName} {SenderPhone} {SenderEmail}. Leave empty and save to send no disclaimer. Your license, broker and office address are in the last line.' },
   { key: 'rentals_review', group: 'Turnkey Rentals', name: 'Review and Post', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = listings found with a tenant or lease in place wait in Admin → Turnkey rentals until you post them. No = high-confidence finds from Trestle fields or Public Remarks post to the Investors → Turnkey rentals page straight away. Finds that rely on Agent Remarks always wait for review.',
     confirmText: 'Turnkey rentals will post to the website without review. Continue?' },
