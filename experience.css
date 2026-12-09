@@ -1039,3 +1039,15 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 .social-link svg{width:18px;height:18px;fill:currentColor}
 .social-link:hover,.social-link:focus-visible{background:#e7d3a1;color:#0a1830;border-color:#e7d3a1;transform:translateY(-2px)}
 .social-link:focus-visible{outline:2px solid #e7d3a1;outline-offset:3px}
+/* Social icons in the contact section, the agent section and the mobile menu (light background) */
+.social-links.social-contact{margin-top:26px}
+.social-links.social-about{margin-top:30px}
+.social-links.social-mobile{margin:22px 0 4px}
+.social-mobile .social-link{border-color:rgba(13,28,53,.3);color:#0d1c35}
+.social-mobile .social-link:hover,.social-mobile .social-link:focus-visible{background:#0d1c35;border-color:#0d1c35;color:#e7d3a1}
+.social-mobile .social-link:focus-visible{outline-color:#0d1c35}
+/* Contact section sits on dark navy: make its heading, intro and email readable */
+.contact-section .contact-left h2{color:#f4efe4}
+.contact-section .contact-left p{color:#c3ccd8}
+.contact-section .contact-mail{color:#f4efe4;border-bottom-color:rgba(231,211,161,.55)}
+.contact-section .contact-mail:hover{color:#e7d3a1}
