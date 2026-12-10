@@ -22,7 +22,7 @@ export const AUTOMATION_SCHEMA = [
     verified INTEGER, verified_by TEXT, verified_at TEXT,
     agent_name TEXT, agent_first_name TEXT, agent_email TEXT,
     email_status TEXT NOT NULL DEFAULT 'Not sent', email_sent_at TEXT, email_draft_id TEXT, email_error TEXT,
-    first_detected_at TEXT NOT NULL, last_checked_at TEXT NOT NULL)`,
+    first_detected_at TEXT NOT NULL, last_checked_at TEXT NOT NULL, loan_hints TEXT)`,
   `CREATE TABLE IF NOT EXISTS automation_errors (
     id INTEGER PRIMARY KEY AUTOINCREMENT, automation TEXT NOT NULL, listing_key TEXT, message TEXT NOT NULL,
     created_at TEXT NOT NULL, notified INTEGER NOT NULL DEFAULT 0, notify_error TEXT, dismissed INTEGER NOT NULL DEFAULT 0)`,
@@ -94,31 +94,37 @@ export const FLAGS = [
   { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
     info: 'Used for {SenderPhone} in the email template.' },
   { key: 'email_subject', group: 'Agent Emails', name: 'Email subject', type: 'text',
-    def: 'Assumable loan details — {Address} (MLS #{MLSNumber})',
+    def: 'Assumable Loan Inquiry: {Address} (MLS #{MLSNumber})',
     info: 'Placeholders: {AgentFirstName} {Address} {MLSNumber} {ListPrice} {SenderName} {SenderPhone} {SenderEmail}' },
   { key: 'email_body', group: 'Agent Emails', name: 'Email body', type: 'longtext',
     def: [
-      'Hi {AgentFirstName},',
+      'Dear {AgentFirstName},',
       '',
-      'I saw that your listing at {Address} (MLS #{MLSNumber}) mentions an assumable loan. I have buyers interested in assumable financing. Could you share:',
+      'I hope this message finds you well. My name is Janardhan Vangala, and I am a real estate agent with SOS Realty Group in Las Vegas.',
       '',
-      '- Loan type (FHA, VA, USDA or other)',
-      '- Current interest rate',
-      '- Remaining loan balance and remaining term',
-      '- Monthly payment (principal and interest, and whether taxes and insurance are included)',
-      '- Loan servicer, and any assumption fee or seller requirements',
-      '- For VA loans, whether the seller needs a VA-eligible buyer to restore their entitlement',
+      'I noticed in the remarks for your listing at {Address} (MLS #{MLSNumber}) that the seller\'s existing loan may be assumable by the buyer. I work with a large number of investors who are actively looking for properties with assumable financing, including VA loans that can be assumed by non-VA buyers. I am building a database of assumable loan details for these investors, so that I can quickly match qualified buyers with listings such as yours.',
       '',
-      'Thank you,',
-      '{SenderName}, SOS Realty Group LLC',
-      '{SenderPhone} · {SenderEmail}'
+      'I have filled in the details I could find in your remarks. I would be grateful if you could confirm them and complete the remaining items below:',
+      '',
+      '{LoanTable}',
+      '',
+      'If it is easier, please feel free to reply with the details in any format, or call me at 702.215.1838. Thank you for your time, and I look forward to hearing from you.',
+      '',
+      'Sincerely,',
+      '',
+      'Janardhan Vangala',
+      'S.0199103',
+      'SOS Realty Group',
+      '3450 E Russell Rd Unit 209, Las Vegas NV 89120',
+      'Cell: 702.215.1838',
+      'realtorjanardhan@gmail.com'
     ].join('\n'),
-    info: 'Same placeholders as the subject.' },
+    info: 'Placeholders: same as the subject, plus {LoanTable}: the loan details table (type of loan, interest rate, balance, term, monthly payment, servicer, assumption fee, non-VA buyer, rental restrictions). Rows found in the listing remarks, or entered by you for the listing, are filled in and marked "please confirm"; the agent fills the rest. Emails go out formatted (with the table) plus a plain-text copy.' },
   { key: 'email_disclaimer', group: 'Agent Emails', name: 'Email disclaimer', type: 'longtext', optional: true,
     def: [
       'Disclaimer: This email is a request for information about the loan on the listing named above, sent by {SenderName}, a licensed real estate professional with SOS Realty Group LLC, on behalf of prospective buyers. It is not an offer to purchase, a contract or a commitment of any kind, and it does not create an agency relationship with you or your seller.',
       '',
-      'Whether a loan can be assumed, and on what terms, is decided by the loan servicer and the loan program (FHA, VA, USDA or other). Any assumption requires the buyer to qualify and the servicer to approve. Loan details you share will be used only to evaluate a possible assumption for our buyers. Nothing in this email is legal, tax or financial advice.',
+      'Whether a loan can be assumed, and on what terms, is decided by the loan servicer and the loan program (FHA, VA, USDA or other). Any assumption requires the buyer to qualify and the servicer to approve. Loan details you share may be kept in our database of assumable loans and shared with our buyers and investors so they can evaluate a possible assumption; we do not share your contact details or any personal information about the seller. Nothing in this email is legal, tax or financial advice.',
       '',
       'This email is intended only for the person it is addressed to. If you received it by mistake, please let us know and delete it. If you would prefer not to receive emails like this, reply with "Unsubscribe".',
       '',
@@ -430,6 +436,44 @@ function cleanListing(l) {
   };
 }
 
+/* Add columns that older databases do not have yet. */
+export async function automationMigrate(env) {
+  const cols = (await env.DB.prepare('PRAGMA table_info(assumable_review)').all()).results.map(c => c.name);
+  if (cols.length && !cols.includes('loan_hints')) await env.DB.prepare('ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT').run();
+}
+
+/**
+ * Pick loan details out of the remarks, to pre-fill the agent email table. Only clear mentions are used;
+ * anything unclear is left blank for the agent to fill in.
+ */
+export function extractLoanHints(...texts) {
+  const t = texts.filter(Boolean).join(' | ').replace(/\s+/g, ' ');
+  const out = {};
+  const ctx = (m, before = 45, after = 35) => t.slice(Math.max(0, m.index - before), m.index + m[0].length + after);
+  // Loan type: only when exactly one type is mentioned.
+  const types = [['VA', /\bVA\b/], ['FHA', /\bFHA\b/], ['USDA', /\bUSDA\b/], ['Conventional', /\bconventional\b/i]].filter(([, re]) => re.test(t)).map(([n]) => n);
+  if (types.length === 1) out.loanType = types[0];
+  // Interest rate: a percentage near a loan word (skips things like "3% buyer agent compensation").
+  for (const m of t.matchAll(/(\d{1,2}(?:\.\d{1,3})?)\s?%/g)) {
+    const v = Number(m[1]), around = ctx(m, 40, 25);
+    if (v > 0 && v < 15 && /rate|interest|assum|loan|mortgage|\bVA\b|\bFHA\b|\bUSDA\b/i.test(around) && !/commission|compensation|\bco-?op\b|\bBAC\b|\bSAC\b|down|concession|closing cost/i.test(around)) { out.rate = v + '%'; break; }
+  }
+  // Dollar amounts: monthly payment or remaining balance, by the words around them.
+  for (const m of t.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{2})?\s?(k\b)?/gi)) {
+    const v = Number(m[1].replace(/,/g, '') + (m[2] || '')) * (m[3] ? 1000 : 1), around = ctx(m);
+    const shown = '$' + v.toLocaleString('en-US', { minimumFractionDigits: m[2] ? 2 : 0, maximumFractionDigits: 2 });
+    if (!out.payment && v >= 300 && v <= 20000 && /payment|piti|p\s?&\s?i|per month|\/\s?mo\b|monthly|mortgage of/i.test(around) && !/\bHOA\b|association|dues|\brent(s|ed|al)?\b|lease|tenant/i.test(ctx(m, 25, 12))) {
+      out.payment = shown;
+      const kind = around.match(/\b(PITI|P\s?&\s?I)\b/i);
+      if (kind) out.paymentNote = /piti/i.test(kind[1]) ? 'PITI' : 'P&I';
+    } else if (!out.balance && v >= 20000 && /balance|owe[sd]?\b|remaining|loan amount|principal|payoff/i.test(around)) out.balance = shown;
+  }
+  // Remaining term: "25 years remaining", "312 months left".
+  const term = t.match(/(\d{1,3})\s?(years?|yrs?|months?)\s+(?:remaining|left)\b/i) || t.match(/(?:remaining|left)(?: loan)? term(?: of)?:?\s?(\d{1,3})\s?(years?|yrs?|months?)/i);
+  if (term) { const n = Number(term[1]), unit = /^m/i.test(term[2]) ? 'months' : 'years'; if (n > 0 && n <= (unit === 'months' ? 360 : 30)) out.term = n + ' ' + unit; }
+  return out;
+}
+
 async function ensureLoanRow(env, key) {
   await env.DB.prepare("INSERT OR IGNORE INTO assumable_data (unique_id, listing_key, rental_restrictions) VALUES (?, ?, 'Not known')").bind('AD-' + key, key).run();
 }
@@ -464,9 +508,10 @@ export async function scanListings(env, listings, source) {
           const emailStatus = m.matchType === 'Possible negative mention' ? 'Not sent' : 'Queued';
           await env.DB.prepare(`INSERT INTO assumable_review (listing_key, mls_number, address, city, list_price, mls_status, match_type, matched_field,
               matched_term, matched_snippet, remarks_hash, review_status, reviewed_by, reviewed_at, agent_name, agent_first_name, agent_email,
-              email_status, first_detected_at, last_checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+              email_status, first_detected_at, last_checked_at, loan_hints) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .bind(l.key, l.mls, l.address, l.city, l.price, l.status, m.matchType, m.matchedField, m.matchedTerm, m.snippet, hash, status,
-              auto ? 'Automatic' : null, auto ? now : null, l.agentName, l.agentFirst, l.agentEmail, emailStatus, now, now).run();
+              auto ? 'Automatic' : null, auto ? now : null, l.agentName, l.agentFirst, l.agentEmail, emailStatus, now, now,
+              JSON.stringify(extractLoanHints(l.pub, l.agent))).run();
           if (auto) { await ensureLoanRow(env, l.key); summary.autoPosted++; }
           await audit(env, source, 'assumable.detected', l.key, null, m.matchType + ' · ' + status);
           summary.detected++;
@@ -483,6 +528,7 @@ export async function scanListings(env, listings, source) {
           .bind(l.mls, l.address, l.city, l.price, l.status, l.agentName, l.agentFirst, l.agentEmail,
             m ? m.matchType : null, m ? m.matchedField : null, m ? m.matchedTerm : null, m ? m.snippet : null,
             m ? 0 : 1, hash, status, now, l.key).run();
+        if (row.remarks_hash !== hash || row.loan_hints == null) await env.DB.prepare('UPDATE assumable_review SET loan_hints = ? WHERE listing_key = ?').bind(JSON.stringify(extractLoanHints(l.pub, l.agent)), l.key).run();
         if (status !== row.review_status) await audit(env, source, 'assumable.status', l.key, row.review_status, status);
         summary.updated++;
       } catch (err) {
@@ -521,6 +567,63 @@ export function fill(template, vars) {
   return String(template).replace(/\{(\w+)\}/g, (all, k) => vars[k] != null ? String(vars[k]) : all);
 }
 
+/* What we already know about the loan: details you entered for the listing win over what the remarks say. */
+async function loanFacts(env, row) {
+  let hints = {};
+  try { hints = JSON.parse(row.loan_hints || '{}') || {}; } catch {}
+  const d = await env.DB.prepare('SELECT interest_rate, remaining_balance, balance_loan_term, rental_restrictions FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first().catch(() => null);
+  const f = { ...hints };
+  if (d) {
+    if (d.interest_rate != null && d.interest_rate !== '') f.rate = Number(d.interest_rate) + '%';
+    if (d.remaining_balance != null && d.remaining_balance !== '') f.balance = '$' + Math.round(Number(d.remaining_balance)).toLocaleString('en-US');
+    if (d.balance_loan_term != null && d.balance_loan_term !== '') f.term = d.balance_loan_term + ' years';
+    if (d.rental_restrictions && d.rental_restrictions !== 'Not known') f.rental = d.rental_restrictions;
+  }
+  return f;
+}
+
+/* The rows of the loan details table: [label, known value or '', note]. */
+export function loanTableRows(f) {
+  const confirm = v => v || '';
+  const va = !f.loanType || f.loanType === 'VA';
+  return [
+    ['Type of Loan', confirm(f.loanType), 'FHA, VA, USDA, Conventional or other'],
+    ['Interest Rate', confirm(f.rate), ''],
+    ['Remaining Loan Balance', confirm(f.balance), ''],
+    ['Remaining Loan Term', confirm(f.term), 'Years or months left on the loan'],
+    ['Monthly Payment (PITI)', confirm(f.payment ? f.payment + (f.paymentNote && f.paymentNote !== 'PITI' ? ' ' + f.paymentNote : '') : ''), 'PITI = Principal + Interest + Property Taxes + Insurance. MI = Mortgage Insurance or Private Mortgage Insurance. Please note if MI is included.'],
+    ['Loan Servicer', '', ''],
+    ['Assumption Fee and Seller Requirements', '', 'Any fees, timelines or conditions from the servicer or the seller'],
+    ...(va ? [['Non-VA Buyer Acceptable?', '', 'For VA loans: is the seller willing to let a non-VA buyer assume the loan?']] : []),
+    ['Any Rental Restrictions?', confirm(f.rental), 'Does the HOA have any rental restrictions?']
+  ];
+}
+
+export function loanTableText(rows) {
+  return rows.map(([label, value, note]) => '- ' + label + ': ' + (value ? value + ' (please confirm)' : '__________') + (note ? '\n    (' + note + ')' : '')).join('\n');
+}
+
+const escHtml = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/* The formatted (HTML) version of the agent email. Inline styles only, so Gmail and Outlook show it the same. */
+export function agentEmailHtml({ testNote, bodyText, rows, disclaimer }) {
+  const font = "font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1f2937";
+  const cell = 'border:1px solid #333333;padding:6px 10px;vertical-align:middle;';
+  const table = '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:6px 0 18px;width:100%;max-width:720px;' + font + '">'
+    + rows.map(([label, value, note]) => '<tr>'
+      + '<td style="' + cell + 'background:#FFC000;font-weight:bold;width:30%">' + escHtml(label) + '</td>'
+      + '<td style="' + cell + 'width:24%;white-space:nowrap">' + (value ? '<b>' + escHtml(value) + '</b><br><span style="font-size:11.5px;color:#6b7280;font-style:italic">please confirm</span>' : '&nbsp;') + '</td>'
+      + '<td style="' + cell + 'color:#4b5563;font-size:13px">' + (note ? escHtml(note) : '&nbsp;') + '</td></tr>').join('')
+    + '</table>';
+  const paras = String(bodyText).split(/\n{2,}/).map(p => p.trim() === '{LoanTable}' ? table
+    : '<p style="margin:0 0 14px">' + escHtml(p).replace(/\n/g, '<br>').replace(/\{LoanTable\}/g, '</p>' + table + '<p style="margin:0 0 14px">') + '</p>').join('');
+  return '<!DOCTYPE html><html><body style="margin:0;padding:0"><div style="' + font + ';max-width:760px">'
+    + (testNote ? '<p style="margin:0 0 16px;padding:8px 12px;background:#fff4d6;border:1px solid #e7c66b;font-size:13px">' + escHtml(testNote) + '</p>' : '')
+    + paras
+    + (disclaimer ? '<hr style="border:0;border-top:1px solid #d1d5db;margin:22px 0 12px"><div style="font-size:11.5px;line-height:1.45;color:#6b7280">' + escHtml(disclaimer).replace(/\n/g, '<br>') + '</div>' : '')
+    + '</div></body></html>';
+}
+
 async function emailAgent(env, flags, row) {
   const set = (status, extra = {}) => env.DB.prepare('UPDATE assumable_review SET email_status = ?, email_sent_at = ?, email_draft_id = ?, email_error = ? WHERE listing_key = ?')
     .bind(status, extra.at || null, extra.id || null, extra.error || null, row.listing_key).run();
@@ -545,9 +648,14 @@ async function emailAgent(env, flags, row) {
   };
   const draft = flags.review_and_send_email === 'Yes';
   const subject = (production ? '' : '[TEST] ') + fill(flags.email_subject, vars);
-  const body = (production ? '' : 'TEST MODE: Production is set to No in Configuration. In production this email goes to the listing agent, ' + agent + '.\n\n') + fill(flags.email_body, vars) + withDisclaimer(flags.email_disclaimer, vars);
+  const rows = loanTableRows(await loanFacts(env, row));
+  const testNote = production ? '' : 'TEST MODE: Production is set to No in Configuration. In production this email goes to the listing agent, ' + agent + '.';
+  const bodyText = fill(flags.email_body, vars);
+  const disclaimer = String(flags.email_disclaimer || '').trim() ? fill(String(flags.email_disclaimer).trim(), vars) : '';
+  const body = (testNote ? testNote + '\n\n' : '') + bodyText.replace(/\{LoanTable\}/g, loanTableText(rows)) + (disclaimer ? '\n\n----------\n' + disclaimer : '');
+  const html = agentEmailHtml({ testNote, bodyText, rows, disclaimer });
   try {
-    const result = await deliver(env, flags, { to, subject, body, draft });
+    const result = await deliver(env, flags, { to, subject, body, html, draft });
     await set(production ? (draft ? 'Draft created' : 'Sent') : (draft ? 'Test draft created' : 'Test sent'), { at: new Date().toISOString(), id: result.id });
     await audit(env, 'Automation', (production ? '' : 'test.') + (draft ? 'email.draft' : 'email.sent'), row.listing_key, null, production ? to : to + ' (agent: ' + agent + ')');
     return {};
@@ -745,21 +853,31 @@ function utf8B64(s) {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-export function buildMime({ from, to, subject, body }) {
+export function buildMime({ from, to, subject, body, html }) {
   [from, to].forEach(v => { if (/[\r\n]/.test(v)) throw new Error('An email address contains a line break.'); });
   const head = s => /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8B64(s) + '?=';
-  const encodedBody = utf8B64(String(body).replace(/\r?\n/g, '\r\n')).replace(/.{1,76}/g, '$&\r\n');
-  const msg = ['From: ' + from, 'To: ' + to, 'Subject: ' + head(String(subject).replace(/[\r\n]+/g, ' ')), 'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', encodedBody].join('\r\n');
+  const b64 = text => utf8B64(String(text).replace(/\r?\n/g, '\r\n')).replace(/.{1,76}/g, '$&\r\n');
+  const top = ['From: ' + from, 'To: ' + to, 'Subject: ' + head(String(subject).replace(/[\r\n]+/g, ' ')), 'MIME-Version: 1.0'];
+  let msg;
+  if (html) {
+    // Formatted email with a plain-text copy, so every mail program can show it.
+    const b = 'sos_' + crypto.randomUUID().replace(/-/g, '');
+    msg = [...top, 'Content-Type: multipart/alternative; boundary="' + b + '"', '',
+      '--' + b, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(body),
+      '--' + b, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(html),
+      '--' + b + '--', ''].join('\r\n');
+  } else {
+    msg = [...top, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(body)].join('\r\n');
+  }
   return utf8B64(msg).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function deliver(env, flags, { to, subject, body, draft }) {
+export async function deliver(env, flags, { to, subject, body, html, draft }) {
   const { token, email } = await accessToken(env);
   if (email.toLowerCase() !== String(flags.outreach_email).toLowerCase()) {
     throw new Error('The connected Gmail account (' + email + ') is not the Email in Configuration (' + flags.outreach_email + '). Reconnect Gmail with ' + flags.outreach_email + ', or change the Email setting.');
   }
-  const raw = buildMime({ from: email, to, subject, body });
+  const raw = buildMime({ from: email, to, subject, body, html });
   const res = await fetch(GMAIL_API + (draft ? 'drafts' : 'messages/send'), {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(draft ? { message: { raw } } : { raw })
