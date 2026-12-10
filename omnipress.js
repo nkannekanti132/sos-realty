@@ -1157,9 +1157,26 @@
   document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.matches&&d.matches('.hf-pop')&&d.open)placeFilterPanel(d);},true);
   addEventListener('resize',()=>document.querySelectorAll('.hf-pop[open]').forEach(placeFilterPanel),{passive:true});
   // Info tooltips (ⓘ): after one opens, nudge it back inside the window if it would run off an edge.
-  function tipPlace(e){const info=e.target.closest&&e.target.closest('.cfg-info');if(!info)return;const tip=info.querySelector('.cfg-tip');if(!tip)return;tip.style.transform='';
-    requestAnimationFrame(()=>{const r=tip.getBoundingClientRect();if(!r.width)return;let dx=0;if(r.right>innerWidth-8)dx=innerWidth-8-r.right;else if(r.left<8)dx=8-r.left;if(dx)tip.style.transform=`translateX(calc(-50% + ${Math.round(dx)}px))`;});}
+  /* ⓘ tooltips: shown in one floating box on top of the whole page, so no panel, table or sidebar
+     can cut them off. It sits above the icon (below when there is no room) and stays inside the screen. */
+  const tipBox=(()=>{const el=document.createElement('div');el.className='sos-tip';el.setAttribute('aria-hidden','true');document.documentElement.classList.add('js-tips');
+    const add=()=>document.body.appendChild(el);document.body?add():document.addEventListener('DOMContentLoaded',add);return el;})();
+  let tipFor=null;
+  function tipShow(info){const src=info.querySelector('.cfg-tip');if(!src)return;tipFor=info;tipBox.innerHTML=src.innerHTML;tipBox.classList.add('is-on');
+    const r=info.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=innerHeight,gap=8,w=tipBox.offsetWidth,h=tipBox.offsetHeight;
+    let top=r.top-h-gap,below=false;if(top<gap){top=r.bottom+gap;below=true;}if(below&&top+h>vh-gap)top=Math.max(gap,vh-gap-h);
+    let left=r.left+r.width/2-w/2;left=Math.max(gap,Math.min(left,vw-gap-w));
+    tipBox.style.left=Math.round(left)+'px';tipBox.style.top=Math.round(top)+'px';tipBox.classList.toggle('below',below);
+    tipBox.style.setProperty('--arrow',Math.round(Math.max(12,Math.min(w-12,r.left+r.width/2-left)))+'px');}
+  function tipHide(){tipFor=null;tipBox.classList.remove('is-on');}
+  function tipPlace(e){const info=e.target.closest&&e.target.closest('.cfg-info');if(info){if(info!==tipFor)tipShow(info);return;}if(tipFor&&e.type==='mouseover'&&document.activeElement!==tipFor)tipHide();}
   document.addEventListener('mouseover',tipPlace,{passive:true});document.addEventListener('focusin',tipPlace);
+  document.addEventListener('focusout',e=>{if(e.target===tipFor)tipHide();});
+  document.addEventListener('mouseout',e=>{if(tipFor&&e.target.closest&&e.target.closest('.cfg-info')===tipFor&&!tipFor.contains(e.relatedTarget)&&document.activeElement!==tipFor)tipHide();},{passive:true});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tipFor)tipHide();});
+  const tipFollow=()=>{if(!tipFor)return;if(!tipFor.isConnected){tipHide();return;}const r=tipFor.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight){tipHide();return;}tipShow(tipFor);};
+  document.addEventListener('scroll',tipFollow,{capture:true,passive:true});addEventListener('resize',tipFollow);
+  document.addEventListener('click',e=>{if(tipFor&&!(e.target.closest&&e.target.closest('.cfg-info')))tipHide();},true);
   // Outside links in the menu open in a new tab (mailto:/tel: open the mail or phone app).
   document.addEventListener('click',e=>{const u=e.target.closest('[data-menu-url]');if(!u)return;e.preventDefault();e.stopPropagation();const url=u.dataset.menuUrl;
     if(/^https?:/i.test(url))window.open(url,'_blank','noopener');else location.href=url;

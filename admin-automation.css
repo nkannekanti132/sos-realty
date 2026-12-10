@@ -145,3 +145,12 @@ th .cfg-tip{bottom:auto;top:calc(100% + 8px)}
 .cfg-tip{max-width:min(300px,calc(100vw - 24px));box-sizing:border-box}
 .cfg-tip{display:none}
 .cfg-info:hover .cfg-tip,.cfg-info:focus .cfg-tip{display:block}
+
+/* ⓘ tooltips are drawn by one floating box (.sos-tip) on top of everything, so nothing clips them.
+   The text stays in the page for screen readers (the icon's aria-label also carries it). */
+.js-tips .cfg-info .cfg-tip,.js-tips .cfg-info:hover .cfg-tip,.js-tips .cfg-info:focus .cfg-tip{display:none!important}
+.sos-tip{position:fixed;z-index:2147483000;left:0;top:0;max-width:min(320px,calc(100vw - 16px));width:max-content;box-sizing:border-box;padding:10px 12px;border-radius:10px;background:#0a1830;color:#fff;font:500 12.5px/1.45 'DM Sans',sans-serif;text-align:left;text-transform:none;letter-spacing:normal;white-space:normal;overflow-wrap:anywhere;box-shadow:0 12px 30px rgba(10,24,48,.28);pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s}
+.sos-tip.is-on{opacity:1;visibility:visible}
+.sos-tip::after{content:"";position:absolute;left:var(--arrow,50%);top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:#0a1830}
+.sos-tip.below::after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:#0a1830}
+.sos-tip a{color:#e7d3a1}
