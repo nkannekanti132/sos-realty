@@ -837,6 +837,24 @@
     });
   }
 
+  const seenHomes = new Map();
+  async function mergeAssumableListings(){
+    if (!liveOn || !memory) return;
+    const review = memory.assumable_review || [];
+    const have = new Set(liveProperties.map(row => row.ListingKey));
+    const keys = (memory.assumable_data || []).map(row => row.listing_key).filter(key => {
+      if (!key || have.has(key)) return false;
+      const row = review.find(item => item.listing_key === key);
+      return !row || row.review_status === 'Posted' || row.review_status === 'Posted automatically';
+    });
+    for (let i = 0; i < keys.length; i += 15) {
+      const batch = keys.slice(i, i + 15);
+      const res = await fetch('/api/listings?keys=' + encodeURIComponent(batch.join(','))).then(r => r.json()).catch(() => null);
+      if (!res || !res.live) continue;
+      liveProperties.push(...(res.properties || []));
+      liveMedia.push(...(res.media || []));
+    }
+  }
   function catalog(){
     return join(liveOn ? liveProperties : PROPERTIES, liveOn ? liveMedia : MEDIA, liveOn ? liveHouses : OPEN_HOUSES);
   }
@@ -918,10 +936,16 @@
     siteFlags(){ return readDb().site_flags || {}; },
     verifiedDefinition(){ return (readDb().site_flags || {}).verified_definition || 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.'; },
     catalog,
+    homesFrom(properties, media){
+      const homes = join(properties || [], media || [], []);
+      homes.forEach(home => { if (home && home.id != null) seenHomes.set(Number(home.id), home); });
+      return homes;
+    },
+    recallHome(id){ return seenHomes.get(Number(id)) || null; },
     loadCatalog,
     connect,
     liveFeed: false,
     remoteState: null
   };
-  DataPorts.ready = Promise.all([connect(), loadLiveFeed()]).then(([db]) => db);
+  DataPorts.ready = Promise.all([connect(), loadLiveFeed()]).then(async ([db]) => { await mergeAssumableListings(); return db; });
 })();

@@ -11,6 +11,10 @@
   let reviewIndex = 0;
   let currentCategory = 'all';
   let currentCity = '';
+  let homePage = 1;
+  let homeSeq = 0;
+  const HOME_PAGE = 48;
+  let shownHomes = [];
   let toastTimer;
   const areaInfo = {
     'Las Vegas':{tag:'CITY ENERGY',title:'An iconic city with room to make it yours.',text:'Explore Las Vegas Valley neighborhoods, entertainment and desert scenery.'},
@@ -107,13 +111,57 @@
         <button class="listing-open" data-open-listing="${listing.id}" type="button">VIEW PROPERTY <span>↗</span></button>
       </div></article>`;
   }
+  function homePager(total) {
+    let nav = $('#homePager');
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.id = 'homePager';
+      nav.className = 'studio-pager';
+      nav.setAttribute('aria-label', 'Home pages');
+      $('#listingGrid').after(nav);
+    }
+    const pages = Math.max(1, Math.ceil(total / HOME_PAGE));
+    if (pages < 2) { nav.innerHTML = ''; return; }
+    const page = Math.min(homePage, pages);
+    nav.innerHTML = `<button type="button" data-home-page="${page - 1}" ${page === 1 ? 'disabled' : ''} aria-label="Previous page">←</button><span>Page ${page.toLocaleString()} of ${pages.toLocaleString()}</span><button type="button" data-home-page="${page + 1}" ${page === pages ? 'disabled' : ''} aria-label="Next page">→</button>`;
+    nav.onclick = event => {
+      const btn = event.target.closest('button');
+      if (!btn || btn.disabled) return;
+      event.preventDefault();
+      event.stopPropagation();
+      homePage = Math.max(1, Number(btn.dataset.homePage) || 1);
+      renderListings();
+    };
+  }
   async function renderListings() {
+    const seq = ++homeSeq;
+    const pageNow = homePage;
     const grid = $('#listingGrid');
-    const results = await MockAPI.getListings({category:currentCategory,city:currentCity});
+    let results;
+    if (window.DataPorts && DataPorts.liveFeed) {
+      const params = new URLSearchParams({browse:'1', top:String(HOME_PAGE), skip:String((pageNow - 1) * HOME_PAGE)});
+      if (currentCity) params.set('city', currentCity);
+      const data = await fetch('/api/listings?' + params).then(r => r.json()).catch(() => null);
+      if (seq !== homeSeq) return;
+      const homes = data && data.live ? DataPorts.homesFrom(data.properties, data.media) : [];
+      const total = data && data.live ? Number(data.total) || homes.length : 0;
+      shownHomes = homes;
+      results = currentCategory === 'all' ? homes : homes.filter(h => (h.category || []).includes(currentCategory));
+      const blurb = $('#homes .section-heading-row p');
+      if (blurb) blurb.textContent = data && data.live ? `${total.toLocaleString()} homes for sale in Las Vegas, Henderson, North Las Vegas, and Boulder City. This list is paged so every home can be opened.` : 'The listing feed could not be loaded.';
+      const foot = $('.listing-footer span');
+      if (foot && data && data.live) foot.innerHTML = `◇ <strong>${total.toLocaleString()} HOMES</strong> · Prices and photos from the Trestle feed`;
+      homePager(total);
+    } else {
+      shownHomes = [];
+      results = await MockAPI.getListings({category:currentCategory,city:currentCity});
+      const nav = $('#homePager');
+      if (nav) nav.innerHTML = '';
+    }
     grid.innerHTML = results.length ? results.map(h => cardFor(h, MockAPI.getFavorites())).join('') : `<div class="listing-empty"><h3>No properties match just yet.</h3><p>Try another category or neighborhood.</p><button type="button" class="btn btn-dark" id="resetFilter">Show all homes <span>↗</span></button></div>`;
     $$('#listingFilters button').forEach(btn => btn.classList.toggle('active',btn.dataset.filter === currentCategory));
     $('.filter-search').innerHTML = `<span>⌕</span> ${currentCity ? currentCity+' · clear or change' : 'Search by area'} <span>↗</span>`;
-    if (!results.length) $('#resetFilter').addEventListener('click', () => {currentCategory='all';currentCity='';renderListings();});
+    if (!results.length) $('#resetFilter').addEventListener('click', () => {currentCategory='all';currentCity='';homePage=1;renderListings();});
     $$('.listing-card-image img').forEach(img => {
       // Stock photos can be introduced later; keep the local fallback.
       // Real photography can be switched in after licensed assets are supplied.
@@ -143,12 +191,12 @@
   function searchModal() {
     openModal(`<div class="modal-simple"><span class="mini-label">FIND YOUR PLACE</span><h2 id="modalTitle">Where does your story begin?</h2><p>Browse homes by neighborhood. Listing facts come from the mock Trestle feed.</p>
     <form class="modal-form" id="areaSearch"><label>SELECT AN AREA<select id="citySelect" aria-label="Select a neighborhood"><option value="">All four Las Vegas Valley communities</option>${['Las Vegas','Henderson','North Las Vegas','Boulder City'].map(s=>`<option value="${s}" ${currentCity===s?'selected':''}>${s}</option>`).join('')}</select></label><button type="submit" class="btn btn-dark">Explore homes <span class="btn-arrow">↗</span></button></form></div>`);
-    $('#areaSearch').addEventListener('submit', e => {e.preventDefault();currentCity=$('#citySelect').value;closeModal();renderListings();$('#homes').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
+    $('#areaSearch').addEventListener('submit', e => {e.preventDefault();currentCity=$('#citySelect').value;homePage=1;closeModal();renderListings();$('#homes').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
   }
   function areaModal(area) {
     const info=areaInfo[area];
     openModal(`<div class="modal-simple"><div class="modal-area-art scene-placeholder"></div><span class="mini-label">${info.tag} · LAS VEGAS VALLEY</span><h2 id="modalTitle">${area}.<br><em>${info.title}</em></h2><p>${info.text}</p><p>Explore a sample of homes in this community, or get in touch for neighborhood-specific guidance.</p><div class="modal-actions"><button class="btn btn-dark" id="showAreaHomes">Explore ${area} homes <span>↗</span></button><button class="btn modal-secondary" id="askArea">Ask about ${area} <span>↗</span></button></div></div>`);
-    $('#showAreaHomes').addEventListener('click',()=>{currentCity=area;currentCategory='all';closeModal();renderListings();$('#homes').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
+    $('#showAreaHomes').addEventListener('click',()=>{currentCity=area;currentCategory='all';homePage=1;closeModal();renderListings();$('#homes').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
     $('#askArea').addEventListener('click',()=>{closeModal();$('#contactForm [name=message]').value=`I'd love to learn more about the ${area} real estate market.`;$('#contact').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
   }
   function valuationModal() {
@@ -183,16 +231,25 @@
     $$('.calculator-fields input').forEach(e=>e.addEventListener('input',calculate));calculate();
   }
   function initInteractions() {
+    const homesSection = $('#homes');
+    homesSection?.addEventListener('click', e => {
+      const btn = e.target.closest('[data-home-page]');
+      if (!btn || btn.disabled) return;
+      homePage = Math.max(1, Number(btn.dataset.homePage) || 1);
+      renderListings();
+      homesSection.scrollIntoView({behavior:reducedMotion?'auto':'smooth', block:'start'});
+    });
     $('#listingFilters').addEventListener('click',e=>{
       const btn=e.target.closest('[data-filter]');if(!btn)return;
       currentCategory=btn.dataset.filter;
+      homePage=1;
       renderListings();
     });
     $('#searchOpen').addEventListener('click',()=>window.RealEstateStudio?.open('search'));
     $('#listingGrid').addEventListener('click',async e=>{
       const favorite=e.target.closest('[data-favorite]');
       if(favorite){const id=Number(favorite.dataset.favorite),favorites=MockAPI.toggleFavorite(id);favorite.classList.toggle('is-saved',favorites.includes(id));favorite.textContent=favorites.includes(id)?'♥':'♡';favorite.setAttribute('aria-pressed',String(favorites.includes(id)));favorite.setAttribute('aria-label',favorites.includes(id)?'Remove from favorites':'Add to favorites');if(favorites.includes(id))MockAPI.track('favorite',{id});toast(DataPorts.mode==='database'?(favorites.includes(id)?'Saved.':'Removed from saved homes.'):'The database is not connected.');return;}
-      const button=e.target.closest('[data-open-listing]');if(button){const listing=await MockAPI.getListing(button.dataset.openListing);if(listing)listingModal(listing);}
+      const button=e.target.closest('[data-open-listing]');if(button){const id=Number(button.dataset.openListing);const listing=shownHomes.find(h=>h.id===id)||await MockAPI.getListing(id);if(listing)listingModal(listing);}
     });
     $$('.area-card').forEach(card=>card.addEventListener('click',()=>window.RealEstateStudio?.open('community-detail',{city:card.dataset.area})));
     $('#valueCard')?.addEventListener('click',()=>window.RealEstateStudio?.open('valuation'));

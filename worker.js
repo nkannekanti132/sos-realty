@@ -544,7 +544,7 @@ export default {
       await ensure(env);
       const client = cookie(request, 'sos_client') || crypto.randomUUID();
       const clientCookie = cookie(request, 'sos_client') ? [] : [setCookie('sos_client', client, 60 * 60 * 24 * 365, false, request)];
-      if (url.pathname === '/api/listings' && request.method === 'GET') return json(await publicCatalog(env));
+      if (url.pathname === '/api/listings' && request.method === 'GET') return json(await publicCatalog(env, url));
       if (url.pathname === '/api/state' && request.method === 'GET') {
         const state = await readState(env, request);
         return json(state, 200, clientCookie);

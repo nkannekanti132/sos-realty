@@ -63,7 +63,7 @@
   window.MockAPI={
     listings,communities,soldListings,testimonials,
     async getListings(filters={}){await pause(50);return listings.filter(h=>(!filters.category||filters.category==='all'||h.category.includes(filters.category))&&(!filters.city||h.city.toLowerCase().includes(filters.city.toLowerCase())));},
-    async getListing(id){await pause(45);return listings.find(h=>h.id===Number(id))||null;},
+    async getListing(id){await pause(45);return homeById(id);},
     async getTestimonials(){return testimonials;},
     async saveInquiry(data){await pause(150);if(!remote.on)return offline;const row={...data,id:'L-'+Date.now(),submittedAt:new Date().toISOString(),status:'New',home:data.home||data.property||'—',sample:false};remote.leads=[row,...remote.leads];mutate('lead.add',row);return{success:true};},
     getFavorites(){return remote.on?remote.favorites:[];},
@@ -94,7 +94,7 @@
     {email:'buyer@sosrealty.demo',password:'Buyer@2026',role:'user',name:'Alex Morgan'}
   ];
   const LEAD_STATUSES=['New','Contacted','Nurturing','Touring','Under contract','Closed','Lost'];
-  const homeById=id=>listings.find(h=>h.id===Number(id))||soldListings.find(h=>h.id===Number(id));
+  const homeById=id=>listings.find(h=>h.id===Number(id))||soldListings.find(h=>h.id===Number(id))||(window.DataPorts&&DataPorts.recallHome&&DataPorts.recallHome(id))||null;
   const users=()=>remote.users||[];
   const publicUser=u=>u?(({password,...rest})=>rest)(u):null;
   /* Keep these lists in step with worker.js. Priority 1 is the most urgent. */

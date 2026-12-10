@@ -296,7 +296,8 @@ body .site-header .header-contact:hover{box-shadow:0 10px 26px rgba(212,173,95,.
 .studio-view-toggle button{border:0;background:transparent;padding:9px 14px;font-size:11px;font-weight:700;letter-spacing:.06em;color:#4a5568;cursor:pointer}
 .studio-view-toggle button.active{background:#172741;color:#fff}
 .studio-listing-toolbar{flex-wrap:wrap;gap:14px}
-.studio-pager{display:flex;justify-content:center;gap:6px;margin:30px 0 10px}
+.studio-pager{display:flex;justify-content:center;align-items:center;gap:6px;margin:30px 0 10px}
+.studio-pager span{padding:0 12px;font-weight:700;color:#172741}
 .studio-pager button{min-width:42px;height:42px;border:1px solid #d9dde4;background:#fff;color:#172741;font-weight:700;cursor:pointer;transition:background .2s,color .2s}
 .studio-pager button.active,.studio-pager button:not(:disabled):hover{background:#172741;color:#fff;border-color:#172741}
 .studio-pager button:disabled{opacity:.35;cursor:default}

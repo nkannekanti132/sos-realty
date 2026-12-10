@@ -821,35 +821,97 @@ function publicProperty(row) {
   };
 }
 
-/** Public listing facts for the website. Nothing here is written to the database, and agent-only fields stay out. */
-export async function publicCatalog(env) {
+const CITIES = ['Las Vegas', 'Henderson', 'North Las Vegas', 'Boulder City'];
+const FOR_SALE = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
+
+function catalogOrder(sort, status) {
+  if (status === 'Sold' && (!sort || sort === 'sold' || sort === 'recommended')) return 'CloseDate desc';
+  switch (sort) {
+    case 'price-asc': return 'ListPrice asc';
+    case 'price-desc': return 'ListPrice desc';
+    case 'newest': return 'DaysOnMarket asc';
+    case 'size': return 'LivingArea desc';
+    case 'sold': return 'CloseDate desc';
+    default: return 'ModificationTimestamp desc';
+  }
+}
+
+/** City, status, price, and beds from the search page. A listing key looks up that home with no page cap. */
+function catalogFilter(params) {
+  const key = (params.get('key') || '').trim();
+  const listingId = (params.get('listingId') || '').trim();
+  const keys = (params.get('keys') || '').split(',').map(part => part.trim()).filter(Boolean).slice(0, 20);
+  if (key || listingId || keys.length) {
+    const ors = [];
+    if (key) ors.push("ListingKey eq '" + key.replace(/'/g, "''") + "'");
+    keys.forEach(item => ors.push("ListingKey eq '" + item.replace(/'/g, "''") + "'"));
+    if (listingId) ors.push("ListingId eq '" + listingId.replace(/'/g, "''") + "'");
+    return '(' + ors.join(' or ') + ") and PropertyType eq 'Residential'";
+  }
+  const city = params.get('city') || '';
+  const where = CITIES.includes(city) ? "City eq '" + city + "'" : VALLEY;
+  const status = params.get('status') || '';
+  let state = FOR_SALE;
+  if (status === 'Sold') state = "StandardStatus eq 'Closed'";
+  else if (status === 'Active') state = "StandardStatus eq 'Active'";
+  else if (status === 'Pending') state = "(StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
+  else if (status === 'any') state = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed')";
+  const parts = [state, "PropertyType eq 'Residential'", where];
+  const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
+  const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
+  const days = Number(params.get('days'));
+  if (minPrice > 0) parts.push('ListPrice ge ' + minPrice);
+  if (maxPrice > 0) parts.push('ListPrice le ' + maxPrice);
+  if (minBeds > 0) parts.push('BedroomsTotal ge ' + minBeds);
+  if (minBaths > 0) parts.push('BathroomsTotalInteger ge ' + minBaths);
+  if (days > 0) parts.push('DaysOnMarket le ' + days);
+  return parts.join(' and ');
+}
+
+/** Public listing facts for the website. Nothing here is written to the database, and agent-only fields stay out.
+ *  Every response is one page of the full valley feed plus the total count. There is no 120-home cap. */
+export async function publicCatalog(env, url) {
   if (!feedConfigured(env)) return { live: false, properties: [], media: [] };
   const tok = await fetch(TRESTLE_TOKEN, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
   }).then(r => r.json()).catch(() => ({}));
   if (!tok.access_token) return { live: false, properties: [], media: [] };
-  const expands = ['Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)'];
-  async function pull(filter, order, top) {
+  const expands = ['Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)', ''];
+  async function pull(filter, order, top, skip = 0, withCount = false) {
     let status = 0;
     for (const expand of expands) {
-      const url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$expand=' + encodeURIComponent(expand);
-      const res = await fetch(url, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
-      if (res.ok) return (await res.json()).value || [];
+      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
+      if (skip) query += '&$skip=' + skip;
+      if (withCount) query += '&$count=true';
+      if (expand) query += '&$expand=' + encodeURIComponent(expand);
+      const res = await fetch(query, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+      if (res.ok) {
+        const data = await res.json();
+        return { value: data.value || [], count: Number(data['@odata.count']) || 0 };
+      }
       status = res.status;
       if (status !== 400) break;
     }
     throw new Error('Trestle answered ' + status + ' for the public catalog.');
   }
+  const pack = rows => ({ live: true, properties: rows.map(row => row.property), media: rows.flatMap(row => row.media) });
   try {
-    const forSale = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract') and PropertyType eq 'Residential' and " + VALLEY;
-    const sold = "StandardStatus eq 'Closed' and PropertyType eq 'Residential' and " + VALLEY;
-    const [active, closed] = await Promise.all([
-      pull(forSale, 'ModificationTimestamp desc', 120),
-      pull(sold, 'CloseDate desc', 24).catch(() => pull(sold, 'ModificationTimestamp desc', 24))
-    ]);
-    const rows = [...active, ...closed].map(publicProperty);
-    return { live: true, properties: rows.map(row => row.property), media: rows.flatMap(row => row.media) };
+    const params = url && url.searchParams ? url.searchParams : new URLSearchParams();
+    const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
+    const top = lookup ? Math.min(20, Math.max(1, Number(params.get('top')) || 20)) : Math.min(60, Math.max(1, Number(params.get('top')) || 48));
+    const skip = Math.max(0, Number(params.get('skip')) || 0);
+    const status = params.get('status') || '';
+    let page;
+    try {
+      page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup);
+    } catch (err) {
+      if (status !== 'Sold') throw err;
+      page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, !lookup);
+    }
+    if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true);
+    const rows = page.value.map(publicProperty);
+    return { ...pack(rows), total: lookup ? rows.length : page.count, skip, top };
   } catch {
     return { live: false, properties: [], media: [] };
   }
@@ -875,7 +937,8 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     // OData wants spaces as %20, not "+".
     let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(TRESTLE_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$top=1000';
     const all = [];
-    for (let page = 0; url && page < 20; page++) {
+    // Follow every next page. The counter only stops a feed that never ends.
+    for (let page = 0; url && page < 80; page++) {
       const res = await fetch(url, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
       if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for the Property feed.');
       const data = await res.json();
