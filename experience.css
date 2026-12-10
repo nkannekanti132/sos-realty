@@ -1080,3 +1080,8 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 .acct-phone-later{border:0;background:none;color:#6b7280;font:600 13.5px 'DM Sans',sans-serif;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .acct-phone .auth-error{grid-column:1/-1}
 @media (max-width:760px){.acct-phone{grid-template-columns:1fr 1fr}.acct-phone div,.acct-phone input{grid-column:1/-1}}
+
+/* Configuration: Expand all / Collapse all next to the settings search */
+#admCfgFilters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#admCfgFilters .adm-search{flex:1 1 280px;min-width:0}
+.cfg-fold{display:flex;gap:8px;flex:none}
