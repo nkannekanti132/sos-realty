@@ -11,6 +11,7 @@ importer.js
 rentals.js
 investor.js
 site-menu.js
+auth.js
 app-secrets.js
 .dev.vars
 start-local.bat
