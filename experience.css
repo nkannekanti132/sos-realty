@@ -1088,3 +1088,12 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 #admCfgFilters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #admCfgFilters .adm-search{flex:1 1 280px;min-width:0}
 .cfg-fold{display:flex;gap:8px;flex:none}
+/* Page bars: "Page [n] of N  Go" box with first / last buttons */
+.studio-pager{flex-wrap:wrap}
+.pager-jump{display:flex;align-items:center;gap:6px;margin:0 8px;font-weight:700;color:#172741}
+.pager-jump label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pager-jump input{height:42px;min-width:4ch;padding:0 6px;border:1px solid #d9dde4;background:#fff;color:#172741;font:700 15px 'DM Sans',sans-serif;text-align:center;-moz-appearance:textfield;appearance:textfield;box-sizing:content-box}
+.pager-jump input::-webkit-outer-spin-button,.pager-jump input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.pager-jump input:focus{outline:none;border-color:#c9a24e;box-shadow:0 0 0 3px rgba(201,162,78,.25)}
+.pager-jump input[aria-invalid=true]{border-color:#b42318}
+.studio-pager .pager-jump button{min-width:48px;padding:0 10px}
