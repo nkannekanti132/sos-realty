@@ -190,7 +190,7 @@
   }
   function searchModal() {
     openModal(`<div class="modal-simple"><span class="mini-label">FIND YOUR PLACE</span><h2 id="modalTitle">Where does your story begin?</h2><p>Browse homes by neighborhood. Listing facts come from the mock Trestle feed.</p>
-    <form class="modal-form" id="areaSearch"><label>SELECT AN AREA<select id="citySelect" aria-label="Select a neighborhood"><option value="">All four Las Vegas Valley communities</option>${['Las Vegas','Henderson','North Las Vegas','Boulder City'].map(s=>`<option value="${s}" ${currentCity===s?'selected':''}>${s}</option>`).join('')}</select></label><button type="submit" class="btn btn-dark">Explore homes <span class="btn-arrow">↗</span></button></form></div>`);
+    <form class="modal-form" id="areaSearch"><label>SELECT AN AREA<select id="citySelect" aria-label="Select a neighborhood"><option value="">Las Vegas Valley</option>${['Las Vegas','Henderson','North Las Vegas','Boulder City'].map(s=>`<option value="${s}" ${currentCity===s?'selected':''}>${s}</option>`).join('')}</select></label><button type="submit" class="btn btn-dark">Explore homes <span class="btn-arrow">↗</span></button></form></div>`);
     $('#areaSearch').addEventListener('submit', e => {e.preventDefault();currentCity=$('#citySelect').value;homePage=1;closeModal();renderListings();$('#homes').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
   }
   function areaModal(area) {
@@ -251,7 +251,7 @@
       if(favorite){const id=Number(favorite.dataset.favorite),favorites=MockAPI.toggleFavorite(id);favorite.classList.toggle('is-saved',favorites.includes(id));favorite.textContent=favorites.includes(id)?'♥':'♡';favorite.setAttribute('aria-pressed',String(favorites.includes(id)));favorite.setAttribute('aria-label',favorites.includes(id)?'Remove from favorites':'Add to favorites');if(favorites.includes(id))MockAPI.track('favorite',{id});toast(DataPorts.mode==='database'?(favorites.includes(id)?'Saved.':'Removed from saved homes.'):'The database is not connected.');return;}
       const button=e.target.closest('[data-open-listing]');if(button){const id=Number(button.dataset.openListing);const listing=shownHomes.find(h=>h.id===id)||await MockAPI.getListing(id);if(listing)listingModal(listing);}
     });
-    $$('.area-card').forEach(card=>card.addEventListener('click',()=>window.RealEstateStudio?.open('community-detail',{city:card.dataset.area})));
+    $$('.area-card').forEach(card=>card.addEventListener('click',()=>window.RealEstateStudio?.open('search',{city:card.dataset.area})));
     $('#valueCard')?.addEventListener('click',()=>window.RealEstateStudio?.open('valuation'));
     $$('.resource-card').forEach(card=>card.addEventListener('click',()=>card.dataset.resource==='calculator'?calculatorModal():guideModal(card.dataset.resource)));
     $('#reviewPrev')?.addEventListener('click',()=>changeReview(-1));

@@ -28,7 +28,7 @@ function cleanLink(raw, where) {
   }
   if (type === 'area') {
     const area = text(raw.area, 60);
-    if (!area) return { error: where + ': choose a community.' };
+    if (!area) return { error: where + ': choose a city.' };
     return { link: { type: 'area', area } };
   }
   if (type === 'url') {

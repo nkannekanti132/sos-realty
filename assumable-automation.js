@@ -878,10 +878,12 @@ export async function publicCatalog(env, url) {
   }).then(r => r.json()).catch(() => ({}));
   if (!tok.access_token) return { live: false, properties: [], media: [] };
   const expands = ['Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)', ''];
-  async function pull(filter, order, top, skip = 0, withCount = false) {
+  const PIN_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,Latitude,Longitude';
+  async function pull(filter, order, top, skip = 0, withCount = false, options = {}) {
     let status = 0;
-    for (const expand of expands) {
-      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
+    const expandList = options.noMedia ? [''] : expands;
+    for (const expand of expandList) {
+      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(options.fields || PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
       if (skip) query += '&$skip=' + skip;
       if (withCount) query += '&$count=true';
       if (expand) query += '&$expand=' + encodeURIComponent(expand);
@@ -899,17 +901,19 @@ export async function publicCatalog(env, url) {
   try {
     const params = url && url.searchParams ? url.searchParams : new URLSearchParams();
     const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
-    const top = lookup ? Math.min(20, Math.max(1, Number(params.get('top')) || 20)) : Math.min(60, Math.max(1, Number(params.get('top')) || 48));
+    const pins = params.get('pins') === '1';
+    const top = pins ? Math.min(1000, Math.max(1, Number(params.get('top')) || 1000)) : lookup ? Math.min(20, Math.max(1, Number(params.get('top')) || 20)) : Math.min(60, Math.max(1, Number(params.get('top')) || 48));
     const skip = Math.max(0, Number(params.get('skip')) || 0);
     const status = params.get('status') || '';
+    const pinOpts = pins ? { noMedia: true, fields: PIN_FIELDS } : {};
     let page;
     try {
-      page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup);
+      page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup, pinOpts);
     } catch (err) {
       if (status !== 'Sold') throw err;
-      page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, !lookup);
+      page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, !lookup, pinOpts);
     }
-    if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true);
+    if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true, pinOpts);
     const rows = page.value.map(publicProperty);
     return { ...pack(rows), total: lookup ? rows.length : page.count, skip, top };
   } catch {
