@@ -11,6 +11,10 @@ export const APP_SECRETS = {
   // The client id is public and is also set in wrangler.jsonc. The client secret stays a Cloudflare secret.
   GOOGLE_CLIENT_ID: '405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: '',
+  // Facebook app for "Continue with Facebook" (developers.facebook.com → your app → App settings → Basic).
+  // The app id is public. The app secret stays a Cloudflare secret (FACEBOOK_APP_SECRET).
+  FACEBOOK_APP_ID: '',
+  FACEBOOK_APP_SECRET: '',
   // Live Trestle (CoreLogic) feed. The client id is committed. The client secret stays a Cloudflare secret.
   TRESTLE_CLIENT_ID: 'trestle_SOSRealtyGroupCherishHomesbyJana20261201115220',
   TRESTLE_CLIENT_SECRET: ''

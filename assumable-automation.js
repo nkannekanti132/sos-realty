@@ -244,6 +244,13 @@ export const FLAGS = [
     info: 'Link to your LinkedIn profile or company page, for example https://www.linkedin.com/in/yourname. It shows as a LinkedIn icon in the footer of every page. Leave it empty to hide the icon.' },
   { key: 'social_youtube', group: 'Social Media', name: 'YouTube', type: 'url', def: '', hosts: ['youtube.com', 'youtu.be'],
     info: 'Link to your YouTube channel, for example https://www.youtube.com/@yourname. It shows as a YouTube icon in the footer of every page. Leave it empty to hide the icon.' },
+  { key: 'signin_google', group: 'Sign-in', name: 'Sign in with Google', type: 'yesno', def: 'No',
+    info: 'Yes = the sign-in page shows "Continue with Google". Uses the same Google client as Gmail; before turning this on, add https://sos-realty.realtorjanardhan.workers.dev/api/auth/google/callback to the Google client\'s Authorized redirect URIs and publish the Google consent screen.' },
+  { key: 'signin_facebook', group: 'Sign-in', name: 'Sign in with Facebook', type: 'yesno', def: 'Yes',
+    info: 'Yes = the sign-in page shows "Continue with Facebook". It only appears once FACEBOOK_APP_ID and FACEBOOK_APP_SECRET are set in Cloudflare. People must share their email; if they do not, they are asked again.' },
+  { key: 'signin_demo_skip', group: 'Sign-in', name: 'Demo accounts skip the code', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'DEV COPY: Yes = the two @sosrealty.demo test accounts sign in with just their password, because those addresses cannot receive the emailed code. Everyone else always gets a code. Set to No (and remove the demo accounts) in the Prod copy.',
+    confirmText: 'The demo accounts will need an emailed code, which they cannot receive, so they will not be able to sign in. Continue?' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];
@@ -896,7 +903,10 @@ export async function automationState(env, isAdmin) {
   // The public site only learns which listings are posted and verified. No remarks, no agent details.
   const publicRows = review.results.map(r => ({ listing_key: r.listing_key, review_status: r.review_status, verified: !!r.verified }));
   const out = { assumable_review: publicRows, site_flags: { verified_definition: flags.verified_definition,
-    social: { facebook: flags.social_facebook, instagram: flags.social_instagram, linkedin: flags.social_linkedin, youtube: flags.social_youtube } } };
+    social: { facebook: flags.social_facebook, instagram: flags.social_instagram, linkedin: flags.social_linkedin, youtube: flags.social_youtube },
+    // Which sign-in buttons to show (switched on in Configuration and the keys are present).
+    signin: { google: flags.signin_google === 'Yes' && !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+      facebook: flags.signin_facebook === 'Yes' && !!(env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET) } } };
   if (!isAdmin) return out;
   const [meta, errs, auditRows, dnc] = await Promise.all([
     env.DB.prepare('SELECT key, updated_by, updated_at FROM settings').all(),

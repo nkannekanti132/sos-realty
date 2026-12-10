@@ -16,6 +16,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
+import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth } from './auth.js';
 import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
@@ -62,6 +63,7 @@ const SCHEMA = [
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
     category TEXT, client TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
+  ...AUTH_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -160,6 +162,7 @@ async function migrate(env) {
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
   await crmMigrate(env);
+  await authMigrate(env);
   migrated = true;
 }
 async function ensure(env) {
@@ -416,6 +419,7 @@ async function mutate(env, request, body) {
     await env.DB.prepare('UPDATE alerts SET active = CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id = ? AND (' + own.column + ' = ?)').bind(String(payload.id), own.value).run();
     return json({ ok: true });
   }
+  if (action === 'profile.phone') return user ? auth().savePhone(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'user.update') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     if (payload.role) await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(payload.role, Number(payload.id)).run();
@@ -490,35 +494,13 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
-async function signIn(env, request, body) {
-  const email = String(body.email || '').trim().toLowerCase();
-  const user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-  if (!user) return json({ ok: false, error: 'No account uses that email. Create one, or use a demo account below.' });
-  if (!(await checkPassword(body.password, user.password_hash))) return json({ ok: false, error: 'That password does not match. Check it and try again.' });
-  const sid = crypto.randomUUID();
-  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, user.id, new Date().toISOString()).run();
-  return json({ ok: true, user: publicUser(user) }, 200, [setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request)]);
-}
-async function signUp(env, request, body) {
-  const email = String(body.email || '').trim().toLowerCase();
-  const name = String(body.name || '').trim();
-  if (!name) return json({ ok: false, error: 'Enter your name.' });
-  if (String(body.password || '').length < 8) return json({ ok: false, error: 'Use a password with at least 8 characters.' });
-  const existing = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(email).first();
-  if (existing) return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' });
-  const max = await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM users').first();
-  const id = Number(max.n) + 1;
-  const created = new Date().toISOString();
-  await env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, name, email, await hashPassword(body.password), 'user', body.phone || '', created).run();
-  const sid = crypto.randomUUID();
-  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, id, created).run();
-  await leadFromSignUp(env, { id, name, email, phone: body.phone || '' }, cookie(request, 'sos_client'));
-  return json({ ok: true, user: { id, name, email, role: 'user', phone: body.phone || '', createdAt: created } }, 200, [setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request)]);
-}
+// Sign-in and account creation (email + code, Google, Facebook) live in auth.js.
+let AUTH;
+const auth = () => AUTH || (AUTH = makeAuth({ json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp }));
 
 // Google sends the admin back here after they allow Gmail access.
 async function gmailRoute(env, request, url) {
@@ -567,8 +549,11 @@ export default {
         const state = await readState(env, request);
         return json(state, 200, clientCookie);
       }
-      if (url.pathname === '/api/auth/sign-in' && request.method === 'POST') return signIn(env, request, await request.json());
-      if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return signUp(env, request, await request.json());
+      if (url.pathname === '/api/auth/sign-in' && request.method === 'POST') return auth().signIn(env, request, await request.json());
+      if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return auth().signUp(env, request, await request.json());
+      if (url.pathname === '/api/auth/verify' && request.method === 'POST') return auth().verify(env, request, await request.json());
+      if (url.pathname === '/api/auth/resend' && request.method === 'POST') return auth().resend(env, await request.json());
+      if (/^\/api\/auth\/(google|facebook)(\/callback)?$/.test(url.pathname) && request.method === 'GET') return auth().oauthRoute(env, request, url);
       if (url.pathname === '/api/auth/sign-out' && request.method === 'POST') {
         const sid = cookie(request, 'sos_session');
         if (sid) await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sid).run();
