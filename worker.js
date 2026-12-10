@@ -12,7 +12,7 @@ import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers
 import { RENTALS_SCHEMA, RENTALS_RESET_TABLES, rentalsState, rentalsAction, scanRentals } from './rentals.js';
 import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, loanPaymentsAction } from './loan-payments.js';
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
-import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings } from './greetings.js';
+import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
@@ -476,6 +476,11 @@ async function mutate(env, request, body) {
     if (payload.all) await env.DB.prepare('UPDATE automation_errors SET dismissed = 1').run();
     else await env.DB.prepare('UPDATE automation_errors SET dismissed = 1 WHERE id = ?').bind(Number(payload.id)).run();
     return json({ ok: true });
+  }
+  if (action === 'email.test') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const res = await sendTestEmail(env, user, payload);
+    return json(res, res.ok ? 200 : 400);
   }
   if (action === 'alert.test') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);

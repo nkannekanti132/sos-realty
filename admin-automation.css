@@ -154,3 +154,15 @@ th .cfg-tip{bottom:auto;top:calc(100% + 8px)}
 .sos-tip::after{content:"";position:absolute;left:var(--arrow,50%);top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:#0a1830}
 .sos-tip.below::after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:#0a1830}
 .sos-tip a{color:#e7d3a1}
+
+/* Configuration → Send a test email */
+.cfg-testmail{display:grid;gap:14px}
+.cfg-tm-head{display:grid;gap:4px}
+.cfg-tm-head h3{margin:0}
+.cfg-tm-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px 16px;align-items:end}
+.cfg-tm-form label{display:grid;gap:6px;font:600 13px 'DM Sans',sans-serif;color:#0a1830;min-width:0}
+.cfg-tm-form select,.cfg-tm-form input:not([type=checkbox]){height:42px;padding:0 10px;border:1px solid #d9d3c4;border-radius:10px;background:#fff;font:14px 'DM Sans',sans-serif;min-width:0;width:100%;box-sizing:border-box}
+.cfg-tm-form .cfg-tm-check{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-weight:500;flex-wrap:wrap}
+.cfg-tm-form .cfg-tm-check input{width:18px;height:18px}
+.cfg-tm-form .studio-btn{justify-self:start;grid-column:1/-1}
+.cfg-tm-form .auth-error{grid-column:1/-1;margin:0}

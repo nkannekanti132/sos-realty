@@ -180,6 +180,7 @@
     async saveFlag(key,value){if(!remote.on)return offline;const res=await mutate('flag.save',{key,value});await pull();return res;},
     async resetFlag(key){if(!remote.on)return offline;const res=await mutate('flag.reset',{key});await pull();return res;},
     async dismissAutomationError(id){if(!remote.on)return offline;const res=await mutate('automation.dismiss',id==='all'?{all:true}:{id});await pull();return res;},
+    async sendTestEmail(payload){if(!remote.on)return offline;const res=await mutate('email.test',payload);await pull();return res;},
     async sendTestAlert(){if(!remote.on)return offline;const res=await mutate('alert.test',{});await pull();return res;},
     async disconnectGmail(){if(!remote.on)return offline;const res=await mutate('gmail.disconnect',{});await pull();return res;},
     TASK_PRIORITIES,TASK_FREQUENCIES,TASK_STATUSES,TASK_CATEGORIES,TASK_OWNERS,

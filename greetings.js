@@ -8,7 +8,7 @@
  * Production = No: every email goes from the Email in Configuration to the To Email in
  * Configuration, with [TEST] in the subject. Production = Yes: it goes to the lead's email.
  */
-import { readFlags, deliver, audit, recordErrors, EMAIL_RE, withDisclaimer } from './assumable-automation.js';
+import { readFlags, deliver, audit, recordErrors, EMAIL_RE, withDisclaimer, bccList, composeAgentEmail, agentVars, loanFacts } from './assumable-automation.js';
 
 export const GREETINGS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS greeting_log (
@@ -95,6 +95,61 @@ const TEMPLATES = {
   'Home anniversary': { on: 'home_anniversary_emails', subject: 'home_anniversary_subject', body: 'home_anniversary_body', label: 'Home closing anniversary', off: 'Home closing anniversaries' }
 };
 
+/* Subject and text of one greeting, from the Configuration templates. */
+export function composeGreeting(flags, c, testNote) {
+  const tpl = TEMPLATES[c.kind] || TEMPLATES.Birthday;
+  const vars = {
+    FirstName: c.firstName || 'there', LastName: c.lastName,
+    Years: c.years, YearsText: c.years != null ? plural(c.years, 'year') : '', Address: c.address, CloseDate: c.closeDate ? longDate(c.closeDate) : '',
+    Lender: c.lender, InterestRate: c.interestRate != null ? (+Number(c.interestRate).toFixed(3)) + '%' : '', LoanType: c.loanType,
+    LoanAmount: c.loanAmount != null ? '$' + Number(c.loanAmount).toLocaleString('en-US') : '',
+    SalePrice: c.salePrice != null ? '$' + Number(c.salePrice).toLocaleString('en-US') : '',
+    SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
+  };
+  const subject = (testNote ? '[TEST] ' : '') + fill(flags[tpl.subject], vars);
+  const body = (testNote ? testNote + '\n\n' : '') + fill(flags[tpl.body], vars)
+    + withDisclaimer(flags[c.kind === 'Loan anniversary' ? 'loan_anniversary_disclaimer' : 'greetings_disclaimer'], vars);
+  return { subject, body };
+}
+
+/* Configuration → "Send a test email": one email of the chosen kind, built from the current templates
+   with sample details (or a real detected listing for the agent email), sent to the address given. */
+export async function sendTestEmail(env, user, payload) {
+  const flags = await readFlags(env);
+  const kind = String(payload.kind || '');
+  const to = String(payload.to || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(to)) return { ok: false, error: 'Enter a valid email address to send the test to.' };
+  const bcc = payload.bcc ? bccList(flags) : [];
+  if (payload.bcc && !bcc.length) return { ok: false, error: 'There are no BCC emails in Configuration yet. Add them under Agent Emails → BCC emails, or untick "Also send to the BCC addresses".' };
+  const note = 'TEST EMAIL sent from Configuration → Send a test email' + (bcc.length ? ', with a BCC copy to ' + bcc.join(', ') : '') + '. ';
+  let msg;
+  if (kind === 'Agent email') {
+    const mls = String(payload.mls || '').trim();
+    let row = null;
+    if (mls) {
+      row = await env.DB.prepare('SELECT * FROM assumable_review WHERE mls_number = ? OR listing_key = ?').bind(mls, mls).first();
+      if (!row) return { ok: false, error: 'No detected assumable listing has MLS # ' + mls + '. Leave it empty to use sample details.' };
+    }
+    const facts = row ? await loanFacts(env, row) : { loanType: 'VA', rate: '4.75%', payment: '$3,836.87', paymentNote: 'PITI' };
+    const sample = row || { listing_key: 'SAMPLE', agent_first_name: 'Stephen', address: '8123 Silver Peak Ave, Las Vegas, NV 89123', mls_number: '2731455', list_price: 615000 };
+    msg = composeAgentEmail(flags, agentVars(flags, sample), facts,
+      note + (row ? 'Built for the listing at ' + (row.address || mls) + '; in production it goes to the listing agent' + (row.agent_email ? ', ' + row.agent_email : '') + '.' : 'Uses sample listing details; real emails use each listing\'s details.'));
+  } else if (TEMPLATES[kind]) {
+    const y = Number(pacificToday().slice(0, 4));
+    const c = { kind, firstName: 'Maria', lastName: 'Lopez', email: 'maria@example.com', years: kind === 'Birthday' ? null : 3,
+      closeDate: kind === 'Birthday' ? null : (y - 3) + pacificToday().slice(4), address: '8123 Silver Peak Ave, Las Vegas, NV 89123',
+      salePrice: 525000, loanAmount: 420000, interestRate: 6.125, lender: 'Tri Valley Home Loans', loanType: 'Conventional' };
+    msg = composeGreeting(flags, c, note + 'Uses a sample client (Maria Lopez); real emails use each client\'s details.');
+  } else return { ok: false, error: 'Choose which email to test.' };
+  try {
+    await deliver(env, flags, { to, subject: msg.subject, body: msg.body, html: msg.html, draft: false, bcc });
+    await audit(env, user.name, 'test.email', kind, null, to + (bcc.length ? ' (bcc: ' + bcc.join(', ') + ')' : ''));
+    return { ok: true, to, bcc };
+  } catch (err) {
+    return { ok: false, error: 'The test email could not be sent: ' + (err.message || String(err)) };
+  }
+}
+
 /* Send (or skip) one greeting and log it. */
 async function sendOne(env, flags, c, trigger) {
   const production = flags.production === 'Yes', mode = production ? 'live' : 'test';
@@ -110,21 +165,11 @@ async function sendOne(env, flags, c, trigger) {
     await log('Failed', { error });
     return { error };
   }
-  const tpl = TEMPLATES[c.kind] || TEMPLATES.Birthday;
-  const vars = {
-    FirstName: c.firstName || 'there', LastName: c.lastName,
-    Years: c.years, YearsText: c.years != null ? plural(c.years, 'year') : '', Address: c.address, CloseDate: c.closeDate ? longDate(c.closeDate) : '',
-    Lender: c.lender, InterestRate: c.interestRate != null ? (+Number(c.interestRate).toFixed(3)) + '%' : '', LoanType: c.loanType,
-    LoanAmount: c.loanAmount != null ? '$' + Number(c.loanAmount).toLocaleString('en-US') : '',
-    SalePrice: c.salePrice != null ? '$' + Number(c.salePrice).toLocaleString('en-US') : '',
-    SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
-  };
-  const subject = (production ? '' : '[TEST] ') + fill(flags[tpl.subject], vars);
-  const body = (production ? '' : `TEST MODE: Production is set to No in Configuration. In production this ${c.kind.toLowerCase()} email goes to ${c.firstName} ${c.lastName} (${c.email}).\n\n`)
-    + fill(flags[tpl.body], vars) + withDisclaimer(flags[c.kind === 'Loan anniversary' ? 'loan_anniversary_disclaimer' : 'greetings_disclaimer'], vars);
+  const testNote = production ? '' : `TEST MODE: Production is set to No in Configuration. In production this ${c.kind.toLowerCase()} email goes to ${c.firstName} ${c.lastName} (${c.email}).`;
+  const { subject, body } = composeGreeting(flags, c, testNote);
   const draft = flags.greetings_review === 'Yes';
   try {
-    const res = await deliver(env, flags, { to, subject, body, draft });
+    const res = await deliver(env, flags, { to, subject, body, draft, bcc: production ? bccList(flags) : [] });
     const status = (production ? '' : 'Test ') + (draft ? 'draft created' : 'sent');
     await log(status.charAt(0).toUpperCase() + status.slice(1), { to, subject, id: res.id });
     await audit(env, trigger, (production ? '' : 'test.') + 'greeting.' + (draft ? 'draft' : 'sent'), c.leadId, c.kind, production ? to : to + ' (client: ' + c.email + ')');

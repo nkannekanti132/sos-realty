@@ -89,6 +89,8 @@ export const FLAGS = [
     confirmText: 'Automatic emails will now go to real listing agents and clients. Continue?' },
   { key: 'to_email', group: 'Agent Emails', name: 'To Email', type: 'email', def: 'realtorjanardhan@gmail.com',
     info: 'Used only while Production is No: every automatic email (agent emails, birthday wishes, loan anniversaries) is addressed here instead of to the real person. Any email address works.' },
+  { key: 'bcc_emails', group: 'Agent Emails', name: 'BCC emails', type: 'emaillist', optional: true, def: '',
+    info: 'Hidden copies (BCC) of every assumable-loan email to agents, birthday wish, loan anniversary and home closing anniversary go to these addresses. Separate several with commas (up to 10). Used when Production is Yes; while Production is No, test emails are not copied (use "Also send to the BCC addresses" in Send a test email to check). Sign-in codes and error alerts are never copied. Leave empty for no BCC.' },
   { key: 'sender_name', group: 'Agent Emails', name: 'Sender name', type: 'text', def: 'Janardhan Vangala',
     info: 'Used for {SenderName} in the email template.' },
   { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
@@ -280,6 +282,14 @@ export function validateFlag(key, raw) {
   if (f.type === 'gmail') {
     const v = value.trim().toLowerCase();
     return GMAIL_RE.test(v) ? { value: v } : { error: 'Enter a Gmail address, like name@gmail.com. Other providers are not supported.' };
+  }
+  if (f.type === 'emaillist') {
+    const list = [...new Set(value.split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean))];
+    if (!list.length) return f.optional ? { value: '' } : { error: f.name + ' cannot be empty.' };
+    const badOne = list.find(x => !EMAIL_RE.test(x));
+    if (badOne) return { error: '"' + badOne + '" is not a valid email address.' };
+    if (list.length > 10) return { error: 'Use at most 10 addresses.' };
+    return { value: list.join(', ') };
   }
   if (f.type === 'email') {
     const v = value.trim().toLowerCase();
@@ -558,6 +568,11 @@ async function processQueuedEmails(env, flags, errors, onlyKey) {
 }
 
 // A disclaimer goes under the message, below a separator line. Empty = none.
+/* BCC addresses from Configuration, as a list. */
+export function bccList(flags) {
+  return String(flags.bcc_emails || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(x => EMAIL_RE.test(x)).slice(0, 10);
+}
+
 export function withDisclaimer(text, vars) {
   const t = String(text || '').trim();
   return t ? '\n\n----------\n' + fill(t, vars) : '';
@@ -624,6 +639,27 @@ export function agentEmailHtml({ testNote, bodyText, rows, disclaimer }) {
     + '</div></body></html>';
 }
 
+/* Subject, plain text and formatted versions of the agent email, from the Configuration templates. */
+export function composeAgentEmail(flags, vars, facts, testNote) {
+  const rows = loanTableRows(facts);
+  const subject = (testNote ? '[TEST] ' : '') + fill(flags.email_subject, vars);
+  const bodyText = fill(flags.email_body, vars);
+  const disclaimer = String(flags.email_disclaimer || '').trim() ? fill(String(flags.email_disclaimer).trim(), vars) : '';
+  const body = (testNote ? testNote + '\n\n' : '') + bodyText.replace(/\{LoanTable\}/g, loanTableText(rows)) + (disclaimer ? '\n\n----------\n' + disclaimer : '');
+  return { subject, body, html: agentEmailHtml({ testNote, bodyText, rows, disclaimer }) };
+}
+
+export function agentVars(flags, row) {
+  return {
+    AgentFirstName: row.agent_first_name || 'there',
+    Address: row.address || row.listing_key,
+    MLSNumber: row.mls_number || row.listing_key,
+    ListPrice: row.list_price != null ? '$' + Math.round(row.list_price).toLocaleString('en-US') : '',
+    SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
+  };
+}
+export { loanFacts };
+
 async function emailAgent(env, flags, row) {
   const set = (status, extra = {}) => env.DB.prepare('UPDATE assumable_review SET email_status = ?, email_sent_at = ?, email_draft_id = ?, email_error = ? WHERE listing_key = ?')
     .bind(status, extra.at || null, extra.id || null, extra.error || null, row.listing_key).run();
@@ -639,23 +675,12 @@ async function emailAgent(env, flags, row) {
   }
   const blocked = await env.DB.prepare('SELECT email FROM do_not_contact WHERE email = ?').bind(agent.toLowerCase()).first();
   if (blocked) { await set('Do not contact'); return {}; }
-  const vars = {
-    AgentFirstName: row.agent_first_name || 'there',
-    Address: row.address || row.listing_key,
-    MLSNumber: row.mls_number || row.listing_key,
-    ListPrice: row.list_price != null ? '$' + Math.round(row.list_price).toLocaleString('en-US') : '',
-    SenderName: flags.sender_name, SenderPhone: flags.sender_phone, SenderEmail: flags.outreach_email
-  };
+  const vars = agentVars(flags, row);
   const draft = flags.review_and_send_email === 'Yes';
-  const subject = (production ? '' : '[TEST] ') + fill(flags.email_subject, vars);
-  const rows = loanTableRows(await loanFacts(env, row));
   const testNote = production ? '' : 'TEST MODE: Production is set to No in Configuration. In production this email goes to the listing agent, ' + agent + '.';
-  const bodyText = fill(flags.email_body, vars);
-  const disclaimer = String(flags.email_disclaimer || '').trim() ? fill(String(flags.email_disclaimer).trim(), vars) : '';
-  const body = (testNote ? testNote + '\n\n' : '') + bodyText.replace(/\{LoanTable\}/g, loanTableText(rows)) + (disclaimer ? '\n\n----------\n' + disclaimer : '');
-  const html = agentEmailHtml({ testNote, bodyText, rows, disclaimer });
+  const { subject, body, html } = composeAgentEmail(flags, vars, await loanFacts(env, row), testNote);
   try {
-    const result = await deliver(env, flags, { to, subject, body, html, draft });
+    const result = await deliver(env, flags, { to, subject, body, html, draft, bcc: production ? bccList(flags) : [] });
     await set(production ? (draft ? 'Draft created' : 'Sent') : (draft ? 'Test draft created' : 'Test sent'), { at: new Date().toISOString(), id: result.id });
     await audit(env, 'Automation', (production ? '' : 'test.') + (draft ? 'email.draft' : 'email.sent'), row.listing_key, null, production ? to : to + ' (agent: ' + agent + ')');
     return {};
@@ -853,11 +878,12 @@ function utf8B64(s) {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-export function buildMime({ from, to, subject, body, html }) {
-  [from, to].forEach(v => { if (/[\r\n]/.test(v)) throw new Error('An email address contains a line break.'); });
+export function buildMime({ from, to, subject, body, html, bcc }) {
+  const bccLine = (bcc || []).filter(Boolean).join(', ');
+  [from, to, bccLine].forEach(v => { if (/[\r\n]/.test(v)) throw new Error('An email address contains a line break.'); });
   const head = s => /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8B64(s) + '?=';
   const b64 = text => utf8B64(String(text).replace(/\r?\n/g, '\r\n')).replace(/.{1,76}/g, '$&\r\n');
-  const top = ['From: ' + from, 'To: ' + to, 'Subject: ' + head(String(subject).replace(/[\r\n]+/g, ' ')), 'MIME-Version: 1.0'];
+  const top = ['From: ' + from, 'To: ' + to, ...(bccLine ? ['Bcc: ' + bccLine] : []), 'Subject: ' + head(String(subject).replace(/[\r\n]+/g, ' ')), 'MIME-Version: 1.0'];
   let msg;
   if (html) {
     // Formatted email with a plain-text copy, so every mail program can show it.
@@ -872,12 +898,12 @@ export function buildMime({ from, to, subject, body, html }) {
   return utf8B64(msg).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function deliver(env, flags, { to, subject, body, html, draft }) {
+export async function deliver(env, flags, { to, subject, body, html, draft, bcc }) {
   const { token, email } = await accessToken(env);
   if (email.toLowerCase() !== String(flags.outreach_email).toLowerCase()) {
     throw new Error('The connected Gmail account (' + email + ') is not the Email in Configuration (' + flags.outreach_email + '). Reconnect Gmail with ' + flags.outreach_email + ', or change the Email setting.');
   }
-  const raw = buildMime({ from: email, to, subject, body, html });
+  const raw = buildMime({ from: email, to, subject, body, html, bcc });
   const res = await fetch(GMAIL_API + (draft ? 'drafts' : 'messages/send'), {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(draft ? { message: { raw } } : { raw })
