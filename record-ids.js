@@ -61,8 +61,7 @@ async function renumberOnce(env, table, marker, note) {
 }
 
 export async function recordIdsMigrate(env) {
-  await renumberOnce(env, 'closed_loans', 'once_closed_loan_ids_by_funding_2026_12_12', 'One-time update: closed loan IDs M-0001… by funding date');
-  // Again after closed loans started re-sorting themselves (loans imported in between were numbered in file order).
-  await renumberOnce(env, 'closed_loans', 'once_closed_loan_ids_by_funding_v2_2026_12_12', 'One-time update: closed loan IDs re-sorted by funding date');
+  // Closed loan IDs were set once in funding-date order (Dec 12, 2026) and are fixed from then on:
+  // nothing renumbers them; a new loan gets the next number.
   await renumberOnce(env, 'closed_homes', ID_KINDS.closed_homes.once, 'One-time update: closed home IDs H-0001…');
 }
