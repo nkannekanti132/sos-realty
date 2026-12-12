@@ -6,6 +6,31 @@ A clean, responsive, text-free-photography **non-3D** real-estate website redesi
 - Open `index.html` in a browser (or run any static server in this folder).
 - Or open the separately provided `janardhan-vangala-professional-preview.html` single-file preview, which embeds its local assets and styles.
 
+## QA and Prod
+Two branches, two Cloudflare Workers. Push to a branch and Cloudflare deploys it.
+
+| | QA | Prod |
+| --- | --- | --- |
+| Git branch | `qa` (default branch, not protected) | `prod` (protected) |
+| Worker | `sos-realty-qa` | `sos-realty` |
+| URL | https://sos-realty-qa.realtorjanardhan.workers.dev | https://cherishhomesrealty.com |
+| D1 database | `sos-realty-qa` | `sos-realty` |
+| Settings in `wrangler.jsonc` | `env.qa` | top level |
+| Deploy command | `npx wrangler deploy --env qa` | `npx wrangler deploy` |
+
+How a change reaches Prod:
+1. Push or merge it into `qa`. Cloudflare deploys it to the QA URL.
+2. Test it on QA.
+3. Open a pull request from `qa` into `prod` and merge it with "Create a merge commit". Cloudflare deploys it to cherishhomesrealty.com.
+
+`prod` only changes through pull requests. `main` is the old production branch and is no longer used once Cloudflare deploys Prod from `prod`.
+
+Keep in mind:
+- QA has its own database, so sign-ups and edits on QA never reach the real data. Admin → Configuration settings are stored in the database too, so QA and Prod each have their own. "Demo accounts skip the code" and the test accounts are for QA: in Prod set it to No and change the test account passwords.
+- QA does not inherit bindings or `vars`. A var or binding added at the top level of `wrangler.jsonc` must also be added under `env.qa`.
+- Secrets are set per Worker. For QA: `npx wrangler secret put NAME --env qa`, or the `sos-realty-qa` Worker's Settings → Variables and Secrets.
+- Google sign-in and "Connect Gmail" only work on a URL whose `/api/auth/google/callback` and `/api/gmail/callback` addresses are in the Google client's Authorized redirect URIs.
+
 ## Design approach
 - Editorial typography, ivory and navy palette, subtle gold accents.
 - Original SOS Realty Group imagery and Janardhan portrait supplied by the site/reference screenshots.
