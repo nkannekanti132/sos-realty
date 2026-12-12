@@ -1120,3 +1120,6 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 .crm-wipe-form input{height:42px;padding:0 12px;border:1px solid #d9d3c4;border-radius:10px;font:600 15px 'DM Sans',sans-serif;letter-spacing:.08em;width:180px}
 .crm-wipe-form .studio-btn.danger{background:#b42318;border-color:#b42318;color:#fff}
 .crm-wipe-form .auth-error{flex-basis:100%;margin:0}
+
+/* CRM: lead count above the table */
+.crm-count-top{margin:4px 0 10px;font:600 13px 'DM Sans',sans-serif;color:#5b6475}

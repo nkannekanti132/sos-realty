@@ -50,6 +50,15 @@ export async function crmMigrate(env) {
   await env.DB.prepare("UPDATE leads SET lead_type = CASE WHEN intent IN ('sell','valuation') THEN 'Seller' ELSE 'Buyer' END WHERE lead_type IS NULL").run();
   // Fill first and last name from the old single Name field, once.
   await env.DB.prepare(`UPDATE leads SET ${SPLIT_NAME_SQL} WHERE first_name IS NULL AND last_name IS NULL AND TRIM(COALESCE(name, '')) != ''`).run();
+  // One time only (Dec 11, 2026, at the owner's request): set every lead that exists now to Transaction type "Loan".
+  // A marker in settings makes sure it never runs again, so leads added later keep what they are given.
+  const ONCE = 'once_all_leads_loan_2026_12_11';
+  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(ONCE).first().catch(() => null);
+  if (!done) {
+    await env.DB.prepare("UPDATE leads SET transaction_type = 'Loan'").run();
+    await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+      .bind(ONCE, 'done', 'One-time update: all leads set to Loan', new Date().toISOString()).run();
+  }
   crmMigrated = true;
 }
 
