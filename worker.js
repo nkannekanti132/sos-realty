@@ -7,7 +7,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
   gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
-import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction } from './closed.js';
+import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
 import { importRows } from './importer.js';
 import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
@@ -167,6 +167,7 @@ async function migrate(env) {
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
   await crmMigrate(env);
   await closedLoansMigrate(env);
+  await closedMigrate(env);
   await recordIdsMigrate(env);
   await authMigrate(env);
   await automationMigrate(env);

@@ -12,12 +12,18 @@ export const CLOSED_RATE_TYPES = ['Fixed', 'ARM'];
 
 export const CLOSED_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS closed_homes (
-    id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, side TEXT, builder TEXT, sale_price INTEGER, address TEXT,
+    id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, side TEXT, new_construction TEXT, builder TEXT, sale_price INTEGER, address TEXT,
     financing TEXT, note_rate REAL, buydown TEXT, loan_term INTEGER, rate_type TEXT, lender TEXT, close_date TEXT,
     created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS closed_homes_lead ON closed_homes (lead_id)'
 ];
 export const CLOSED_RESET_TABLES = ['closed_homes'];
+
+/* Columns added after the table was first made. */
+export async function closedMigrate(env) {
+  const cols = (await env.DB.prepare('PRAGMA table_info(closed_homes)').all()).results.map(c => c.name);
+  if (cols.length && !cols.includes('new_construction')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN new_construction TEXT').run();
+}
 
 const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -27,7 +33,7 @@ const closedOut = r => ({
   id: r.id, leadId: r.lead_id,
   firstName: r.first_name != null ? r.first_name : '', lastName: r.last_name != null ? r.last_name : '',
   leadName: r.lead_name || '', leadEmail: r.lead_email || '', leadMissing: r.lead_exists == null,
-  side: r.side || '', builder: r.builder || '', salePrice: r.sale_price != null ? Number(r.sale_price) : null, address: r.address || '',
+  side: r.side || '', newConstruction: r.new_construction || '', builder: r.builder || '', salePrice: r.sale_price != null ? Number(r.sale_price) : null, address: r.address || '',
   financing: r.financing || '', noteRate: r.note_rate != null ? Number(r.note_rate) : null, buydown: r.buydown || '',
   loanTerm: r.loan_term != null ? Number(r.loan_term) : null, rateType: r.rate_type || '', lender: r.lender || '',
   closeDate: r.close_date || '', year: r.close_date ? Number(String(r.close_date).slice(0, 4)) : null, updatedAt: r.updated_at
@@ -50,6 +56,10 @@ function clean(d) {
   if (!financing) return { error: 'Choose Cash, Loan or Assumable.' };
   const address = text(d.address, 200);
   if (!address) return { error: 'Enter the property address.' };
+  // New construction: Yes, No or blank. From an import, a value that is not Yes or No is left blank.
+  const ncRaw = String(d.newConstruction == null ? '' : d.newConstruction).trim();
+  const newConstruction = ['Yes', 'No'].find(x => x.toLowerCase() === ncRaw.toLowerCase()) || '';
+  if (ncRaw && !newConstruction && !(d.imported === true || d.imported === 'true')) return { error: 'New construction must be Yes or No.' };
   const price = String(d.salePrice == null ? '' : d.salePrice).replace(/[$,\s]/g, '');
   if (!/^\d{4,9}$/.test(price)) return { error: 'Sale price must be a whole dollar amount, like 545000.' };
   const close = String(d.closeDate || '').trim();
@@ -70,7 +80,7 @@ function clean(d) {
   if (d.rateType) { if (!CLOSED_RATE_TYPES.includes(d.rateType)) return { error: 'Choose Fixed or ARM.' }; rateType = d.rateType; }
   // A cash purchase has no loan, so loan details are cleared.
   if (financing === 'Cash') { rate = null; term = null; rateType = ''; buydown = ''; lender = ''; }
-  return { row: { side, builder: text(d.builder, 120), salePrice: Number(price), address, financing, rate, buydown, term, rateType, lender, close } };
+  return { row: { side, newConstruction, builder: text(d.builder, 120), salePrice: Number(price), address, financing, rate, buydown, term, rateType, lender, close } };
 }
 
 const typeForSide = side => side === 'Seller' ? 'Seller' : side === 'Both' ? 'Buyer & seller' : 'Buyer';
@@ -116,12 +126,12 @@ export async function closedAction(env, ctx, action, payload) {
   }
 
   const id = d.id ? String(d.id) : await nextRecordId(env, 'closed_homes');
-  stmts.push(env.DB.prepare(`INSERT INTO closed_homes (id, lead_id, side, builder, sale_price, address, financing, note_rate, buydown, loan_term, rate_type, lender, close_date, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${d.id ? `
-    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, side = excluded.side, builder = excluded.builder, sale_price = excluded.sale_price,
+  stmts.push(env.DB.prepare(`INSERT INTO closed_homes (id, lead_id, side, new_construction, builder, sale_price, address, financing, note_rate, buydown, loan_term, rate_type, lender, close_date, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${d.id ? `
+    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, side = excluded.side, new_construction = excluded.new_construction, builder = excluded.builder, sale_price = excluded.sale_price,
       address = excluded.address, financing = excluded.financing, note_rate = excluded.note_rate, buydown = excluded.buydown, loan_term = excluded.loan_term,
       rate_type = excluded.rate_type, lender = excluded.lender, close_date = excluded.close_date, updated_at = excluded.updated_at` : ''}`)
-    .bind(id, leadId, r.side, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
+    .bind(id, leadId, r.side, r.newConstruction, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${r.address}, $${r.salePrice.toLocaleString('en-US')}, closed ${r.close}.`, 'Closed'));
   await env.DB.batch(stmts);
   return json({ ok: true, id, leadId });

@@ -91,6 +91,7 @@ export async function importRows(env, ctx, payload, run) {
         if (found.lead) { body.leadId = found.lead.id; delete body.firstName; delete body.lastName; } else delete body.leadId;
         if (table === 'closed_homes') {
           action = 'closed.save';
+          body.imported = true; // a New Construction value other than Yes or No is left blank
           const same = found.lead && homes.find(h => h.lead_id === found.lead.id && low(h.address) === low(r.address) && h.date === str(r.closeDate));
           if (same) { body.id = same.id; updating = true; }
         } else {
