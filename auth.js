@@ -7,7 +7,8 @@
  * Email sign-in: verified users sign in with email + password only (no OTP on every
  *   login). Unverified users are blocked (403) and given a verify / resend flow.
  * Password reset: forgot-password emails a purpose-scoped 6-digit OTP through
- *   Cloudflare Email Service without enumerating registered accounts. Completing reset
+ *   Cloudflare Email Service, or tells the visitor to create an account when the
+ *   email has none. Completing reset
  *   atomically consumes the code, updates password_hash, invalidates all existing
  *   sessions, and marks email_verified = 1 if still unverified.
  * Google / Facebook: the person must share their email address; it becomes their
@@ -40,9 +41,12 @@ export const MAX_TRIES = 5;
 export const RESEND_SECONDS = 30;
 export const MAX_PER_HOUR = 6;
 export const PURPOSE_VERIFY_EMAIL = 'verify-email';
-export const PURPOSE_VERIFY_ONLY = 'verify-only';
 export const PURPOSE_PASSWORD_RESET = 'password-reset';
-const isVerifyPurpose = purpose => purpose === PURPOSE_VERIFY_EMAIL || purpose === PURPOSE_VERIFY_ONLY || purpose === 'sign-up';
+
+export const ACCOUNT_EXISTS_MSG = 'An account with this email already exists. Please sign in.';
+export const INVALID_CREDENTIALS_MSG = 'That email and password do not match an account. Check them and try again, or create an account if you are new here.';
+export const NO_ACCOUNT_MSG = 'We do not have an account with that email. Please create an account.';
+const isVerifyPurpose = purpose => purpose === PURPOSE_VERIFY_EMAIL || purpose === 'sign-up';
 
 const DEMO_RE = /@sosrealty\.demo$/i;
 const FB_VERSION = 'v19.0';
@@ -74,7 +78,7 @@ export function signinOptions(env, flags) {
 }
 
 const sha = async s => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))));
-// Domain-separate password-reset hashes from email-verification hashes while allowing verify-only -> verify-email upgrade.
+// Domain-separate password-reset hashes from email-verification hashes.
 const otpHashDomain = purpose => (purpose === PURPOSE_PASSWORD_RESET ? PURPOSE_PASSWORD_RESET : PURPOSE_VERIFY_EMAIL);
 const hashOtp = (purpose, ticketId, code) => sha(`${otpHashDomain(purpose)}:${ticketId}:${code}`);
 
@@ -294,8 +298,8 @@ export function makeAuth(h) {
           ? env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose = ? AND id <> ? AND used = 0').bind(userId, email, PURPOSE_PASSWORD_RESET, ticketId)
           : env.DB.prepare('UPDATE login_codes SET used = 1 WHERE lower(email) = ? AND purpose = ? AND id <> ? AND used = 0').bind(email, PURPOSE_PASSWORD_RESET, ticketId))
       : (userId != null
-          ? env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, ?, 'sign-up') AND id <> ? AND used = 0").bind(userId, email, PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY, ticketId)
-          : env.DB.prepare("UPDATE login_codes SET used = 1 WHERE lower(email) = ? AND purpose IN (?, ?, 'sign-up') AND id <> ? AND used = 0").bind(email, PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY, ticketId));
+          ? env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, 'sign-up') AND id <> ? AND used = 0").bind(userId, email, PURPOSE_VERIFY_EMAIL, ticketId)
+          : env.DB.prepare("UPDATE login_codes SET used = 1 WHERE lower(email) = ? AND purpose IN (?, 'sign-up') AND id <> ? AND used = 0").bind(email, PURPOSE_VERIFY_EMAIL, ticketId));
     const stmts = [
       env.DB.prepare('INSERT INTO otp_sends (email, sent_at) VALUES (?, ?)').bind(email, nowIso),
       invalidatePrior
@@ -316,29 +320,22 @@ export function makeAuth(h) {
     return { ok: true, ticket: ticketId };
   }
 
-  /* Issue a fresh verification ticket for an unverified user, or reuse their active ticket during cooldown.
-   * When verifyOnly is true (caller did not prove the account password), never issue or expose a
-   * session-granting ticket: completing a verify-only ticket verifies the email without starting a session. */
-  async function issueOrReuseVerification(env, user, { verifyOnly = false } = {}) {
+  /* Issue a fresh verification ticket for an unverified user who proved their password,
+   * or reuse their active ticket during the resend cooldown. */
+  async function issueOrReuseVerification(env, user) {
     const email = String(user.email || '').trim().toLowerCase();
     const nowIso = isoNow();
     const active = await env.DB.prepare(
-      "SELECT id, purpose FROM login_codes WHERE user_id = ? AND purpose IN (?, ?, 'sign-up') AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1"
-    ).bind(user.id, PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY, nowIso).first();
+      "SELECT id FROM login_codes WHERE user_id = ? AND purpose IN (?, 'sign-up') AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(user.id, PURPOSE_VERIFY_EMAIL, nowIso).first();
 
-    const purpose = verifyOnly ? PURPOSE_VERIFY_ONLY : PURPOSE_VERIFY_EMAIL;
     const ticketId = crypto.randomUUID();
-    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true, purpose });
+    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true, purpose: PURPOSE_VERIFY_EMAIL });
     if (sent.ok) {
-      return { ok: true, ticket: sent.ticket, fresh: true, verifyOnly };
+      return { ok: true, ticket: sent.ticket, fresh: true };
     }
-    const canReuseActive = !!(active && (!verifyOnly || active.purpose === PURPOSE_VERIFY_ONLY));
-    if (sent.cooldown && canReuseActive) {
-      if (!verifyOnly && active.purpose === PURPOSE_VERIFY_ONLY) {
-        await env.DB.prepare('UPDATE login_codes SET purpose = ? WHERE id = ? AND purpose = ? AND used = 0')
-          .bind(PURPOSE_VERIFY_EMAIL, active.id, PURPOSE_VERIFY_ONLY).run();
-      }
-      return { ok: true, ticket: active.id, fresh: false, retryAfter: sent.retryAfter, verifyOnly };
+    if (sent.cooldown && active) {
+      return { ok: true, ticket: active.id, fresh: false, retryAfter: sent.retryAfter };
     }
     return {
       ok: false,
@@ -346,8 +343,7 @@ export function makeAuth(h) {
       error: sent.error,
       ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}),
       ...(sent.errorCode ? { errorCode: sent.errorCode } : {}),
-      ...(canReuseActive ? { ticket: active.id } : {}),
-      verifyOnly
+      ...(active ? { ticket: active.id } : {})
     };
   }
 
@@ -363,64 +359,34 @@ export function makeAuth(h) {
 
     const existing = await env.DB.prepare('SELECT id, email, password_hash, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
     if (existing) {
-      if (existing.email_verified) {
-        return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' }, 409);
+      // The same person retrying Create account on their own unverified account (same password)
+      // goes straight back to the code screen. Anyone else is sent to Sign in: the stored password
+      // is never replaced here and no code is emailed, so only Forgot password can change it.
+      const sameOwner = !existing.email_verified && !!existing.password_hash &&
+        (await checkPassword(password, existing.password_hash));
+      if (!sameOwner) {
+        return json({ ok: false, code: 'ACCOUNT_EXISTS', error: ACCOUNT_EXISTS_MSG }, 409);
       }
-      // Never overwrite an existing unverified account's password. If the submitted password matches,
-      // resume full sign-up verification; otherwise send a verify-only code that verifies email
-      // ownership without granting a session (the user signs in with their original password next).
-      const passwordMatches = !!(existing.password_hash && (await checkPassword(password, existing.password_hash)));
-      if (passwordMatches) {
-        const resumed = await issueOrReuseVerification(env, existing, { verifyOnly: false });
-        if (resumed.ok) {
-          return json({
-            ok: true,
-            needCode: true,
-            needsVerification: true,
-            ticket: resumed.ticket,
-            sentTo: mask(email),
-            minutes: CODE_MINUTES,
-            ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {})
-          });
-        }
-        return json({
-          ok: false,
-          code: 'EMAIL_NOT_VERIFIED',
-          needsVerification: true,
-          ...(resumed.ticket ? { needCode: true, ticket: resumed.ticket, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
-          ...(resumed.errorCode ? { emailErrorCode: resumed.errorCode } : {}),
-          error: resumed.error
-        }, resumed.status || 503);
-      }
-      const resumed = await issueOrReuseVerification(env, existing, { verifyOnly: true });
+      const resumed = await issueOrReuseVerification(env, existing);
       if (resumed.ok) {
         return json({
-          ok: false,
-          code: 'EMAIL_NOT_VERIFIED',
-          needsVerification: true,
+          ok: true,
           needCode: true,
-          verifyOnly: true,
+          needsVerification: true,
           ticket: resumed.ticket,
           sentTo: mask(email),
           minutes: CODE_MINUTES,
-          ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {}),
-          error: resumed.fresh
-            ? `An account with that email is waiting for email verification. We sent a 6-digit code to ${mask(email)} — enter it below to verify your email, then sign in with the password you originally chose. (Your password was not changed.)`
-            : `An account with that email is waiting for email verification. Enter the 6-digit code sent to ${mask(email)}, or request a new one in ${resumed.retryAfter}s. Your password was not changed.`
-        }, 409);
+          ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {})
+        });
       }
       return json({
         ok: false,
         code: 'EMAIL_NOT_VERIFIED',
         needsVerification: true,
-        verifyOnly: true,
         ...(resumed.ticket ? { needCode: true, ticket: resumed.ticket, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
-        ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {}),
         ...(resumed.errorCode ? { emailErrorCode: resumed.errorCode } : {}),
-        error: resumed.status === 503
-          ? resumed.error
-          : 'An account with that email is waiting for email verification. Sign in with the password you chose to get a verification code.'
-      }, resumed.status === 503 ? 503 : 409);
+        error: resumed.error
+      }, resumed.status || 503);
     }
 
     const flags = await readFlags(env);
@@ -450,12 +416,12 @@ export function makeAuth(h) {
   async function signIn(env, request, body) {
     const email = String(body.email || '').trim().toLowerCase();
     const user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-    if (!user) return json({ ok: false, error: 'No account uses that email. Create one, or continue with Google or Facebook.' }, 401);
+    if (!user) return json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
     if (!user.password_hash) {
       return json({ ok: false, error: 'This account signs in with ' + (user.google_id ? 'Google' : user.facebook_id ? 'Facebook' : 'Google or Facebook') + '. Use that button above.' }, 400);
     }
     if (!(await checkPassword(body.password, user.password_hash))) {
-      return json({ ok: false, error: 'That password does not match. Check it and try again.' }, 401);
+      return json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
     }
 
     const flags = await readFlags(env);
@@ -551,25 +517,13 @@ export function makeAuth(h) {
         .bind(nowIso, t.user_id).run();
       user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(t.user_id).first();
       if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
-      await env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, ?, 'sign-up') AND used = 0")
-        .bind(user.id, t.email.toLowerCase(), PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY).run();
-      if (t.purpose === PURPOSE_VERIFY_ONLY) {
-        const dayAgo = new Date(nowMs() - 86400000).toISOString();
-        await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(dayAgo).run().catch(() => {});
-        await env.DB.prepare('DELETE FROM otp_sends WHERE sent_at < ?').bind(dayAgo).run().catch(() => {});
-        return json({
-          ok: true,
-          verified: true,
-          requireSignIn: true,
-          email: user.email,
-          message: 'Your email is verified! Sign in below with the password you originally chose.'
-        });
-      }
+      await env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, 'sign-up') AND used = 0")
+        .bind(user.id, t.email.toLowerCase(), PURPOSE_VERIFY_EMAIL).run();
     } else if (t.purpose === 'sign-up') {
       // Backwards compatibility for in-flight pre-migration sign-up tickets.
       const p = JSON.parse(t.pending || '{}');
       const taken = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(t.email).first();
-      if (taken) return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' }, 409);
+      if (taken) return json({ ok: false, code: 'ACCOUNT_EXISTS', error: ACCOUNT_EXISTS_MSG }, 409);
       user = await createUser(env, request, { name: p.name, email: t.email, phone: p.phone, passwordHash: p.passwordHash, emailVerified: true });
     } else {
       return json({ ok: false, error: 'That account no longer exists.' }, 404);
@@ -613,13 +567,14 @@ export function makeAuth(h) {
     return json({ ok: true, ticket: t.id, sentTo: mask(t.email), minutes: CODE_MINUTES });
   }
 
-  /* ---------- Password reset (non-enumerating, purpose-scoped) ---------- */
+  /* ---------- Password reset (purpose-scoped) ---------- */
   async function forgotPassword(env, body) {
     const email = String(body.email || '').trim().toLowerCase();
     if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
 
-    // Check email config and per-email rate limits BEFORE looking up the account so responses
-    // never leak whether an email is registered (no status, body, or rate-limit enumeration).
+    const user = await env.DB.prepare('SELECT id, email FROM users WHERE lower(email) = ?').bind(email).first();
+    if (!user) return json({ ok: false, code: 'NO_ACCOUNT', error: NO_ACCOUNT_MSG }, 404);
+
     const flags = await readFlags(env);
     try {
       assertCloudflareEmailConfigured(env, flags);
@@ -645,28 +600,22 @@ export function makeAuth(h) {
       return json({ ok: false, ...(limits.retryAfter ? { retryAfter: limits.retryAfter } : {}), error: limits.error }, limits.status || 429);
     }
 
-    const user = await env.DB.prepare('SELECT id, email FROM users WHERE lower(email) = ?').bind(email).first();
-    if (user) {
-      const ticketId = crypto.randomUUID();
-      const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, purpose: PURPOSE_PASSWORD_RESET, isNewTicket: true });
-      if (!sent.ok) {
-        return json({
-          ok: false,
-          ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}),
-          ...(sent.errorCode ? { emailErrorCode: sent.errorCode } : {}),
-          error: sent.error
-        }, sent.status || 503);
-      }
-    } else {
-      // Record rate-limit entry for unknown emails too so repeated requests mirror registered accounts.
-      await env.DB.prepare('INSERT INTO otp_sends (email, sent_at) VALUES (?, ?)').bind(email, isoNow()).run();
+    const ticketId = crypto.randomUUID();
+    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, purpose: PURPOSE_PASSWORD_RESET, isNewTicket: true });
+    if (!sent.ok) {
+      return json({
+        ok: false,
+        ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}),
+        ...(sent.errorCode ? { emailErrorCode: sent.errorCode } : {}),
+        error: sent.error
+      }, sent.status || 503);
     }
 
     return json({
       ok: true,
       sentTo: mask(email),
       minutes: CODE_MINUTES,
-      message: 'If an account exists for that email, we sent a 6-digit password reset code. Check your inbox.'
+      message: 'We sent a 6-digit password reset code to ' + mask(email) + '. Check your inbox.'
     });
   }
 
