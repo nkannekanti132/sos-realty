@@ -29,7 +29,8 @@ const LEAD_COLUMNS = [
   ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
   ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT'],
   ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT'],
-  ['referred_by', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT']
+  ['referred_by', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT'],
+  ['middle_name', 'TEXT'], ['spouse_id', 'TEXT']
 ];
 // Name is derived: "First Last". Older rows and single full names are split at the first space.
 const SPLIT_NAME_SQL = "first_name = TRIM(SUBSTR(TRIM(name), 1, INSTR(TRIM(name) || ' ', ' ') - 1)), last_name = TRIM(SUBSTR(TRIM(name), INSTR(TRIM(name) || ' ', ' ') + 1))";
@@ -138,7 +139,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 export function leadOut(r, signal) {
   return {
     id: r.id, firstName: r.first_name != null ? r.first_name : splitName(r.name).first, lastName: r.last_name != null ? r.last_name : splitName(r.name).last,
-    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
+    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), middleName: r.middle_name || '', spouseId: r.spouse_id || '', dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
@@ -260,6 +261,31 @@ async function leadDetail(env, id) {
   };
 }
 
+/**
+ * Link two leads as spouses (both sides), or unlink with spouseId ''. A person already linked to
+ * someone else is unlinked from them first, so a lead always has at most one spouse.
+ * Returns an error message, or null when done.
+ */
+async function setSpouse(env, id, spouseId, now) {
+  const row = await env.DB.prepare('SELECT spouse_id FROM leads WHERE id = ?').bind(id).first();
+  if (!row) return 'That lead no longer exists.';
+  if (spouseId === id) return 'A lead cannot be their own spouse.';
+  if ((row.spouse_id || '') === spouseId) return null;
+  const clear = sid => sid ? env.DB.prepare('UPDATE leads SET spouse_id = NULL, updated_at = ? WHERE id = ? AND spouse_id = ?').bind(now, sid, id).run() : null;
+  if (spouseId) {
+    const other = await env.DB.prepare('SELECT id, spouse_id FROM leads WHERE id = ?').bind(spouseId).first();
+    if (!other) return 'The chosen spouse is not in the leads list.';
+    if (row.spouse_id) await clear(row.spouse_id);
+    if (other.spouse_id && other.spouse_id !== id) await env.DB.prepare('UPDATE leads SET spouse_id = NULL, updated_at = ? WHERE id = ? AND spouse_id = ?').bind(now, other.spouse_id, spouseId).run();
+    await env.DB.prepare('UPDATE leads SET spouse_id = ?, updated_at = ? WHERE id = ?').bind(spouseId, now, id).run();
+    await env.DB.prepare('UPDATE leads SET spouse_id = ?, updated_at = ? WHERE id = ?').bind(id, now, spouseId).run();
+  } else {
+    if (row.spouse_id) await clear(row.spouse_id);
+    await env.DB.prepare('UPDATE leads SET spouse_id = NULL, updated_at = ? WHERE id = ?').bind(now, id).run();
+  }
+  return null;
+}
+
 /* Build the SET clause for a lead patch. Only known fields, cleaned. */
 function leadPatch(p) {
   const sets = [], vals = [], changes = [];
@@ -271,6 +297,7 @@ function leadPatch(p) {
     changes.push('name');
   }
   if ('dateOfBirth' in p) { const dob = cleanDob(p.dateOfBirth); if (dob === null) changes.push('bad-dob'); else put('date_of_birth', dob || null); }
+  if ('middleName' in p) put('middle_name', text(p.middleName, 60) || null);
   if ('referredBy' in p) put('referred_by', text(p.referredBy, 120) || null);
   if ('creditScore' in p) { const cs = cleanScore(p.creditScore); if (cs === null) changes.push('bad-score'); else put('credit_score', cs === '' ? null : cs); }
   if ('creditScoreDate' in p) { const cd = cleanPastDate(p.creditScoreDate); if (cd === null) changes.push('bad-score-date'); else put('credit_score_date', cd || null); }
@@ -321,7 +348,8 @@ export async function crmAction(env, ctx, action, payload) {
         LEAD_STAGES.includes(payload.status) ? payload.status : 'New', now, LEAD_TYPES.includes(payload.type) ? payload.type : 'Buyer',
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
     if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
-    await env.DB.prepare('UPDATE leads SET referred_by = ?, credit_score = ?, credit_score_date = ? WHERE id = ?').bind(text(payload.referredBy, 120) || null, score === '' ? null : score, scoreDate || null, id).run();
+    await env.DB.prepare('UPDATE leads SET referred_by = ?, credit_score = ?, credit_score_date = ?, middle_name = ? WHERE id = ?').bind(text(payload.referredBy, 120) || null, score === '' ? null : score, scoreDate || null, text(payload.middleName, 60) || null, id).run();
+    if (text(payload.spouseId, 60)) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) await addNote(env, id, 'created', 'Spouse not linked: ' + err, '', by, now); }
     await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
     return json({ ok: true, id });
   }
@@ -333,7 +361,9 @@ export async function crmAction(env, ctx, action, payload) {
     if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
     if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
     if (changes.includes('bad-score-date')) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
-    if (!sets.length) return json({ ok: false, error: 'Nothing to change.' }, 400);
+    const spouseChange = action === 'lead.update' && 'spouseId' in payload;
+    if (spouseChange) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) return json({ ok: false, error: err }, 400); }
+    if (!sets.length && !spouseChange) return json({ ok: false, error: 'Nothing to change.' }, 400);
     sets.push('updated_at = ?'); vals.push(now);
     await env.DB.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
     // Name is always rebuilt from first and last name.
@@ -369,6 +399,8 @@ export async function crmAction(env, ctx, action, payload) {
     if (closings && closings.n) return json({ ok: false, error: `This lead has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the lead instead, so the closings keep their name.` }, 400);
     const loans = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
     if (loans && loans.n) return json({ ok: false, error: `This lead has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the lead instead, so the loans keep their name.` }, 400);
+    // Their spouse no longer points at a deleted lead.
+    await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM lead_notes WHERE lead_id = ?').bind(id),
       env.DB.prepare('UPDATE tasks SET lead_id = NULL WHERE lead_id = ?').bind(id),
