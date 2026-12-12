@@ -214,7 +214,7 @@
     async runGreetings(){if(!remote.on)return offline;const res=await mutate('greeting.run',{});await pull();return res;},
     async sendGreeting(kind,leadId,refId){if(!remote.on)return offline;const res=await mutate('greeting.send',{kind,leadId,refId:refId||''});await pull();return res;},
     getClosedLoans(){return remote.on&&remote.session?.role==='admin'?(remote.loans||[]):[];},
-    LOAN_TYPES:['Conventional','FHA','VA','USDA','Jumbo','Non-QM','DSCR','HELOC','Other'],LOAN_PURPOSES:['Purchase','Rate/Term Refinance','Cash-Out Refinance','Streamline Refinance','Construction','Other'],OCCUPANCY_TYPES:['Primary Residence','Second Home','Investment Property'],HOUSE_STRUCTURES:['Single Family','Townhouse','Condo','PUD','2-4 Unit','Manufactured','Other'],
+    LOAN_TYPES:['Conventional','FHA','VA','USDA','Jumbo','Non-QM','DSCR','HELOC','Other'],LOAN_CHANNELS:['NDC','Broker','Loan Factory'],COMP_PAID:['Borrower Paid Comp','Lender Comp'],LOAN_PURPOSES:['Purchase','Rate/Term Refinance','Cash-Out Refinance','Streamline Refinance','Construction','Other'],OCCUPANCY_TYPES:['Primary Residence','Second Home','Investment Property'],HOUSE_STRUCTURES:['Single Family','Townhouse','Condo','PUD','2-4 Unit','Manufactured','Other'],
     async saveClosedLoan(row){if(!remote.on)return offline;const res=await mutate('closedloan.save',row);await pull();return res;},
     async deleteClosedLoan(id){if(!remote.on)return offline;remote.loans=(remote.loans||[]).filter(c=>c.id!==id);const res=await mutate('closedloan.delete',{id});await pull();return res;},
     getPartners(){return remote.on&&remote.session?.role==='admin'?(remote.partners||[]):[];},

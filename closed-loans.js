@@ -2,13 +2,15 @@ import { nextLeadId } from './crm.js';
 /**
  * Closed Loans: one row per closed loan, linked to a lead by the lead's unique
  * ID (leads.id). First and last name are always read from the linked lead.
- * Current LTV and Year are worked out, not typed. Admins only.
+ * Current LTV and the 1st/2nd/3rd-year interest rates (from the buydown) are worked out. Admins only.
  */
 
 export const LOAN_TYPES = ['Conventional', 'FHA', 'VA', 'USDA', 'Jumbo', 'Non-QM', 'DSCR', 'HELOC', 'Other'];
 export const LOAN_PURPOSES = ['Purchase', 'Rate/Term Refinance', 'Cash-Out Refinance', 'Streamline Refinance', 'Construction', 'Other'];
 export const OCCUPANCY_TYPES = ['Primary Residence', 'Second Home', 'Investment Property'];
 export const HOUSE_STRUCTURES = ['Single Family', 'Townhouse', 'Condo', 'PUD', '2-4 Unit', 'Manufactured', 'Other'];
+export const LOAN_CHANNELS = ['NDC', 'Broker', 'Loan Factory'];
+export const COMP_PAID = ['Borrower Paid Comp', 'Lender Comp'];
 
 /* key (API) -> column, kind, and limits. */
 const FIELDS = [
@@ -22,6 +24,7 @@ const FIELDS = [
   ['miPayment', 'mi_payment', 'cents'], ['loanType', 'loan_type', 'enum', LOAN_TYPES], ['loanPurpose', 'loan_purpose', 'enum', LOAN_PURPOSES],
   ['occupancy', 'occupancy', 'enum', OCCUPANCY_TYPES], ['structure', 'structure', 'enum', HOUSE_STRUCTURES],
   ['loanTerm', 'loan_term', 'term'], ['buydown', 'buydown', 'text', 60],
+  ['creditScoreAtClose', 'credit_score_at_close', 'score'], ['channel', 'channel', 'enum', LOAN_CHANNELS], ['compPaid', 'comp_paid', 'enum', COMP_PAID],
   ['closingDate', 'closing_date', 'date'], ['fundingDate', 'funding_date', 'date']
 ];
 const LABEL = {
@@ -29,19 +32,47 @@ const LABEL = {
   state: 'State', zip: 'Zip code', interestRate: 'Interest rate', salePrice: 'Sale price', appraisedValue: 'Appraised value',
   currentValue: 'Current market value', downPayment: 'Down payment', loanAmount: 'Loan amount', outstandingBalance: 'Outstanding loan amount',
   miPayment: 'MI payment', loanType: 'Loan type', loanPurpose: 'Loan purpose', occupancy: 'Occupancy type', structure: 'House structure',
-  loanTerm: 'Loan term', closingDate: 'Closing/signing date', fundingDate: 'Funding date'
+  loanTerm: 'Loan term', closingDate: 'Closing/signing date', fundingDate: 'Funding date',
+  creditScoreAtClose: 'Credit score as of close date', channel: 'NDC/Broker/Loan Factory', compPaid: 'BPC/LPC paid'
 };
-const NUMERIC = new Set(['money', 'cents', 'rate', 'term']);
+const NUMERIC = new Set(['money', 'cents', 'rate', 'term', 'score']);
 const COLS = FIELDS.map(f => f[1]);
 
 export const CLOSED_LOANS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS closed_loans (
     id TEXT PRIMARY KEY, lead_id TEXT NOT NULL,
-    ${FIELDS.map(([, col, kind]) => `${col} ${kind === 'money' || kind === 'term' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`).join(', ')},
+    ${FIELDS.map(([, col, kind]) => `${col} ${kind === 'money' || kind === 'term' || kind === 'score' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`).join(', ')},
     created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS closed_loans_lead ON closed_loans (lead_id)'
 ];
 export const CLOSED_LOANS_RESET_TABLES = ['closed_loans'];
+
+/* Columns added after the table was first made. */
+export async function closedLoansMigrate(env) {
+  const cols = (await env.DB.prepare('PRAGMA table_info(closed_loans)').all()).results.map(c => c.name);
+  if (!cols.length) return;
+  for (const [, col, kind] of FIELDS) {
+    if (!cols.includes(col)) await env.DB.prepare(`ALTER TABLE closed_loans ADD COLUMN ${col} ${kind === 'money' || kind === 'term' || kind === 'score' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`).run();
+  }
+}
+
+/**
+ * Interest rate in years 1, 2 and 3 from the note rate and the buydown: "2-1" takes 2 points off year 1 and
+ * 1 off year 2; "3-2-1" takes 3, 2, 1; "1-0" takes 1 off year 1. None, Permanent or blank = the note rate
+ * every year (a permanent buydown is already in the note rate). Returns [null, null, null] when the buydown
+ * cannot be read, so nothing wrong is shown.
+ */
+export function buydownRates(noteRate, buydown) {
+  if (noteRate == null || noteRate === '') return [null, null, null];
+  const r = Number(noteRate), b = String(buydown || '').trim().toLowerCase();
+  let steps = [];
+  if (b && !/^(none|no|n\/a|permanent|perm|0)$/.test(b)) {
+    const m = b.match(/^(\d+(?:\.\d+)?)(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*buy\s*-?down)?$/);
+    if (!m) return [null, null, null];
+    steps = [m[1], m[2], m[3]].map(x => (x == null ? 0 : Number(x)));
+  }
+  return [0, 1, 2].map(i => Math.max(0, Math.round((r - (steps[i] || 0)) * 1000) / 1000));
+}
 
 const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -62,6 +93,7 @@ const loanOut = r => {
     leadName: r.lead_name || '', leadEmail: r.lead_email || '', leadMissing: r.lead_exists == null, updatedAt: r.updated_at };
   for (const [key, col, kind] of FIELDS) o[key] = NUMERIC.has(kind) ? (r[col] != null ? Number(r[col]) : null) : (r[col] || '');
   o.ltv = currentLtv(o);
+  [o.rate1, o.rate2, o.rate3] = buydownRates(o.interestRate, o.buydown);
   const d = o.closingDate || o.fundingDate;
   o.year = d ? Number(d.slice(0, 4)) : null;
   return o;
@@ -97,6 +129,9 @@ function clean(d) {
       const n = raw.replace('%', '').trim();
       if (!/^\d{1,2}(\.\d{1,3})?$/.test(n) || Number(n) <= 0 || Number(n) > 20) return { error: `${name} must be a percent between 0 and 20, like 6.125.` };
       v = Number(n);
+    } else if (kind === 'score') {
+      if (!/^\d{3}$/.test(raw) || Number(raw) < 300 || Number(raw) > 850) return { error: `${name} must be a whole number from 300 to 850.` };
+      v = Number(raw);
     } else if (kind === 'term') {
       if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return { error: `${name} must be a whole number of years, 1 to 50.` };
       v = Number(raw);
@@ -124,6 +159,14 @@ function clean(d) {
     row[key] = v;
   }
   if (!row.address) return { error: 'Enter the property address.' };
+  // Current LTV and the loan amount work each other out: an LTV typed without a loan amount fills it in.
+  const ltvIn = String(d.ltv == null ? '' : d.ltv).replace('%', '').trim();
+  if (ltvIn && row.loanAmount == null) {
+    const l = Number(ltvIn), base = [row.salePrice, row.appraisedValue].filter(v => v > 0);
+    if (!(l > 0 && l <= 150)) return { error: 'Current LTV must be a percent between 0 and 150, like 80.' };
+    if (!base.length) return { error: 'Enter the sale price or appraised value, so the loan amount can be worked out from the LTV.' };
+    row.loanAmount = Math.round(Math.min(...base) * l / 100);
+  }
   if (!row.loanAmount) return { error: 'Enter the loan amount.' };
   if (!row.closingDate) return { error: 'Enter the closing/signing date.' };
   if (row.fundingDate && row.fundingDate < row.closingDate) return { error: 'The funding date can’t be before the closing/signing date.' };

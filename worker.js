@@ -14,7 +14,7 @@ import { RENTALS_SCHEMA, RENTALS_RESET_TABLES, rentalsState, rentalsAction, scan
 import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, loanPaymentsAction } from './loan-payments.js';
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
-import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction } from './closed-loans.js';
+import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
 import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth } from './auth.js';
@@ -165,6 +165,7 @@ async function migrate(env) {
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
   await crmMigrate(env);
+  await closedLoansMigrate(env);
   await authMigrate(env);
   await automationMigrate(env);
   migrated = true;
