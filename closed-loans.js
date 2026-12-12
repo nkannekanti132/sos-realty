@@ -111,18 +111,41 @@ export async function closedLoansState(env, isAdmin) {
 }
 
 /* Check and clean one closed loan. Returns { row } or { error }. */
+/* Check and clean one closed loan. d.imported = the row comes from Import: then a blank or unreadable
+   zip code, property address, sale price or appraised value is left empty instead of failing the row.
+   Added or edited by hand, property address and zip code are required. */
+const IMPORT_LENIENT = new Set(['zip', 'salePrice', 'appraisedValue']);
 function clean(d) {
+  const imported = d.imported === true || d.imported === 'true' || d.imported === 1;
   const row = {};
   const maxDate = new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10);
   for (const [key, , kind, extra] of FIELDS) {
     const raw = String(d[key] == null ? '' : d[key]).trim(), name = LABEL[key] || key;
+    if (imported && IMPORT_LENIENT.has(key)) {
+      const r1 = check(kind, key, raw, name, extra, maxDate);
+      row[key] = r1.error ? (NUMERIC.has(kind) ? null : '') : r1.v;
+      continue;
+    }
+    const r0 = check(kind, key, raw, name, extra, maxDate);
+    if (r0.error) return { error: r0.error };
+    row[key] = r0.v;
+  }
+  if (!imported) {
+    if (!row.address) return { error: 'Enter the property address.' };
+    if (!row.zip) return { error: 'Enter the zip code.' };
+  }
+  return finish(d, row);
+}
+
+/* One field: { v } or { error }. Money may be typed with $, commas and cents (rounded to whole dollars). */
+function check(kind, key, raw, name, extra, maxDate) {
     let v = null;
     if (kind === 'text') v = text(raw, extra);
     else if (!raw) v = NUMERIC.has(kind) ? null : '';
     else if (kind === 'money') {
       const n = raw.replace(/[$,\s]/g, '');
-      if (!/^\d{1,9}$/.test(n)) return { error: `${name} must be a whole dollar amount, like 450000.` };
-      v = Number(n);
+      if (!/^\d{1,9}(\.\d{1,2})?$/.test(n)) return { error: `${name} must be a dollar amount, like 450000.` };
+      v = Math.round(Number(n));
     } else if (kind === 'cents') {
       const n = raw.replace(/[$,\s]/g, '');
       if (!/^\d{1,6}(\.\d{1,2})?$/.test(n)) return { error: `${name} must be a dollar amount, like 145.50.` };
@@ -158,9 +181,10 @@ function clean(d) {
       if (!/^\d{5}(-\d{4})?$/.test(raw)) return { error: 'Zip code must be 5 digits, like 89138.' };
       v = raw;
     }
-    row[key] = v;
-  }
-  if (!row.address) return { error: 'Enter the property address.' };
+    return { v };
+}
+
+function finish(d, row) {
   // Current LTV and the loan amount work each other out: an LTV typed without a loan amount fills it in.
   const ltvIn = String(d.ltv == null ? '' : d.ltv).replace('%', '').trim();
   if (ltvIn && row.loanAmount == null) {

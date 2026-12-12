@@ -94,6 +94,7 @@ export async function importRows(env, ctx, payload, run) {
           if (same) { body.id = same.id; updating = true; }
         } else {
           action = 'closedloan.save';
+          body.imported = true; // zip, address, sale price and appraised value may be blank in a file
           const same = (str(r.internalLoanNo) && loans.find(x => low(x.internal_loan_no) === low(r.internalLoanNo)))
             || (found.lead && loans.find(x => x.lead_id === found.lead.id && low(x.address) === low(r.address) && x.date === str(r.closingDate)));
           if (same) { body.id = same.id; updating = true; }
