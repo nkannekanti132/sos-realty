@@ -12,7 +12,9 @@
  *   atomically consumes the code, updates password_hash, invalidates all existing
  *   sessions, and marks email_verified = 1 if still unverified.
  * Google / Facebook: the person must share their email address; it becomes their
- *   account email and is marked verified. Phone is optional.
+ *   account email and is marked verified. Phone is optional. Signing in this way to an
+ *   account that was never email-verified removes its password, sessions and unused codes,
+ *   because whoever registered the address chose that password.
  *
  * Verification & reset codes are cryptographically random (rejection-sampled, no
  * modulo bias), stored as domain-separated SHA-256 hashes, expire after 10 minutes,
@@ -687,6 +689,22 @@ export function makeAuth(h) {
     return new Response(null, { status: 302, headers });
   };
 
+  /* Google or Facebook has proved who owns this email, but nobody has proved the password on an
+   * unverified account: whoever registered the address chose it. Verify the account without that
+   * password, and end every session and unused code issued before the owner arrived. */
+  async function claimUnverifiedAccount(env, user, nowIso, providerCol, providerId) {
+    const email = String(user.email || '').toLowerCase();
+    await env.DB.batch([
+      providerCol
+        ? env.DB.prepare(`UPDATE users SET ${providerCol} = ?, password_hash = NULL, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?`)
+            .bind(providerId, nowIso, user.id)
+        : env.DB.prepare('UPDATE users SET password_hash = NULL, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?')
+            .bind(nowIso, user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM login_codes WHERE (user_id = ? OR lower(email) = ?) AND used = 0').bind(user.id, email)
+    ]);
+  }
+
   async function socialFinish(env, request, provider, { id, email, name }) {
     if (!email || !EMAIL_RE.test(email)) return back(provider === 'facebook' ? 'fb-no-email' : 'no-email', request);
     email = email.toLowerCase();
@@ -696,7 +714,9 @@ export function makeAuth(h) {
     const nowIso = isoNow();
     if (!user) {
       user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-      if (user) {
+      if (user && !user.email_verified) {
+        await claimUnverifiedAccount(env, user, nowIso, col, id);
+      } else if (user) {
         await env.DB.prepare(`UPDATE users SET ${col} = ?, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?`)
           .bind(id, nowIso, user.id).run();
       } else {
@@ -710,8 +730,7 @@ export function makeAuth(h) {
         created = true;
       }
     } else if (!user.email_verified) {
-      await env.DB.prepare('UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?')
-        .bind(nowIso, user.id).run();
+      await claimUnverifiedAccount(env, user, nowIso);
     }
     return back(created ? 'welcome' : 'signed-in', request, [await startSession(env, request, user.id)]);
   }
