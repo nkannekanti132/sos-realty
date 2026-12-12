@@ -108,7 +108,7 @@ const SELECT = `SELECT c.*, l.id AS lead_exists, l.first_name, l.last_name, l.na
 
 export async function closedLoansState(env, isAdmin) {
   if (!isAdmin) return [];
-  const rows = (await env.DB.prepare(SELECT + ' ORDER BY COALESCE(c.closing_date, c.funding_date) IS NULL, COALESCE(c.closing_date, c.funding_date) DESC, c.created_at DESC').all()).results;
+  const rows = (await env.DB.prepare(SELECT + " ORDER BY c.id GLOB 'M-[0-9]*' DESC, CAST(SUBSTR(c.id, 3) AS INTEGER) DESC, c.created_at DESC").all()).results;
   return rows.map(loanOut);
 }
 
