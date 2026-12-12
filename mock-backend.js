@@ -122,6 +122,8 @@
     /* Email verification step: the 6-digit OTP code emailed via Cloudflare. */
     async verifyCode(ticket,code){if(!remote.on)return offline;const data=await fetch('/api/auth/verify',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({ticket,code})}).then(r=>r.json()).catch(()=>offline);if(!data.ok||data.requireSignIn)return data;remote.session=data.user;await pull();this.track(data.created?'sign-up':'sign-in',{role:data.user.role});return data;},
     async resendCode(ticket){if(!remote.on)return offline;return fetch('/api/auth/resend',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})}).then(r=>r.json()).catch(()=>offline);},
+    async forgotPassword(email){if(!remote.on)return offline;return fetch('/api/auth/forgot-password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email})}).then(r=>r.json()).catch(()=>offline);},
+    async resetPassword({email,code,password}){if(!remote.on)return offline;return fetch('/api/auth/reset-password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email,code,password})}).then(r=>r.json()).catch(()=>offline);},
     async savePhone(phone){if(!remote.on)return offline;const res=await mutate('profile.phone',{phone});if(res.ok&&remote.session)remote.session={...remote.session,phone:res.phone};return res;},
     signOut(){if(!remote.on)return;remote.session=null;remote.tasks=[];fetch('/api/auth/sign-out',{method:'POST',credentials:'include'}).then(()=>location.reload());},
     getUsers(){return users().map(publicUser);},

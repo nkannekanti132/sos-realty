@@ -1,20 +1,25 @@
 /**
- * Sign-in and email OTP verification for visitors and admins.
+ * Sign-in, email OTP verification, and password reset for visitors and admins.
  *
  * Email sign-up: creates the user with email_verified = 0 and emails a 6-digit OTP
  *   through Cloudflare Email Service (env.EMAIL binding). Users are blocked from
  *   signing in until their email is verified.
  * Email sign-in: verified users sign in with email + password only (no OTP on every
  *   login). Unverified users are blocked (403) and given a verify / resend flow.
+ * Password reset: forgot-password emails a purpose-scoped 6-digit OTP through
+ *   Cloudflare Email Service without enumerating registered accounts. Completing reset
+ *   atomically consumes the code, updates password_hash, invalidates all existing
+ *   sessions, and marks email_verified = 1 if still unverified.
  * Google / Facebook: the person must share their email address; it becomes their
  *   account email and is marked verified. Phone is optional.
  *
- * Verification codes are cryptographically random (rejection-sampled, no modulo bias),
- * stored as SHA-256 hashes, expire after 10 minutes, allow 5 attempts, are consumed
- * atomically on use, and enforce a 30-second resend cooldown and 6-sends/hour cap per email.
+ * Verification & reset codes are cryptographically random (rejection-sampled, no
+ * modulo bias), stored as domain-separated SHA-256 hashes, expire after 10 minutes,
+ * allow 5 attempts, are consumed atomically on use, and enforce a 30-second cooldown
+ * and 6-sends/hour cap per email.
  *
  * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
- * skip OTP verification while "Demo accounts skip the code" is Yes in Configuration.
+ * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
 import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
 
@@ -34,6 +39,10 @@ export const CODE_MINUTES = 10;
 export const MAX_TRIES = 5;
 export const RESEND_SECONDS = 30;
 export const MAX_PER_HOUR = 6;
+export const PURPOSE_VERIFY_EMAIL = 'verify-email';
+export const PURPOSE_VERIFY_ONLY = 'verify-only';
+export const PURPOSE_PASSWORD_RESET = 'password-reset';
+const isVerifyPurpose = purpose => purpose === PURPOSE_VERIFY_EMAIL || purpose === PURPOSE_VERIFY_ONLY || purpose === 'sign-up';
 
 const DEMO_RE = /@sosrealty\.demo$/i;
 const FB_VERSION = 'v19.0';
@@ -65,6 +74,9 @@ export function signinOptions(env, flags) {
 }
 
 const sha = async s => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))));
+// Domain-separate password-reset hashes from email-verification hashes while allowing verify-only -> verify-email upgrade.
+const otpHashDomain = purpose => (purpose === PURPOSE_PASSWORD_RESET ? PURPOSE_PASSWORD_RESET : PURPOSE_VERIFY_EMAIL);
+const hashOtp = (purpose, ticketId, code) => sha(`${otpHashDomain(purpose)}:${ticketId}:${code}`);
 
 /* Cryptographically random 6-digit code using rejection sampling (zero modulo bias). */
 export function generateOtpCode() {
@@ -105,6 +117,12 @@ export function resolveOtpSender(env, flags) {
   return { fromEmail, fromName };
 }
 
+function validatePassword(password) {
+  if (password.length < 8) return 'Use a password with at least 8 characters.';
+  if (password.length > 200) return 'That password is too long.';
+  return null;
+}
+
 export function buildVerificationEmail(code) {
   const subject = `${code} is your SOS Realty verification code`;
   const text = [
@@ -135,8 +153,37 @@ export function buildVerificationEmail(code) {
   return { subject, text, html };
 }
 
-/* Send an OTP email through Cloudflare Email Service (send_email binding `EMAIL`). */
-export async function sendCloudflareOtpEmail(env, flags, { to, subject, text, html }) {
+export function buildPasswordResetEmail(code) {
+  const subject = `${code} is your SOS Realty password reset code`;
+  const text = [
+    'Hi,',
+    '',
+    'Your SOS Realty password reset code is:',
+    '',
+    `    ${code}`,
+    '',
+    `Enter this code to choose a new password. It expires in ${CODE_MINUTES} minutes.`,
+    '',
+    'If you did not request a password reset, you can safely ignore this email — your password will not change.',
+    '',
+    'SOS Realty Group LLC · Janardhan Vangala'
+  ].join('\n');
+  const html = [
+    '<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f6f4ef;font-family:Arial,Helvetica,sans-serif;color:#0a1830">',
+    '<div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2dccd;border-radius:12px;padding:32px">',
+    '<p style="margin:0 0 8px;font-size:11px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#a8792a">SOS Realty Group LLC</p>',
+    '<h1 style="margin:0 0 16px;font-size:22px;line-height:1.25;color:#0a1830">Reset your password</h1>',
+    '<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#374151">Enter this 6-digit code to reset your SOS Realty password:</p>',
+    `<div style="margin:0 0 20px;padding:18px;background:#f6f4ef;border:1px solid #e2dccd;border-radius:10px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:bold;letter-spacing:0.35em;color:#0a1830">${code}</div>`,
+    `<p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#4b5563">This code expires in ${CODE_MINUTES} minutes. If you did not request a password reset, you can safely ignore this email — your password will not change.</p>`,
+    '<hr style="border:0;border-top:1px solid #e5e7eb;margin:20px 0 12px">',
+    '<p style="margin:0;font-size:12px;color:#6b7280">SOS Realty Group LLC · Janardhan Vangala · (702) 215-1838</p>',
+    '</div></body></html>'
+  ].join('');
+  return { subject, text, html };
+}
+
+function assertCloudflareEmailConfigured(env, flags) {
   if (!env || !env.EMAIL || typeof env.EMAIL.send !== 'function') {
     const err = new Error('Cloudflare Email Service binding (EMAIL) is not configured on this Worker.');
     err.code = 'E_EMAIL_BINDING_MISSING';
@@ -148,6 +195,12 @@ export async function sendCloudflareOtpEmail(env, flags, { to, subject, text, ht
     err.code = 'E_SENDER_NOT_CONFIGURED';
     throw err;
   }
+  return { fromEmail, fromName };
+}
+
+/* Send an OTP email through Cloudflare Email Service (send_email binding `EMAIL`). */
+export async function sendCloudflareOtpEmail(env, flags, { to, subject, text, html }) {
+  const { fromEmail, fromName } = assertCloudflareEmailConfigured(env, flags);
   const res = await env.EMAIL.send({
     from: { email: fromEmail, name: fromName },
     to,
@@ -206,39 +259,46 @@ export function makeAuth(h) {
     return { ok: true };
   }
 
-  /* Send a fresh 6-digit OTP via Cloudflare Email Service and persist it on an existing or new ticket. */
-  async function sendAndPersistOtp(env, { ticketId, userId, email, isNewTicket, purpose = 'verify-email' }) {
+  /* Send a fresh 6-digit OTP via Cloudflare Email Service and persist it scoped by purpose. */
+  async function sendAndPersistOtp(env, { ticketId, userId, email, purpose = PURPOSE_VERIFY_EMAIL, isNewTicket }) {
     const limits = await checkSendLimits(env, email);
     if (!limits.ok) return limits;
     const code = generateOtpCode();
     const flags = await readFlags(env);
-    const { subject, text, html } = buildVerificationEmail(code);
+    const isReset = purpose === PURPOSE_PASSWORD_RESET;
+    const { subject, text, html } = isReset ? buildPasswordResetEmail(code) : buildVerificationEmail(code);
     try {
       await sendCloudflareOtpEmail(env, flags, { to: email, subject, text, html });
     } catch (err) {
       const errorCode = err && typeof err === 'object' && 'code' in err && err.code ? String(err.code) : undefined;
       const errMsg = err && err.message ? err.message : String(err);
       const detail = (errorCode ? `[${errorCode}] ` : '') + errMsg;
-      console.error('[auth] Email verification OTP send failed:', { code: errorCode || null, message: errMsg, to: email });
+      const label = isReset ? 'Password reset OTP' : 'Email verification OTP';
+      console.error(`[auth] ${label} send failed:`, { code: errorCode || null, message: errMsg, to: email });
       await recordErrors(env, flags, [{
-        automation: 'Email verification OTP',
+        automation: label,
         listing: null,
-        message: 'Could not email a verification code to ' + email + ': ' + detail
+        message: 'Could not email a ' + (isReset ? 'password reset' : 'verification') + ' code to ' + email + ': ' + detail
       }]).catch(() => {});
       return {
         status: 503,
         ...(errorCode ? { errorCode } : {}),
-        error: 'We could not email your verification code right now. Please try again in a few minutes, or call (702) 215-1838.'
+        error: 'We could not email your ' + (isReset ? 'password reset' : 'verification') + ' code right now. Please try again in a few minutes, or call (702) 215-1838.'
       };
     }
     const nowIso = isoNow();
     const expiresAt = plusMin(CODE_MINUTES);
-    const codeHash = await sha(ticketId + ':' + code);
+    const codeHash = await hashOtp(purpose, ticketId, code);
+    const invalidatePrior = isReset
+      ? (userId != null
+          ? env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose = ? AND id <> ? AND used = 0').bind(userId, email, PURPOSE_PASSWORD_RESET, ticketId)
+          : env.DB.prepare('UPDATE login_codes SET used = 1 WHERE lower(email) = ? AND purpose = ? AND id <> ? AND used = 0').bind(email, PURPOSE_PASSWORD_RESET, ticketId))
+      : (userId != null
+          ? env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, ?, 'sign-up') AND id <> ? AND used = 0").bind(userId, email, PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY, ticketId)
+          : env.DB.prepare("UPDATE login_codes SET used = 1 WHERE lower(email) = ? AND purpose IN (?, ?, 'sign-up') AND id <> ? AND used = 0").bind(email, PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY, ticketId));
     const stmts = [
       env.DB.prepare('INSERT INTO otp_sends (email, sent_at) VALUES (?, ?)').bind(email, nowIso),
-      userId != null
-        ? env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR email = ?) AND id <> ? AND used = 0').bind(userId, email, ticketId)
-        : env.DB.prepare('UPDATE login_codes SET used = 1 WHERE email = ? AND id <> ? AND used = 0').bind(email, ticketId)
+      invalidatePrior
     ];
     if (isNewTicket) {
       stmts.push(
@@ -248,8 +308,8 @@ export function makeAuth(h) {
       );
     } else {
       stmts.push(
-        env.DB.prepare('UPDATE login_codes SET code_hash = ?, attempts = 0, used = 0, expires_at = ?, sent_at = ? WHERE id = ?')
-          .bind(codeHash, expiresAt, nowIso, ticketId)
+        env.DB.prepare('UPDATE login_codes SET code_hash = ?, attempts = 0, used = 0, expires_at = ?, sent_at = ? WHERE id = ? AND purpose = ?')
+          .bind(codeHash, expiresAt, nowIso, ticketId, purpose)
       );
     }
     await env.DB.batch(stmts);
@@ -263,19 +323,20 @@ export function makeAuth(h) {
     const email = String(user.email || '').trim().toLowerCase();
     const nowIso = isoNow();
     const active = await env.DB.prepare(
-      'SELECT id, purpose FROM login_codes WHERE user_id = ? AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1'
-    ).bind(user.id, nowIso).first();
+      "SELECT id, purpose FROM login_codes WHERE user_id = ? AND purpose IN (?, ?, 'sign-up') AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(user.id, PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY, nowIso).first();
 
-    const purpose = verifyOnly ? 'verify-only' : 'verify-email';
+    const purpose = verifyOnly ? PURPOSE_VERIFY_ONLY : PURPOSE_VERIFY_EMAIL;
     const ticketId = crypto.randomUUID();
     const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true, purpose });
     if (sent.ok) {
       return { ok: true, ticket: sent.ticket, fresh: true, verifyOnly };
     }
-    const canReuseActive = !!(active && (!verifyOnly || active.purpose === 'verify-only'));
+    const canReuseActive = !!(active && (!verifyOnly || active.purpose === PURPOSE_VERIFY_ONLY));
     if (sent.cooldown && canReuseActive) {
-      if (!verifyOnly && active.purpose === 'verify-only') {
-        await env.DB.prepare("UPDATE login_codes SET purpose = 'verify-email' WHERE id = ? AND used = 0").bind(active.id).run();
+      if (!verifyOnly && active.purpose === PURPOSE_VERIFY_ONLY) {
+        await env.DB.prepare('UPDATE login_codes SET purpose = ? WHERE id = ? AND purpose = ? AND used = 0')
+          .bind(PURPOSE_VERIFY_EMAIL, active.id, PURPOSE_VERIFY_ONLY).run();
       }
       return { ok: true, ticket: active.id, fresh: false, retryAfter: sent.retryAfter, verifyOnly };
     }
@@ -297,7 +358,8 @@ export function makeAuth(h) {
     const password = String(body.password || '');
     if (!name) return json({ ok: false, error: 'Enter your name.' }, 400);
     if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
-    if (password.length < 8) return json({ ok: false, error: 'Use a password with at least 8 characters.' }, 400);
+    const pwErr = validatePassword(password);
+    if (pwErr) return json({ ok: false, error: pwErr }, 400);
 
     const existing = await env.DB.prepare('SELECT id, email, password_hash, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
     if (existing) {
@@ -373,7 +435,7 @@ export function makeAuth(h) {
 
     const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: false });
     const ticketId = crypto.randomUUID();
-    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
+    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, purpose: PURPOSE_VERIFY_EMAIL, isNewTicket: true });
     if (!sent.ok) {
       return json({
         ok: false,
@@ -446,14 +508,25 @@ export function makeAuth(h) {
     const code = String(body.code || '').replace(/\D/g, '');
     const nowIso = isoNow();
     if (!t || t.used) return json({ ok: false, expired: true, error: 'This code has already been used or expired. Request a new code.' }, 400);
+    if (!isVerifyPurpose(t.purpose)) {
+      return json({ ok: false, expired: true, error: 'This code is not valid for email verification. Request a new code.' }, 400);
+    }
     if (t.expires_at < nowIso) return json({ ok: false, error: 'That code has expired. Tap "Send a new code".' }, 400);
     if (t.attempts >= MAX_TRIES) return json({ ok: false, error: 'Too many wrong tries. Tap "Send a new code".' }, 429);
 
-    const expectedHash = code.length === 6 ? await sha(t.id + ':' + code) : '';
-    if (code.length !== 6 || !timingSafeEqual(expectedHash, t.code_hash)) {
+    let matched = false;
+    if (code.length === 6) {
+      const expectedHash = await hashOtp(t.purpose, t.id, code);
+      matched = timingSafeEqual(expectedHash, t.code_hash);
+      if (!matched && t.purpose === 'sign-up') {
+        // Legacy pre-domain-separation hash format for in-flight tickets.
+        matched = timingSafeEqual(await sha(t.id + ':' + code), t.code_hash);
+      }
+    }
+    if (!matched) {
       const upd = await env.DB.prepare(
-        'UPDATE login_codes SET attempts = attempts + 1 WHERE id = ? AND used = 0 AND attempts < ?'
-      ).bind(t.id, MAX_TRIES).run();
+        'UPDATE login_codes SET attempts = attempts + 1 WHERE id = ? AND purpose = ? AND used = 0 AND attempts < ?'
+      ).bind(t.id, t.purpose, MAX_TRIES).run();
       if (!upd.meta || upd.meta.changes !== 1) {
         return json({ ok: false, error: 'Too many wrong tries. Tap "Send a new code".' }, 429);
       }
@@ -466,8 +539,8 @@ export function makeAuth(h) {
 
     // Consume atomically so concurrent requests cannot redeem the same code twice.
     const consume = await env.DB.prepare(
-      'UPDATE login_codes SET used = 1 WHERE id = ? AND used = 0 AND attempts < ? AND expires_at >= ?'
-    ).bind(t.id, MAX_TRIES, nowIso).run();
+      'UPDATE login_codes SET used = 1 WHERE id = ? AND purpose = ? AND used = 0 AND attempts < ? AND expires_at >= ?'
+    ).bind(t.id, t.purpose, MAX_TRIES, nowIso).run();
     if (!consume.meta || consume.meta.changes !== 1) {
       return json({ ok: false, expired: true, error: 'This code has already been used or expired. Request a new code.' }, 400);
     }
@@ -478,8 +551,9 @@ export function makeAuth(h) {
         .bind(nowIso, t.user_id).run();
       user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(t.user_id).first();
       if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
-      await env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR email = ?) AND used = 0').bind(user.id, t.email).run();
-      if (t.purpose === 'verify-only') {
+      await env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, ?, 'sign-up') AND used = 0")
+        .bind(user.id, t.email.toLowerCase(), PURPOSE_VERIFY_EMAIL, PURPOSE_VERIFY_ONLY).run();
+      if (t.purpose === PURPOSE_VERIFY_ONLY) {
         const dayAgo = new Date(nowMs() - 86400000).toISOString();
         await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(dayAgo).run().catch(() => {});
         await env.DB.prepare('DELETE FROM otp_sends WHERE sent_at < ?').bind(dayAgo).run().catch(() => {});
@@ -511,6 +585,9 @@ export function makeAuth(h) {
     const ticketId = String(body.ticket || '').trim();
     const t = ticketId ? await env.DB.prepare('SELECT * FROM login_codes WHERE id = ?').bind(ticketId).first() : null;
     if (!t) return json({ ok: false, expired: true, error: 'This verification session has expired. Sign in again to get a new code.' }, 400);
+    if (!isVerifyPurpose(t.purpose)) {
+      return json({ ok: false, expired: true, error: 'This code is not valid for email verification.' }, 400);
+    }
     if (nowMs() - Date.parse(t.created_at) > 3600000) {
       return json({ ok: false, expired: true, error: 'This verification session has expired. Sign in again to get a new code.' }, 400);
     }
@@ -524,7 +601,7 @@ export function makeAuth(h) {
       return json({ ok: false, expired: true, error: 'This verification session has expired. Start again.' }, 400);
     }
 
-    const sent = await sendAndPersistOtp(env, { ticketId: t.id, userId: t.user_id, email: t.email, isNewTicket: false });
+    const sent = await sendAndPersistOtp(env, { ticketId: t.id, userId: t.user_id, email: t.email, purpose: t.purpose, isNewTicket: false });
     if (!sent.ok) {
       return json({
         ok: false,
@@ -534,6 +611,124 @@ export function makeAuth(h) {
       }, sent.status || 400);
     }
     return json({ ok: true, ticket: t.id, sentTo: mask(t.email), minutes: CODE_MINUTES });
+  }
+
+  /* ---------- Password reset (non-enumerating, purpose-scoped) ---------- */
+  async function forgotPassword(env, body) {
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
+
+    // Check email config and per-email rate limits BEFORE looking up the account so responses
+    // never leak whether an email is registered (no status, body, or rate-limit enumeration).
+    const flags = await readFlags(env);
+    try {
+      assertCloudflareEmailConfigured(env, flags);
+    } catch (err) {
+      const errorCode = err && typeof err === 'object' && 'code' in err && err.code ? String(err.code) : undefined;
+      const errMsg = err && err.message ? err.message : String(err);
+      const detail = (errorCode ? `[${errorCode}] ` : '') + errMsg;
+      console.error('[auth] Password reset OTP send failed:', { code: errorCode || null, message: errMsg, to: email });
+      await recordErrors(env, flags, [{
+        automation: 'Password reset OTP',
+        listing: null,
+        message: 'Could not email a password reset code to ' + email + ': ' + detail
+      }]).catch(() => {});
+      return json({
+        ok: false,
+        ...(errorCode ? { emailErrorCode: errorCode } : {}),
+        error: 'We could not email your password reset code right now. Please try again in a few minutes, or call (702) 215-1838.'
+      }, 503);
+    }
+
+    const limits = await checkSendLimits(env, email);
+    if (!limits.ok) {
+      return json({ ok: false, ...(limits.retryAfter ? { retryAfter: limits.retryAfter } : {}), error: limits.error }, limits.status || 429);
+    }
+
+    const user = await env.DB.prepare('SELECT id, email FROM users WHERE lower(email) = ?').bind(email).first();
+    if (user) {
+      const ticketId = crypto.randomUUID();
+      const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, purpose: PURPOSE_PASSWORD_RESET, isNewTicket: true });
+      if (!sent.ok) {
+        return json({
+          ok: false,
+          ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}),
+          ...(sent.errorCode ? { emailErrorCode: sent.errorCode } : {}),
+          error: sent.error
+        }, sent.status || 503);
+      }
+    } else {
+      // Record rate-limit entry for unknown emails too so repeated requests mirror registered accounts.
+      await env.DB.prepare('INSERT INTO otp_sends (email, sent_at) VALUES (?, ?)').bind(email, isoNow()).run();
+    }
+
+    return json({
+      ok: true,
+      sentTo: mask(email),
+      minutes: CODE_MINUTES,
+      message: 'If an account exists for that email, we sent a 6-digit password reset code. Check your inbox.'
+    });
+  }
+
+  async function resetPassword(env, request, body) {
+    const email = String(body.email || '').trim().toLowerCase();
+    const code = String(body.code || '').replace(/\D/g, '');
+    const password = String(body.password || '');
+    if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
+    if (code.length !== 6) return json({ ok: false, error: 'Enter the 6-digit code from the email.' }, 400);
+    const pwErr = validatePassword(password);
+    if (pwErr) return json({ ok: false, error: pwErr }, 400);
+
+    const nowIso = isoNow();
+    const t = await env.DB.prepare(
+      'SELECT * FROM login_codes WHERE lower(email) = ? AND purpose = ? AND used = 0 ORDER BY created_at DESC LIMIT 1'
+    ).bind(email, PURPOSE_PASSWORD_RESET).first();
+    if (!t) return json({ ok: false, error: 'Invalid or expired reset code. Request a new code.' }, 400);
+    if (t.expires_at < nowIso) return json({ ok: false, expired: true, error: 'That reset code has expired. Request a new code.' }, 400);
+    if (t.attempts >= MAX_TRIES) return json({ ok: false, error: 'Too many wrong tries. Request a new reset code.' }, 429);
+
+    const expectedHash = await hashOtp(PURPOSE_PASSWORD_RESET, t.id, code);
+    if (!timingSafeEqual(expectedHash, t.code_hash)) {
+      const upd = await env.DB.prepare(
+        'UPDATE login_codes SET attempts = attempts + 1 WHERE id = ? AND purpose = ? AND used = 0 AND attempts < ?'
+      ).bind(t.id, PURPOSE_PASSWORD_RESET, MAX_TRIES).run();
+      if (!upd.meta || upd.meta.changes !== 1) {
+        return json({ ok: false, error: 'Too many wrong tries. Request a new reset code.' }, 429);
+      }
+      const left = Math.max(0, MAX_TRIES - t.attempts - 1);
+      return json({
+        ok: false,
+        error: left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong tries. Request a new reset code.'
+      }, left > 0 ? 400 : 429);
+    }
+
+    // Consume atomically so concurrent reset attempts cannot redeem the same code twice.
+    const consume = await env.DB.prepare(
+      'UPDATE login_codes SET used = 1 WHERE id = ? AND purpose = ? AND used = 0 AND attempts < ? AND expires_at >= ?'
+    ).bind(t.id, PURPOSE_PASSWORD_RESET, MAX_TRIES, nowIso).run();
+    if (!consume.meta || consume.meta.changes !== 1) {
+      return json({ ok: false, expired: true, error: 'This reset code has already been used or expired. Request a new code.' }, 400);
+    }
+
+    const user = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(t.user_id).first();
+    if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
+
+    const passwordHash = await hashPassword(password);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET password_hash = ?, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?')
+        .bind(passwordHash, nowIso, user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND used = 0').bind(user.id, email)
+    ]);
+
+    const dayAgo = new Date(nowMs() - 86400000).toISOString();
+    await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(dayAgo).run().catch(() => {});
+    await env.DB.prepare('DELETE FROM otp_sends WHERE sent_at < ?').bind(dayAgo).run().catch(() => {});
+    return json(
+      { ok: true, message: 'Your password has been reset. Sign in with your new password.' },
+      200,
+      [setCookie('sos_session', '', 0, true, request)]
+    );
   }
 
   /* ---------- Google and Facebook ---------- */
@@ -622,5 +817,5 @@ export function makeAuth(h) {
     return json({ ok: true, phone });
   }
 
-  return { signIn, signUp, verify, resend, oauthRoute, savePhone };
+  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone };
 }

@@ -688,3 +688,293 @@ test('wrangler.jsonc configures send_email EMAIL binding and OTP_FROM_EMAIL for 
   assert.ok(cfg.previews?.send_email?.some(b => b.name === 'EMAIL'), 'previews.send_email must bind EMAIL');
   assert.equal(cfg.previews?.vars?.OTP_FROM_EMAIL, DEFAULT_OTP_FROM_EMAIL);
 });
+
+test('forgot-password prevents user enumeration (body, status, cooldown, and config errors match)', async () => {
+  const env = createEnv();
+
+  // Register a real verified user (via admin demo seed: buyer@sosrealty.demo is already seeded)
+  const known1 = await api(env, '/api/auth/forgot-password', { body: { email: 'buyer@sosrealty.demo' } });
+  const unknown1 = await api(env, '/api/auth/forgot-password', { body: { email: 'nobody@example.com' } });
+
+  assert.equal(known1.status, 200);
+  assert.equal(unknown1.status, 200);
+  assert.equal(known1.data.ok, true);
+  assert.equal(unknown1.data.ok, true);
+  assert.equal(known1.data.message, unknown1.data.message);
+  assert.equal(known1.data.minutes, unknown1.data.minutes);
+  assert.deepEqual(Object.keys(known1.data).sort(), Object.keys(unknown1.data).sort());
+  assert.equal(known1.data.ticket, undefined, 'Forgot-password must not return a ticket ID');
+
+  // Only the registered user received an email
+  assert.equal(env._sentEmails.length, 1);
+  assert.equal(env._sentEmails[0].to, 'buyer@sosrealty.demo');
+  assert.deepEqual(env._sentEmails[0].from, { email: 'noreply@cherishhomesrealty.com', name: 'SOS Realty' });
+  assert.match(env._sentEmails[0].subject, /^\d{6} is your SOS Realty password reset code$/);
+
+  // Immediate repeat within 30s cooldown returns identical 429 for BOTH registered and unregistered emails
+  const known2 = await api(env, '/api/auth/forgot-password', { body: { email: 'buyer@sosrealty.demo' } });
+  const unknown2 = await api(env, '/api/auth/forgot-password', { body: { email: 'nobody@example.com' } });
+  assert.equal(known2.status, 429);
+  assert.equal(unknown2.status, 429);
+  assert.equal(known2.data.ok, false);
+  assert.equal(unknown2.data.ok, false);
+
+  // Missing EMAIL binding returns uniform 503 + emailErrorCode for both registered and unregistered emails
+  const brokenEnv = createEnv({ EMAIL: null });
+  const bKnown = await api(brokenEnv, '/api/auth/forgot-password', { body: { email: 'buyer@sosrealty.demo' } });
+  const bUnknown = await api(brokenEnv, '/api/auth/forgot-password', { body: { email: 'nobody@example.com' } });
+  assert.equal(bKnown.status, 503);
+  assert.equal(bUnknown.status, 503);
+  assert.equal(bKnown.data.emailErrorCode, 'E_EMAIL_BINDING_MISSING');
+  assert.equal(bUnknown.data.emailErrorCode, 'E_EMAIL_BINDING_MISSING');
+  assert.deepEqual(Object.keys(bKnown.data).sort(), Object.keys(bUnknown.data).sort());
+});
+
+test('password reset updates password, invalidates existing sessions, rejects old password, and rejects code reuse', async () => {
+  const env = createEnv();
+
+  // Sign in as verified seeded user to establish an active session
+  const login1 = await api(env, '/api/auth/sign-in', {
+    body: { email: 'buyer@sosrealty.demo', password: 'Buyer@2026' }
+  });
+  assert.equal(login1.status, 200);
+  const oldSessionCookie = extractCookieHeader(login1.setCookies);
+  assert.ok(hasSessionCookie(login1.setCookies));
+
+  // Confirm old session works before reset
+  const beforeState = await api(env, '/api/state', { method: 'GET', cookieHeader: oldSessionCookie });
+  assert.equal(beforeState.data.user.email, 'buyer@sosrealty.demo');
+
+  // Request password reset code
+  const forgot = await api(env, '/api/auth/forgot-password', { body: { email: 'buyer@sosrealty.demo' } });
+  assert.equal(forgot.status, 200);
+  assert.equal(env._sentEmails.length, 1);
+  const resetCode = extractOtp(env._sentEmails[0]);
+  assert.ok(env._sentEmails[0].html.includes('Reset your password'));
+  assert.ok(env._sentEmails[0].html.includes(resetCode));
+
+  // Short password (<8 chars) is rejected without consuming code
+  const shortPw = await api(env, '/api/auth/reset-password', {
+    body: { email: 'buyer@sosrealty.demo', code: resetCode, password: 'short' }
+  });
+  assert.equal(shortPw.status, 400);
+  assert.equal(shortPw.data.ok, false);
+
+  // Valid reset succeeds
+  const reset = await api(env, '/api/auth/reset-password', {
+    body: { email: 'buyer@sosrealty.demo', code: resetCode, password: 'NewPassword@2026' }
+  });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.data.ok, true);
+
+  // Existing session is invalidated immediately
+  const afterState = await api(env, '/api/state', { method: 'GET', cookieHeader: oldSessionCookie });
+  assert.equal(afterState.data.user, null, 'Existing session must be invalidated on password reset');
+
+  // Reusing the consumed reset code fails
+  const reuse = await api(env, '/api/auth/reset-password', {
+    body: { email: 'buyer@sosrealty.demo', code: resetCode, password: 'AnotherPassword@2026' }
+  });
+  assert.equal(reuse.status, 400);
+  assert.equal(reuse.data.ok, false);
+
+  // Old password is rejected
+  const oldPwIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'buyer@sosrealty.demo', password: 'Buyer@2026' }
+  });
+  assert.equal(oldPwIn.status, 401);
+  assert.equal(oldPwIn.data.ok, false);
+
+  // New password logs in cleanly
+  const newPwIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'buyer@sosrealty.demo', password: 'NewPassword@2026' }
+  });
+  assert.equal(newPwIn.status, 200);
+  assert.equal(newPwIn.data.ok, true);
+  assert.equal(hasSessionCookie(newPwIn.setCookies), true);
+});
+
+test('strict cross-purpose isolation: signup OTP cannot reset password and reset OTP cannot verify signup', async () => {
+  const DB = createD1();
+  await DB.batch([
+    ...AUTOMATION_SCHEMA.map(s => DB.prepare(s)),
+    ...AUTH_SCHEMA.map(s => DB.prepare(s)),
+    DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT,
+      role TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL,
+      google_id TEXT, facebook_id TEXT, email_verified INTEGER NOT NULL DEFAULT 0, email_verified_at TEXT)`),
+    DB.prepare('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL)')
+  ]);
+  const env = createEnv({ DB });
+  let clock = Date.parse('2026-12-12T21:00:00Z');
+  const auth = makeAuth({
+    json: (data, status = 200, cookies = []) => {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      cookies.forEach(c => headers.append('Set-Cookie', c));
+      return new Response(JSON.stringify(data), { status, headers });
+    },
+    cookie: () => '',
+    setCookie: (n, v) => `${n}=${v}; Path=/`,
+    hashPassword: async pw => 'hash:' + pw,
+    checkPassword: async (pw, h) => h === 'hash:' + pw,
+    publicUser: r => ({ id: r.id, email: r.email, emailVerified: !!r.email_verified }),
+    leadFromSignUp: async () => {},
+    testAccountEmails: async () => [],
+    now: () => clock
+  });
+  const req = new Request('https://cherishhomesrealty.com/api/auth/sign-up');
+
+  // 1. User signs up -> receives verify-email OTP
+  const up = await (await auth.signUp(env, req, { name: 'Cross Test', email: 'cross@example.com', password: 'Password123!' })).json();
+  assert.equal(up.ok, true);
+  const verifyCode = extractOtp(env._sentEmails[0]);
+
+  // 2. Attempting to use signup verify-email OTP to reset password MUST fail
+  const crossReset = await auth.resetPassword(env, req, {
+    email: 'cross@example.com',
+    code: verifyCode,
+    password: 'HackedPassword1!'
+  });
+  assert.equal(crossReset.status, 400);
+  assert.equal((await crossReset.json()).ok, false);
+
+  // 2b. Attempting to use a verify-only OTP (from mismatched-password signup retry) to reset password MUST also fail
+  clock += 35 * 1000;
+  const voRes = await auth.signUp(env, req, { name: 'Cross Test', email: 'cross@example.com', password: 'DifferentPassword9!' });
+  assert.equal(voRes.status, 409);
+  const voData = await voRes.json();
+  assert.equal(voData.verifyOnly, true);
+  assert.equal(env._sentEmails.length, 2);
+  const verifyOnlyCode = extractOtp(env._sentEmails[1]);
+  const crossResetVo = await auth.resetPassword(env, req, {
+    email: 'cross@example.com',
+    code: verifyOnlyCode,
+    password: 'HackedPassword2!'
+  });
+  assert.equal(crossResetVo.status, 400);
+  assert.equal((await crossResetVo.json()).ok, false);
+
+  // 3. Advance past cooldown and request a real password reset code
+  clock += 35 * 1000;
+  const forgot = await auth.forgotPassword(env, { email: 'cross@example.com' });
+  assert.equal(forgot.status, 200);
+  assert.equal(env._sentEmails.length, 3);
+  const resetCode = extractOtp(env._sentEmails[2]);
+  const resetRow = await DB.prepare("SELECT id FROM login_codes WHERE email = ? AND purpose = 'password-reset' AND used = 0")
+    .bind('cross@example.com').first();
+  assert.ok(resetRow);
+
+  // 4. Attempting to use the password-reset ticket/code on /api/auth/verify or /api/auth/resend MUST fail,
+  //    and sign-in during cooldown must NOT return or upgrade the password-reset ticket
+  const crossVerify = await auth.verify(env, req, { ticket: resetRow.id, code: resetCode });
+  assert.equal(crossVerify.status, 400);
+  assert.equal((await crossVerify.json()).ok, false);
+
+  const crossResend = await auth.resend(env, { ticket: resetRow.id });
+  assert.equal(crossResend.status, 400);
+  assert.equal((await crossResend.json()).ok, false);
+
+  const duringCooldownIn = await auth.signIn(env, req, { email: 'cross@example.com', password: 'Password123!' });
+  assert.equal(duringCooldownIn.status, 403);
+  const duringCooldownInData = await duringCooldownIn.json();
+  assert.notEqual(duringCooldownInData.ticket, resetRow.id, 'signIn must never reuse a password-reset ticket');
+
+  // 5. Completing password reset on the unverified account marks email_verified = 1 and invalidates stale verification codes
+  const okReset = await auth.resetPassword(env, req, {
+    email: 'cross@example.com',
+    code: resetCode,
+    password: 'ResetPassword1!'
+  });
+  assert.equal(okReset.status, 200);
+  assert.equal((await okReset.json()).ok, true);
+
+  const userRow = await DB.prepare('SELECT email_verified, email_verified_at FROM users WHERE email = ?').bind('cross@example.com').first();
+  assert.equal(userRow.email_verified, 1);
+  assert.ok(userRow.email_verified_at);
+
+  // Stale signup verification codes were also marked used
+  const staleVerify = await auth.verify(env, req, { ticket: up.ticket, code: verifyCode });
+  assert.equal(staleVerify.status, 400);
+  const staleVerifyOnly = await auth.verify(env, req, { ticket: voData.ticket, code: verifyOnlyCode });
+  assert.equal(staleVerifyOnly.status, 400);
+
+  // User can now log in directly with the new password
+  const signedIn = await auth.signIn(env, req, { email: 'cross@example.com', password: 'ResetPassword1!' });
+  assert.equal(signedIn.status, 200);
+  assert.equal((await signedIn.json()).ok, true);
+});
+
+test('password reset enforces attempt cap, expiry, hourly rate limit, and atomic concurrent consumption', async () => {
+  const DB = createD1();
+  await DB.batch([
+    ...AUTOMATION_SCHEMA.map(s => DB.prepare(s)),
+    ...AUTH_SCHEMA.map(s => DB.prepare(s)),
+    DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT,
+      role TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL,
+      google_id TEXT, facebook_id TEXT, email_verified INTEGER NOT NULL DEFAULT 0, email_verified_at TEXT)`),
+    DB.prepare('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL)')
+  ]);
+  await DB.prepare(
+    'INSERT INTO users (id, name, email, password_hash, role, phone, created_at, email_verified, email_verified_at) VALUES (1, ?, ?, ?, ?, ?, ?, 1, ?)'
+  ).bind('Limit User', 'limit@example.com', 'hash:Initial123!', 'user', '', '2026-12-12T20:00:00Z', '2026-12-12T20:00:00Z').run();
+
+  const env = createEnv({ DB });
+  let clock = Date.parse('2026-12-12T22:00:00Z');
+  const auth = makeAuth({
+    json: (data, status = 200, cookies = []) => {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      cookies.forEach(c => headers.append('Set-Cookie', c));
+      return new Response(JSON.stringify(data), { status, headers });
+    },
+    cookie: () => '',
+    setCookie: (n, v) => `${n}=${v}; Path=/`,
+    hashPassword: async pw => 'hash:' + pw,
+    checkPassword: async (pw, h) => h === 'hash:' + pw,
+    publicUser: r => ({ id: r.id, email: r.email }),
+    leadFromSignUp: async () => {},
+    testAccountEmails: async () => [],
+    now: () => clock
+  });
+  const req = new Request('https://cherishhomesrealty.com/api/auth/reset-password');
+
+  // 1. Attempt cap locks out after MAX_TRIES wrong codes
+  assert.equal((await auth.forgotPassword(env, { email: 'limit@example.com' })).status, 200);
+  const code1 = extractOtp(env._sentEmails[0]);
+  const wrong = code1 === '111111' ? '222222' : '111111';
+  for (let i = 0; i < MAX_TRIES; i++) {
+    const r = await auth.resetPassword(env, req, { email: 'limit@example.com', code: wrong, password: 'NewPassword1!' });
+    assert.equal(r.status, i < MAX_TRIES - 1 ? 400 : 429);
+  }
+  const locked = await auth.resetPassword(env, req, { email: 'limit@example.com', code: code1, password: 'NewPassword1!' });
+  assert.equal(locked.status, 429);
+
+  // 2. Expiry rejects code after CODE_MINUTES
+  clock += 35 * 1000;
+  assert.equal((await auth.forgotPassword(env, { email: 'limit@example.com' })).status, 200);
+  const code2 = extractOtp(env._sentEmails[1]);
+  clock += (CODE_MINUTES * 60 + 1) * 1000;
+  const expired = await auth.resetPassword(env, req, { email: 'limit@example.com', code: code2, password: 'NewPassword1!' });
+  assert.equal(expired.status, 400);
+  assert.equal((await expired.json()).expired, true);
+
+  // 3. Exhaust remaining hourly sends up to MAX_PER_HOUR, then verify cap blocks the next one
+  for (let i = 2; i < MAX_PER_HOUR; i++) {
+    clock += 35 * 1000;
+    assert.equal((await auth.forgotPassword(env, { email: 'limit@example.com' })).status, 200);
+  }
+  assert.equal(env._sentEmails.length, MAX_PER_HOUR);
+  clock += 35 * 1000;
+  const capped = await auth.forgotPassword(env, { email: 'limit@example.com' });
+  assert.equal(capped.status, 429);
+
+  // 4. Atomic concurrent reset: strictly one succeeds
+  const latestCode = extractOtp(env._sentEmails[env._sentEmails.length - 1]);
+  const [r1, r2] = await Promise.all([
+    auth.resetPassword(env, req, { email: 'limit@example.com', code: latestCode, password: 'WinnerPassword1!' }),
+    auth.resetPassword(env, req, { email: 'limit@example.com', code: latestCode, password: 'LoserPassword1!' })
+  ]);
+  const [d1, d2] = await Promise.all([r1.json(), r2.json()]);
+  assert.equal([d1, d2].filter(d => d.ok).length, 1);
+  assert.equal([d1, d2].filter(d => !d.ok).length, 1);
+});
