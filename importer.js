@@ -16,7 +16,6 @@ const low = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g,
 const str = v => String(v == null ? '' : v).trim();
 
 import { partnerState } from './partners.js';
-import { renumberRecords } from './record-ids.js';
 
 /* One lead from Lead ID, else email, else first + last name. null = make a new lead from the names. */
 function findLead(leads, r) {
@@ -151,7 +150,5 @@ export async function importRows(env, ctx, payload, run) {
       done(false, { error: err.message || String(err) });
     }
   }
-  // Closed loan IDs follow funding-date order, so re-sort them once the batch is in.
-  if (table === 'closed_loans') await renumberRecords(env, 'closed_loans');
   return json({ ok: true, results });
 }

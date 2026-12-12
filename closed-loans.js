@@ -229,14 +229,12 @@ export async function closedLoansAction(env, ctx, action, payload) {
     const counts = { total, deleting: total - kept, kept };
     if (payload.confirm !== 'DELETE') return json({ ok: true, preview: true, ...counts });
     await env.DB.prepare(`DELETE FROM closed_loans WHERE id NOT IN (${paid})`).run();
-    await renumberRecords(env, 'closed_loans');
     return json({ ok: true, deleted: counts.deleting, ...counts });
   }
   if (action === 'closedloan.delete') {
     const pay = await env.DB.prepare('SELECT id FROM closed_loan_payments WHERE closed_loan_id = ?').bind(String(payload.id || '')).first().catch(() => null);
     if (pay) return json({ ok: false, error: 'This closed loan has a payment record. Delete the payment in Loan payments first.' }, 400);
     await env.DB.prepare('DELETE FROM closed_loans WHERE id = ?').bind(String(payload.id || '')).run();
-    await renumberRecords(env, 'closed_loans');
     return json({ ok: true });
   }
   if (action !== 'closedloan.save') return json({ ok: false, error: 'Unknown action.' }, 400);
@@ -279,9 +277,6 @@ export async function closedLoansAction(env, ctx, action, payload) {
     .bind(id, leadId, ...FIELDS.map(([key]) => r[key]), by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed loan recorded: ${r.address}, $${r.loanAmount.toLocaleString('en-US')} loan, signed ${r.closingDate}.`, 'Closed'));
   await env.DB.batch(stmts);
-  // IDs stay in funding-date order: a new loan or a changed date can move loans to new IDs.
-  // An import re-sorts once at the end of each batch instead of after every row.
-  if (d.imported) return json({ ok: true, id, leadId });
-  const moved = await renumberRecords(env, 'closed_loans');
-  return json({ ok: true, id: moved.get(id) || id, leadId });
+  // IDs are fixed once given: a new loan gets the next number, and nothing is renumbered.
+  return json({ ok: true, id, leadId });
 }
