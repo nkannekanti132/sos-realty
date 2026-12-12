@@ -11,6 +11,7 @@ export const OCCUPANCY_TYPES = ['Primary Residence', 'Second Home', 'Investment 
 export const HOUSE_STRUCTURES = ['Single Family', 'Townhouse', 'Condo', 'PUD', '2-4 Unit', 'Manufactured', 'Other'];
 export const LOAN_CHANNELS = ['NDC', 'Broker', 'Loan Factory'];
 export const RATE_TYPES = ['Fixed', 'ARM'];
+export const YES_NO = ['Yes', 'No'];
 export const COMP_PAID = ['Borrower Paid Comp', 'Lender Comp'];
 
 /* key (API) -> column, kind, and limits. */
@@ -20,7 +21,7 @@ const FIELDS = [
   ['realtor', 'realtor', 'text', 120], ['realtorPhone', 'realtor_phone', 'phone'], ['realtorEmail', 'realtor_email', 'email'],
   ['state', 'state', 'state'], ['city', 'city', 'text', 80], ['county', 'county', 'text', 80], ['zip', 'zip', 'zip'],
   ['address', 'address', 'text', 200], ['interestRate', 'interest_rate', 'rate'],
-  ['salePrice', 'sale_price', 'money'], ['appraisedValue', 'appraised_value', 'money'], ['currentValue', 'current_value', 'money'],
+  ['salePrice', 'sale_price', 'money'], ['appraisedValue', 'appraised_value', 'money'], ['appraisalWaiver', 'appraisal_waiver', 'enum', YES_NO], ['currentValue', 'current_value', 'money'],
   ['downPayment', 'down_payment', 'money'], ['loanAmount', 'loan_amount', 'money'], ['outstandingBalance', 'outstanding_balance', 'money'],
   ['miPayment', 'mi_payment', 'cents'], ['loanType', 'loan_type', 'enum', LOAN_TYPES], ['loanPurpose', 'loan_purpose', 'enum', LOAN_PURPOSES],
   ['occupancy', 'occupancy', 'enum', OCCUPANCY_TYPES], ['structure', 'structure', 'enum', HOUSE_STRUCTURES],
@@ -34,7 +35,7 @@ const LABEL = {
   currentValue: 'Current market value', downPayment: 'Down payment', loanAmount: 'Loan amount', outstandingBalance: 'Outstanding loan amount',
   miPayment: 'MI payment', loanType: 'Loan type', loanPurpose: 'Loan purpose', occupancy: 'Occupancy type', structure: 'House structure',
   loanTerm: 'Loan term', closingDate: 'Closing/signing date', fundingDate: 'Funding date',
-  creditScoreAtClose: 'Credit score as of close date', rateType: 'Fixed/ARM', channel: 'NDC/Broker/Loan Factory', compPaid: 'BPC/LPC paid'
+  creditScoreAtClose: 'Credit score as of close date', rateType: 'Fixed/ARM', appraisalWaiver: 'Appraisal waiver', channel: 'NDC/Broker/Loan Factory', compPaid: 'BPC/LPC paid'
 };
 const NUMERIC = new Set(['money', 'cents', 'rate', 'term', 'score']);
 const COLS = FIELDS.map(f => f[1]);
@@ -137,7 +138,7 @@ function clean(d) {
       if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return { error: `${name} must be a whole number of years, 1 to 50.` };
       v = Number(raw);
     } else if (kind === 'enum') {
-      if (!extra.includes(raw)) return { error: key === 'rateType' ? 'Choose Fixed or ARM.' : `Choose a ${name.toLowerCase()} from the list.` };
+      if (!extra.includes(raw)) return { error: key === 'rateType' ? 'Choose Fixed or ARM.' : key === 'appraisalWaiver' ? 'Appraisal waiver must be Yes or No.' : `Choose a ${name.toLowerCase()} from the list.` };
       v = raw;
     } else if (kind === 'date') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || !realDate(raw) || raw < '1990-01-01') return { error: `Enter a real ${name.toLowerCase()}.` };
