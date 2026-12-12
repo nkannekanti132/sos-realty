@@ -754,6 +754,8 @@ body .site-header .saved-link b[hidden]{display:none}
 .auth-pw button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6}
 .auth-pw button.on,.auth-pw button:hover{color:#0a1830;background:#f1ede3}
 .auth-error{margin:0;padding:10px 12px;border-radius:8px;background:#fdecec;color:#a12828;font-size:13.5px}
+.auth-inline-btn{display:inline-block;margin-top:8px;padding:6px 12px;border:1px solid #a12828;border-radius:6px;background:#fff;color:#a12828;font:600 13px 'DM Sans',sans-serif;cursor:pointer}
+.auth-inline-btn:hover{background:#a12828;color:#fff}
 .auth-submit{width:100%;justify-content:center;height:50px;border-radius:10px!important;font-size:15px!important}
 .auth-switch{margin:4px 0 0;text-align:center;font-size:14px;color:#5b6475}
 .auth-switch button{border:0;background:none;padding:0;color:#a8792a;font:600 14px 'DM Sans',sans-serif;cursor:pointer;text-decoration:underline;text-underline-offset:3px}

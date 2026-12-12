@@ -207,7 +207,7 @@ export function makeAuth(h) {
   }
 
   /* Send a fresh 6-digit OTP via Cloudflare Email Service and persist it on an existing or new ticket. */
-  async function sendAndPersistOtp(env, { ticketId, userId, email, isNewTicket }) {
+  async function sendAndPersistOtp(env, { ticketId, userId, email, isNewTicket, purpose = 'verify-email' }) {
     const limits = await checkSendLimits(env, email);
     if (!limits.ok) return limits;
     const code = generateOtpCode();
@@ -244,7 +244,7 @@ export function makeAuth(h) {
       stmts.push(
         env.DB.prepare(
           'INSERT INTO login_codes (id, purpose, email, user_id, pending, code_hash, attempts, used, expires_at, sent_at, created_at) VALUES (?, ?, ?, ?, NULL, ?, 0, 0, ?, ?, ?)'
-        ).bind(ticketId, 'verify-email', email, userId, codeHash, expiresAt, nowIso, nowIso)
+        ).bind(ticketId, purpose, email, userId, codeHash, expiresAt, nowIso, nowIso)
       );
     } else {
       stmts.push(
@@ -256,28 +256,37 @@ export function makeAuth(h) {
     return { ok: true, ticket: ticketId };
   }
 
-  /* Issue a fresh verification ticket for an unverified user, or reuse their active ticket during cooldown. */
-  async function issueOrReuseVerification(env, user) {
+  /* Issue a fresh verification ticket for an unverified user, or reuse their active ticket during cooldown.
+   * When verifyOnly is true (caller did not prove the account password), never issue or expose a
+   * session-granting ticket: completing a verify-only ticket verifies the email without starting a session. */
+  async function issueOrReuseVerification(env, user, { verifyOnly = false } = {}) {
     const email = String(user.email || '').trim().toLowerCase();
     const nowIso = isoNow();
     const active = await env.DB.prepare(
-      'SELECT id FROM login_codes WHERE user_id = ? AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1'
+      'SELECT id, purpose FROM login_codes WHERE user_id = ? AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1'
     ).bind(user.id, nowIso).first();
 
+    const purpose = verifyOnly ? 'verify-only' : 'verify-email';
     const ticketId = crypto.randomUUID();
-    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
+    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true, purpose });
     if (sent.ok) {
-      return { ok: true, ticket: sent.ticket, fresh: true };
+      return { ok: true, ticket: sent.ticket, fresh: true, verifyOnly };
     }
-    if (sent.cooldown && active) {
-      return { ok: true, ticket: active.id, fresh: false, retryAfter: sent.retryAfter };
+    const canReuseActive = !!(active && (!verifyOnly || active.purpose === 'verify-only'));
+    if (sent.cooldown && canReuseActive) {
+      if (!verifyOnly && active.purpose === 'verify-only') {
+        await env.DB.prepare("UPDATE login_codes SET purpose = 'verify-email' WHERE id = ? AND used = 0").bind(active.id).run();
+      }
+      return { ok: true, ticket: active.id, fresh: false, retryAfter: sent.retryAfter, verifyOnly };
     }
     return {
       ok: false,
       status: sent.status,
       error: sent.error,
+      ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}),
       ...(sent.errorCode ? { errorCode: sent.errorCode } : {}),
-      ...(active ? { ticket: active.id } : {})
+      ...(canReuseActive ? { ticket: active.id } : {}),
+      verifyOnly
     };
   }
 
@@ -295,10 +304,12 @@ export function makeAuth(h) {
       if (existing.email_verified) {
         return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' }, 409);
       }
-      // If the same person retries Create account after a failed email send or closed tab,
-      // resume verification cleanly once their password matches (never overwriting an existing password).
-      if (existing.password_hash && (await checkPassword(password, existing.password_hash))) {
-        const resumed = await issueOrReuseVerification(env, existing);
+      // Never overwrite an existing unverified account's password. If the submitted password matches,
+      // resume full sign-up verification; otherwise send a verify-only code that verifies email
+      // ownership without granting a session (the user signs in with their original password next).
+      const passwordMatches = !!(existing.password_hash && (await checkPassword(password, existing.password_hash)));
+      if (passwordMatches) {
+        const resumed = await issueOrReuseVerification(env, existing, { verifyOnly: false });
         if (resumed.ok) {
           return json({
             ok: true,
@@ -319,12 +330,35 @@ export function makeAuth(h) {
           error: resumed.error
         }, resumed.status || 503);
       }
+      const resumed = await issueOrReuseVerification(env, existing, { verifyOnly: true });
+      if (resumed.ok) {
+        return json({
+          ok: false,
+          code: 'EMAIL_NOT_VERIFIED',
+          needsVerification: true,
+          needCode: true,
+          verifyOnly: true,
+          ticket: resumed.ticket,
+          sentTo: mask(email),
+          minutes: CODE_MINUTES,
+          ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {}),
+          error: resumed.fresh
+            ? `An account with that email is waiting for email verification. We sent a 6-digit code to ${mask(email)} — enter it below to verify your email, then sign in with the password you originally chose. (Your password was not changed.)`
+            : `An account with that email is waiting for email verification. Enter the 6-digit code sent to ${mask(email)}, or request a new one in ${resumed.retryAfter}s. Your password was not changed.`
+        }, 409);
+      }
       return json({
         ok: false,
         code: 'EMAIL_NOT_VERIFIED',
         needsVerification: true,
-        error: 'An account with that email is waiting for email verification. Sign in with the password you chose to get a verification code.'
-      }, 409);
+        verifyOnly: true,
+        ...(resumed.ticket ? { needCode: true, ticket: resumed.ticket, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
+        ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {}),
+        ...(resumed.errorCode ? { emailErrorCode: resumed.errorCode } : {}),
+        error: resumed.status === 503
+          ? resumed.error
+          : 'An account with that email is waiting for email verification. Sign in with the password you chose to get a verification code.'
+      }, resumed.status === 503 ? 503 : 409);
     }
 
     const flags = await readFlags(env);
@@ -445,6 +479,18 @@ export function makeAuth(h) {
       user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(t.user_id).first();
       if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
       await env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR email = ?) AND used = 0').bind(user.id, t.email).run();
+      if (t.purpose === 'verify-only') {
+        const dayAgo = new Date(nowMs() - 86400000).toISOString();
+        await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(dayAgo).run().catch(() => {});
+        await env.DB.prepare('DELETE FROM otp_sends WHERE sent_at < ?').bind(dayAgo).run().catch(() => {});
+        return json({
+          ok: true,
+          verified: true,
+          requireSignIn: true,
+          email: user.email,
+          message: 'Your email is verified! Sign in below with the password you originally chose.'
+        });
+      }
     } else if (t.purpose === 'sign-up') {
       // Backwards compatibility for in-flight pre-migration sign-up tickets.
       const p = JSON.parse(t.pending || '{}');

@@ -462,16 +462,8 @@ test('missing EMAIL binding returns 503 with errorCode, logs automation error, a
   assert.ok(errRow);
   assert.match(errRow.message, /E_EMAIL_BINDING_MISSING/);
 
-  // Retrying Create account with a different password does NOT overwrite password or issue an OTP
-  const fixedEnv = createEnv({ DB });
-  const wrongPwRetry = await api(fixedEnv, '/api/auth/sign-up', {
-    body: { name: 'Attacker', email: 'nomail@example.com', password: 'DifferentPassword99!' }
-  });
-  assert.equal(wrongPwRetry.status, 409);
-  assert.equal(wrongPwRetry.data.code, 'EMAIL_NOT_VERIFIED');
-  assert.equal(fixedEnv._sentEmails.length, 0);
-
   // Once EMAIL binding is present, retrying Create account with the same email + password sends OTP and returns ticket
+  const fixedEnv = createEnv({ DB });
   const retry = await api(fixedEnv, '/api/auth/sign-up', {
     body: { name: 'No Mail', email: 'nomail@example.com', password: 'Password123!' }
   });
@@ -481,7 +473,7 @@ test('missing EMAIL binding returns 503 with errorCode, logs automation error, a
   assert.ok(retry.data.ticket);
   assert.equal(fixedEnv._sentEmails.length, 1);
 
-  // Completing verification works cleanly
+  // Completing verification works cleanly and signs the user in
   const code = extractOtp(fixedEnv._sentEmails[0]);
   const ver = await api(fixedEnv, '/api/auth/verify', {
     body: { ticket: retry.data.ticket, code }
@@ -489,6 +481,132 @@ test('missing EMAIL binding returns 503 with errorCode, logs automation error, a
   assert.equal(ver.status, 200);
   assert.equal(ver.data.ok, true);
   assert.equal(ver.data.user.emailVerified, true);
+  assert.equal(hasSessionCookie(ver.setCookies), true);
+});
+
+test('mismatched-password signup retry for unverified account sends verify-only OTP without overwriting password or granting a session', async () => {
+  const DB = createD1();
+  const brokenEnv = createEnv({ DB, EMAIL: null });
+
+  // Attempt #1 created unverified account with original password, email failed
+  const first = await api(brokenEnv, '/api/auth/sign-up', {
+    body: { name: 'Nikhil', email: 'nkannekanti9@gmail.com', password: 'OriginalPassword1!' }
+  });
+  assert.equal(first.status, 503);
+
+  // Attempt #2 with a DIFFERENT password still sends an OTP and opens verify-only code entry
+  const env = createEnv({ DB });
+  const retry = await api(env, '/api/auth/sign-up', {
+    body: { name: 'Nikhil', email: 'nkannekanti9@gmail.com', password: 'DifferentPassword2!' }
+  });
+  assert.equal(retry.status, 409);
+  assert.equal(retry.data.code, 'EMAIL_NOT_VERIFIED');
+  assert.equal(retry.data.needCode, true);
+  assert.equal(retry.data.verifyOnly, true);
+  assert.ok(retry.data.ticket);
+  assert.equal(hasSessionCookie(retry.setCookies), false);
+  assert.equal(env._sentEmails.length, 1);
+
+  // Verifying the verify-only ticket marks email verified WITHOUT creating a session
+  const code = extractOtp(env._sentEmails[0]);
+  const ver = await api(env, '/api/auth/verify', {
+    body: { ticket: retry.data.ticket, code }
+  });
+  assert.equal(ver.status, 200);
+  assert.equal(ver.data.ok, true);
+  assert.equal(ver.data.verified, true);
+  assert.equal(ver.data.requireSignIn, true);
+  assert.equal(hasSessionCookie(ver.setCookies), false, 'verify-only must never set a session cookie');
+
+  // Mismatched password did NOT overwrite the stored password
+  const badIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'nkannekanti9@gmail.com', password: 'DifferentPassword2!' }
+  });
+  assert.equal(badIn.status, 401);
+  assert.equal(hasSessionCookie(badIn.setCookies), false);
+
+  // Original password now signs straight in cleanly
+  const goodIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'nkannekanti9@gmail.com', password: 'OriginalPassword1!' }
+  });
+  assert.equal(goodIn.status, 200);
+  assert.equal(goodIn.data.ok, true);
+  assert.equal(goodIn.data.user.emailVerified, true);
+  assert.equal(hasSessionCookie(goodIn.setCookies), true);
+});
+
+test('cooldown isolation: mismatched password cannot expose active session ticket, and matching sign-in upgrades verify-only ticket', async () => {
+  const DB = createD1();
+  await DB.batch([
+    ...AUTOMATION_SCHEMA.map(s => DB.prepare(s)),
+    ...AUTH_SCHEMA.map(s => DB.prepare(s)),
+    DB.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT,
+      role TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL,
+      google_id TEXT, facebook_id TEXT, email_verified INTEGER NOT NULL DEFAULT 0, email_verified_at TEXT)`),
+    DB.prepare('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL)')
+  ]);
+  const env = createEnv({ DB });
+  let clock = Date.parse('2026-12-12T20:00:00Z');
+  const auth = makeAuth({
+    json: (data, status = 200, cookies = []) => {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      cookies.forEach(c => headers.append('Set-Cookie', c));
+      return new Response(JSON.stringify(data), { status, headers });
+    },
+    cookie: () => '',
+    setCookie: (n, v) => `${n}=${v}; Path=/`,
+    hashPassword: async pw => 'hash:' + pw,
+    checkPassword: async (pw, h) => h === 'hash:' + pw,
+    publicUser: r => ({ id: r.id, email: r.email, emailVerified: !!r.email_verified }),
+    leadFromSignUp: async () => {},
+    testAccountEmails: async () => [],
+    now: () => clock
+  });
+  const req = new Request('https://cherishhomesrealty.com/api/auth/sign-up');
+
+  // 1) Owner signs up -> active verify-email ticket created
+  const up = await (await auth.signUp(env, req, { name: 'Owner', email: 'owner@example.com', password: 'OwnerPassword1!' })).json();
+  assert.equal(up.ok, true);
+  assert.ok(up.ticket);
+
+  // 2) 5s later (during cooldown), mismatched password MUST NOT receive the owner's verify-email ticket
+  clock += 5 * 1000;
+  const wrongRes = await auth.signUp(env, req, { name: 'Other', email: 'owner@example.com', password: 'WrongPassword2!' });
+  assert.equal(wrongRes.status, 409);
+  const wrongData = await wrongRes.json();
+  assert.equal(wrongData.code, 'EMAIL_NOT_VERIFIED');
+  assert.equal(wrongData.ticket, undefined, 'Must not expose session-granting ticket to mismatched password');
+
+  // 3) Past cooldown, mismatched password gets a fresh verify-only ticket; resending stays verify-only
+  clock += 40 * 1000;
+  const voRes = await auth.signUp(env, req, { name: 'Other', email: 'owner@example.com', password: 'WrongPassword2!' });
+  assert.equal(voRes.status, 409);
+  const voData = await voRes.json();
+  assert.equal(voData.needCode, true);
+  assert.equal(voData.verifyOnly, true);
+  assert.ok(voData.ticket);
+
+  clock += 40 * 1000;
+  const resent = await auth.resend(env, { ticket: voData.ticket });
+  assert.equal(resent.status, 200);
+  const resentCode = extractOtp(env._sentEmails[env._sentEmails.length - 1]);
+
+  // 4) 5s later (during cooldown), real owner signs in with CORRECT password -> reuses & upgrades ticket to sign in
+  clock += 5 * 1000;
+  const inRes = await auth.signIn(env, req, { email: 'owner@example.com', password: 'OwnerPassword1!' });
+  assert.equal(inRes.status, 403);
+  const inData = await inRes.json();
+  assert.equal(inData.code, 'EMAIL_NOT_VERIFIED');
+  assert.equal(inData.needCode, true);
+  assert.equal(inData.ticket, voData.ticket);
+
+  const verRes = await auth.verify(env, req, { ticket: inData.ticket, code: resentCode });
+  assert.equal(verRes.status, 200);
+  const verData = await verRes.json();
+  assert.equal(verData.ok, true);
+  assert.equal(verData.user.emailVerified, true);
+  assert.ok(verRes.headers.get('set-cookie')?.includes('sos_session='), 'Upgraded sign-in ticket should establish session');
 });
 
 test('blocked sign-in after expiry issues fresh OTP, invalidates old ticket, and concurrent verify consumes atomically', async () => {
