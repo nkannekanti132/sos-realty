@@ -504,13 +504,15 @@
       <label>Lender<input name="lender" list="chLenders" maxlength="120" value="${v('lender')}" ${loanDis}></label><datalist id="chLenders">${uniq(c=>c.lender).map(b=>`<option value="${esc(b)}">`).join('')}</datalist>
       
       </div><p class="adm-muted ch-note">Loan fields are cleared for cash purchases. Saving moves the lead’s stage to Closed.</p><div class="crm-form-foot"><button class="adm-mini">${cur?'Save changes':'Add closed home'}</button></div></form>`;}
+  function chBody(){return A.chView==='insights'?chStats():chRows();}
   function admClosed(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Closed homes are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const all=MockAPI.getClosed(),years=[...new Set(all.map(c=>c.year).filter(Boolean))].sort((a,b)=>b-a);
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
-    return `<div class="crm-top"><form class="adm-filters crm-filters" id="admClosedFilters" onsubmit="return false"><label class="adm-search"><input name="chQ" value="${esc(A.chQ)}" placeholder="Search name, address, builder, lender, lead ID…" aria-label="Search closed homes"></label>${sel('chYear','Any year',years)}${sel('chFin','Any financing',MockAPI.CLOSED_FINANCING)}</form>
+    return `<div class="crm-top"><form class="adm-filters crm-filters" id="admClosedFilters" onsubmit="return false"><label class="adm-search"><input name="chQ" value="${esc(A.chQ)}" placeholder="Search name, address, builder, lender, lead ID…" aria-label="Search closed homes"></label>${sel('chYear','Any year',years)}${sel('chFin','Any financing',MockAPI.CLOSED_FINANCING)}<div class="adm-range cl-view" role="group" aria-label="Closed homes view">${[['list','List'],['insights','Insights']].map(([v,l])=>`<button type="button" data-action="ch-view" data-view="${v}" class="${(A.chView||'list')===v?'on':''}" aria-pressed="${(A.chView||'list')===v}">${l}</button>`).join('')}</div></form>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="ch-edit" data-id="new">+ Add closed home</button>${imButton('closed_homes')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_homes">Export CSV</button></div></div>
-      ${imPanel('closed_homes')}${chForm()}<div id="chResults">${chRows()}</div>`;}
+      ${imPanel('closed_homes')}${chForm()}<div id="chResults">${chBody()}</div>`;}
   async function chDo(action,t){const id=t.dataset.id;
+    if(action==='ch-view'){A.chView=t.dataset.view;paint();return true;}
     if(action==='ch-edit'){A.closedEdit=id;if(id!=='new')A.closedPrefill=null;paint();setTimeout(()=>{const f=$('#admClosedForm');(f?.elements.leadId)?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
     if(action==='ch-cancel'){A.closedEdit=null;A.closedPrefill=null;paint();return true;}
     if(action==='ch-del'){const c=MockAPI.getClosed().find(x=>x.id===id);if(!confirm(`Delete the closed home at ${c?.address||'this address'}? This cannot be undone. The lead is kept.`))return true;const res=await MockAPI.deleteClosed(id);feedback(res&&res.ok===false?res.error:'Closed home deleted.');if(A.closedEdit===id)A.closedEdit=null;paint();return true;}
@@ -520,7 +522,7 @@
     const res=await MockAPI.saveClosed(d);if(res&&res.ok===false){feedback(res.error||'Not saved.');return;}
     A.closedEdit=null;A.closedPrefill=null;feedback(d.leadId?'Closed home saved.':'Closed home saved, and a new lead was created for it.');paint();}
   function chInput(e){const el=e.target;
-    const ff=el.closest('#admClosedFilters');if(ff&&el.name in A){A[el.name]=el.value;const r=$('#chResults');if(r)r.innerHTML=chRows();return true;}
+    const ff=el.closest('#admClosedFilters');if(ff&&el.name in A){A[el.name]=el.value;const r=$('#chResults');if(r)r.innerHTML=chBody();return true;}
     const f=el.closest('#admClosedForm');if(!f)return false;
     if(el.name==='leadId'&&e.type==='change'){const l=(MockAPI.getLeads()||[]).find(x=>x.id===el.value);['firstName','lastName'].forEach(k=>{const i=f.elements[k];i.disabled=!!l;i.value=l?(l[k]||''):'';});return true;}
     if(el.name==='financing'&&e.type==='change'){const cash=el.value==='Cash';['noteRate','buydown','loanTerm','rateType','lender'].forEach(k=>{const i=f.elements[k];i.disabled=cash;if(cash)i.value='';});return true;}
@@ -594,40 +596,52 @@
         <td class="adm-edit-col cl-nowrap"><button type="button" class="adm-mini" data-action="cl-edit" data-id="${esc(c.id)}">Edit</button> <button type="button" class="adm-mini ghost" data-action="lp-for-loan" data-id="${esc(c.id)}" title="Compensation and payments for this closed loan">Payment</button> <button type="button" class="adm-link danger" data-action="cl-del" data-id="${esc(c.id)}">Delete</button></td></tr>`).join('')||`<tr><td colspan="${CL_COLS.length+4}" class="adm-empty">${all.length?'No closed loans match these filters.':'No closed loans yet. Use + Add closed loan to record one.'}</td></tr>`}
       </tbody></table></div>`;}
   function clBody(){return A.clView==='insights'?clStats():clRows();}
-  /* Insights: closed loans grouped several ways, using the same search and filters as the list. */
-  function clStats(){const ls=clFiltered(),all=MockAPI.getClosedLoans();
-    if(!ls.length)return `<p class="crm-empty big">${all.length?'No closed loans match these filters.':'No closed loans yet. Import or add closed loans to see insights.'}</p>`;
-    const amt=c=>Number(c.loanAmount)||0,vol=ls.reduce((t,c)=>t+amt(c),0),avg=a=>a.length?a.reduce((t,x)=>t+x,0)/a.length:null;
-    const rates=ls.map(c=>c.interestRate).filter(r=>r!=null),r2=n=>n==null?'—':n.toFixed(3).replace(/0+$/,'').replace(/\.$/,'')+'%';
+  /* Insights: records grouped several ways, using the same search and filters as the list. Shared by
+     Closed loans and Closed homes. o: amt (dollars per record), rate (percent or null), year, words, cards. */
+  function insightsView(ls,all,o){const w=o.words;
+    if(!ls.length)return `<p class="crm-empty big">${all.length?`No ${w.plural} match these filters.`:`No ${w.plural} yet. Import or add ${w.plural} to see insights.`}</p>`;
+    const amt=c=>Number(o.amt(c))||0,vol=ls.reduce((t,c)=>t+amt(c),0),avg=a=>a.length?a.reduce((t,x)=>t+x,0)/a.length:null;
+    const rateOf=c=>{const r=o.rate(c);return r==null||r===''?null:Number(r);};
+    const rates=ls.map(rateOf).filter(r=>r!=null),r2=n=>n==null?'—':n.toFixed(3).replace(/0+$/,'').replace(/\.$/,'')+'%';
     const short=n=>n>=1e6?'$'+(n/1e6).toFixed(n>=1e8?0:1).replace(/\.0$/,'')+'M':n>=1e3?'$'+Math.round(n/1e3)+'K':usd(n);
-    const yearOf=c=>c.year||(String(c.closingDate||'').slice(0,4))||'';
-    const band=r=>{if(r==null)return '';const lo=Math.floor(r*2)/2;return `${lo.toFixed(2)}–${(lo+0.49).toFixed(2)}%`;};
     const group=(fn,order)=>{const m=new Map();for(const c of ls){const k=String(fn(c)??'').trim()||'Not set';if(!m.has(k))m.set(k,[]);m.get(k).push(c);}
-      const rows=[...m].map(([k,cs])=>({k,n:cs.length,vol:cs.reduce((t,c)=>t+amt(c),0),rate:avg(cs.map(c=>c.interestRate).filter(r=>r!=null))}));
+      const rows=[...m].map(([k,cs])=>({k,n:cs.length,vol:cs.reduce((t,c)=>t+amt(c),0),priced:cs.filter(c=>amt(c)>0).length,rate:avg(cs.map(rateOf).filter(r=>r!=null))}));
       const ns=r=>r.k==='Not set'?1:0;
       if(order==='key-desc')rows.sort((a,b)=>ns(a)-ns(b)||b.k.localeCompare(a.k));else if(order==='key')rows.sort((a,b)=>ns(a)-ns(b)||a.k.localeCompare(b.k,undefined,{numeric:true}));else if(Array.isArray(order))rows.sort((a,b)=>ns(a)-ns(b)||((order.indexOf(a.k)+1||99)-(order.indexOf(b.k)+1||99))||b.vol-a.vol);else rows.sort((a,b)=>ns(a)-ns(b)||b.vol-a.vol||b.n-a.n);
       return rows;};
     const card=(title,rows,label,wide)=>{const top=Math.max(...rows.map(r=>r.vol),1);
       return `<section class="crm-panel cl-ins-card${wide?' wide':''}"><header><h3>${title}</h3><span class="adm-muted">${rows.filter(r=>r.k!=='Not set').length} ${rows.length===1?'group':'groups'}</span></header>
-      <div class="cl-ins-scroll"><table class="adm-table cl-ins-table"><thead><tr><th>${label}</th><th class="cl-num">Loans</th><th class="cl-num">Volume</th><th>Share of volume</th><th class="cl-num">Avg loan</th><th class="cl-num">Avg rate</th></tr></thead><tbody>
-      ${rows.map(r=>`<tr${r.k==='Not set'?' class="cl-ins-unset"':''}><td>${esc(r.k)}</td><td class="cl-num">${r.n}</td><td class="cl-num">${usd(r.vol)}</td><td><span class="cl-ins-share"><span class="cl-ins-bar"><i style="width:${Math.max(r.vol/top*100,r.vol?2:0).toFixed(1)}%"></i></span><small>${vol?Math.round(r.vol/vol*1000)/10:0}%</small></span></td><td class="cl-num">${usd(r.n?r.vol/r.n:0)}</td><td class="cl-num">${r2(r.rate)}</td></tr>`).join('')}
+      <div class="cl-ins-scroll"><table class="adm-table cl-ins-table"><thead><tr><th>${label}</th><th class="cl-num">${w.count}</th><th class="cl-num">Volume</th><th>Share of volume</th><th class="cl-num">${w.avgAmt}</th><th class="cl-num">${w.avgRate}</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr${r.k==='Not set'?' class="cl-ins-unset"':''}><td>${esc(r.k)}</td><td class="cl-num">${r.n}</td><td class="cl-num">${usd(r.vol)}</td><td><span class="cl-ins-share"><span class="cl-ins-bar"><i style="width:${Math.max(r.vol/top*100,r.vol?2:0).toFixed(1)}%"></i></span><small>${vol?Math.round(r.vol/vol*1000)/10:0}%</small></span></td><td class="cl-num">${r.priced?usd(r.vol/r.priced):'—'}</td><td class="cl-num">${r2(r.rate)}</td></tr>`).join('')}
       </tbody></table></div></section>`;};
-    const years=group(yearOf,'key'),ytop=Math.max(...years.filter(r=>r.k!=='Not set').map(r=>r.vol),1);
-    const chart=`<section class="crm-panel cl-ins-card wide"><header><h3>Loan volume by year</h3><span class="adm-muted">Closing/signing date</span></header><div class="cl-ins-chart">
-      ${years.filter(r=>r.k!=='Not set').map(r=>`<div class="cl-ins-col" title="${esc(r.k)}: ${r.n} loan${r.n===1?'':'s'}, ${usd(r.vol)}"><b>${short(r.vol)}</b><span style="height:${Math.max(r.vol/ytop*100,2).toFixed(1)}%"></span><em>${esc(r.k)}</em><small>${r.n}</small></div>`).join('')}</div></section>`;
-    return `<div class="ch-kpis"><div><span>CLOSED LOANS</span><b>${ls.length}</b>${ls.length<all.length?`<small>of ${all.length}</small>`:''}</div><div><span>LOAN VOLUME</span><b>${usd(vol)}</b></div><div><span>AVERAGE LOAN</span><b>${usd(vol/ls.length)}</b></div><div><span>AVERAGE RATE</span><b>${r2(avg(rates))}</b></div></div>
-      <p class="adm-muted cl-ins-note">Uses the search and filters above. Volume is the loan amount at closing. Average rate is the note rate.</p>
+    const years=group(o.year,'key'),ytop=Math.max(...years.filter(r=>r.k!=='Not set').map(r=>r.vol),1),priced=ls.filter(c=>amt(c)>0).length;
+    const chart=`<section class="crm-panel cl-ins-card wide"><header><h3>${w.chart}</h3><span class="adm-muted">${w.dateName}</span></header><div class="cl-ins-chart">
+      ${years.filter(r=>r.k!=='Not set').map(r=>`<div class="cl-ins-col" title="${esc(r.k)}: ${r.n} ${r.n===1?w.one:w.plural}, ${usd(r.vol)}"><b>${short(r.vol)}</b><span style="height:${Math.max(r.vol/ytop*100,2).toFixed(1)}%"></span><em>${esc(r.k)}</em><small>${r.n}</small></div>`).join('')}</div></section>`;
+    return `<div class="ch-kpis"><div><span>${w.kCount}</span><b>${ls.length}</b>${ls.length<all.length?`<small>of ${all.length}</small>`:''}</div><div><span>${w.kVol}</span><b>${usd(vol)}</b></div><div><span>${w.kAvg}</span><b>${priced?usd(vol/priced):'—'}</b></div><div><span>${w.kRate}</span><b>${r2(avg(rates))}</b></div></div>
+      <p class="adm-muted cl-ins-note">Uses the search and filters above. ${w.note}</p>
       <div class="cl-ins-grid">${chart}
-      ${card('By year',group(yearOf,'key-desc'),'Year')}
-      ${card('By state',group(c=>c.state),'State')}
-      ${card('By loan officer',group(c=>c.loanOfficer),'Loan officer')}
-      ${card('By company',group(c=>c.company),'Company')}
-      ${card('By lender',group(c=>c.lender),'Lender')}
-      ${card('By loan purpose',group(c=>c.loanPurpose,MockAPI.LOAN_PURPOSES||[]),'Loan purpose')}
-      ${card('By occupancy type',group(c=>c.occupancy,MockAPI.OCCUPANCY_TYPES||[]),'Occupancy')}
-      ${card('By interest rate',group(c=>band(c.interestRate),'key'),'Interest rate')}
-      ${ls.some(c=>c.newConstruction==='Yes'||c.builderName)?card('By builder (new construction)',group(c=>c.builderName||(c.newConstruction==='Yes'?'':'Not new construction')),'Builder'):''}
+      ${card('By year',group(o.year,'key-desc'),'Year')}
+      ${o.cards.filter(Boolean).map(([t,fn,label,order])=>card(t,group(fn,order),label)).join('')}
       </div>`;}
+  const rateBand=r=>{if(r==null||r==='')return '';const lo=Math.floor(Number(r)*2)/2;return `${lo.toFixed(2)}–${(lo+0.49).toFixed(2)}%`;};
+  function clStats(){const ls=clFiltered();
+    return insightsView(ls,MockAPI.getClosedLoans(),{amt:c=>c.loanAmount,rate:c=>c.interestRate,year:c=>c.year||String(c.closingDate||'').slice(0,4),
+      words:{one:'loan',plural:'closed loans',count:'Loans',avgAmt:'Avg loan',avgRate:'Avg rate',kCount:'CLOSED LOANS',kVol:'LOAN VOLUME',kAvg:'AVERAGE LOAN',kRate:'AVERAGE RATE',chart:'Loan volume by year',dateName:'Closing/signing date',note:'Volume is the loan amount at closing. Average rate is the note rate.'},
+      cards:[['By state',c=>c.state,'State'],['By loan officer',c=>c.loanOfficer,'Loan officer'],['By company',c=>c.company,'Company'],['By lender',c=>c.lender,'Lender'],
+        ['By loan purpose',c=>c.loanPurpose,'Loan purpose',MockAPI.LOAN_PURPOSES||[]],['By occupancy type',c=>c.occupancy,'Occupancy',MockAPI.OCCUPANCY_TYPES||[]],['By interest rate',c=>rateBand(c.interestRate),'Interest rate','key'],
+        ls.some(c=>c.newConstruction==='Yes'||c.builderName)?['By builder (new construction)',c=>c.builderName||(c.newConstruction==='Yes'?'':'Not new construction'),'Builder']:null]});}
+  function chStats(){const ls=chFiltered();
+    const PRICE=[[300000,'Under $300K'],[400000,'$300K–$399K'],[500000,'$400K–$499K'],[750000,'$500K–$749K'],[1000000,'$750K–$999K'],[Infinity,'$1M and up']];
+    const priceBand=p=>p==null||p===''?'':PRICE.find(([max])=>Number(p)<max)[1];
+    const zip=a=>(String(a||'').match(/\b(\d{5})(?:-\d{4})?\s*$/)||[])[1]||'';
+    return insightsView(ls,MockAPI.getClosed(),{amt:c=>c.salePrice,rate:c=>c.financing==='Cash'?null:c.noteRate,year:c=>String(c.closeDate||'').slice(0,4),
+      words:{one:'home',plural:'closed homes',count:'Homes',avgAmt:'Avg price',avgRate:'Avg note rate',kCount:'CLOSINGS',kVol:'SALES VOLUME',kAvg:'AVERAGE PRICE',kRate:'AVERAGE NOTE RATE',chart:'Sales volume by year',dateName:'Close date',note:'Volume is the sale price. Average note rate counts only homes bought with a loan or an assumption.'},
+      cards:[['By Cash/Loan/Assumable',c=>c.financing,'Financing',MockAPI.CLOSED_FINANCING||[]],['By new construction',c=>c.newConstruction,'New construction',['Yes','No']],
+        ['By builder',c=>c.builder||(c.newConstruction==='No'?'Resale':''),'Builder'],['By price range',c=>priceBand(c.salePrice),'Sale price',PRICE.map(x=>x[1])],
+        ls.some(c=>zip(c.address))?['By ZIP code',c=>zip(c.address),'ZIP code']:null,
+        ['By lender',c=>c.financing==='Cash'?'Cash (no lender)':c.lender,'Lender'],['By note rate',c=>c.financing==='Cash'?'Cash (no loan)':rateBand(c.noteRate),'Note rate','key'],
+        ['By Fixed/ARM',c=>c.financing==='Cash'?'Cash (no loan)':c.rateType,'Fixed/ARM',['Fixed','ARM']],['By loan term',c=>c.financing==='Cash'?'Cash (no loan)':(c.loanTerm?c.loanTerm+' years':''),'Loan term','key'],
+        ['By buydown',c=>c.financing==='Cash'?'Cash (no loan)':c.buydown,'Buydown']]});}
   function clLtvPreview(f){const n=k=>{const v=String(f.elements[k]?.value||'').replace(/[$,\s]/g,'');return v===''?null:Number(v);};
     const bal=n('outstandingBalance'),cur=n('currentValue'),loan=n('loanAmount'),base=[n('salePrice'),n('appraisedValue')].filter(v=>v>0);
     const v=bal!=null&&cur?bal/cur*100:loan!=null&&base.length?loan/Math.min(...base)*100:null;return v==null||!isFinite(v)?'':String(Math.round(v*100)/100);}
@@ -783,7 +797,7 @@
   async function cpDo(action,t){const id=t.dataset.id;
     if(action==='cp-edit'){A.payEdit=id;A.payPrefill=null;paint();setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');f.scrollIntoView({block:'start',behavior:'smooth'});}},0);return true;}
     if(action==='cp-for-home'){const ex=MockAPI.getPayments().find(p=>p.closedHomeId===id);Object.assign(A,{tab:'payments',payEdit:ex?ex.id:'new',payPrefill:ex?null:id,cpQ:'',cpYear:'',cpJana:'',cpNeetha:''});paint();root.scrollTo({top:0,behavior:'instant'});admTop();setTimeout(()=>{const f=$('#admPayForm');if(f){cpRecalc(f,'');}},0);return true;}
-    if(action==='cp-open-home'){Object.assign(A,{tab:'closed',chQ:id,chYear:'',chSide:'',chFin:'',closedEdit:id});C.lead=null;paint();setTimeout(()=>$('#admClosedForm')?.scrollIntoView({block:'start'}),0);return true;}
+    if(action==='cp-open-home'){Object.assign(A,{tab:'closed',chView:'list',chQ:id,chYear:'',chSide:'',chFin:'',closedEdit:id});C.lead=null;paint();setTimeout(()=>$('#admClosedForm')?.scrollIntoView({block:'start'}),0);return true;}
     if(action==='cp-cancel'){A.payEdit=null;A.payPrefill=null;paint();return true;}
     if(action==='cp-del'){const p=MockAPI.getPayments().find(x=>x.id===id);if(!confirm(`Delete the payment record for ${p?.address||'this closed home'}? This cannot be undone. The closed home is kept.`))return true;const res=await MockAPI.deletePayment(id);feedback(res&&res.ok===false?res.error:'Payment deleted.');if(A.payEdit===id)A.payEdit=null;paint();return true;}
     return false;}
