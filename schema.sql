@@ -33,13 +33,37 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT,
   role TEXT NOT NULL,
   phone TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  google_id TEXT,
+  facebook_id TEXT,
+  email_verified INTEGER NOT NULL DEFAULT 0,
+  email_verified_at TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_codes (
+  id TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  email TEXT NOT NULL,
+  user_id INTEGER,
+  pending TEXT,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  used INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_codes_email ON login_codes (email, created_at);
+CREATE TABLE IF NOT EXISTS otp_sends (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  sent_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS otp_sends_email ON otp_sends (email, sent_at);
 CREATE TABLE IF NOT EXISTS leads (
   id TEXT PRIMARY KEY,
   name TEXT,

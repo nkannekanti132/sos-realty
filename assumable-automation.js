@@ -256,9 +256,11 @@ export const FLAGS = [
     info: 'Yes = the sign-in page shows "Continue with Google". Uses the same Google client as Gmail; before turning this on, add https://sos-realty.realtorjanardhan.workers.dev/api/auth/google/callback to the Google client\'s Authorized redirect URIs and publish the Google consent screen.' },
   { key: 'signin_facebook', group: 'Sign-in', name: 'Sign in with Facebook', type: 'yesno', def: 'Yes',
     info: 'Yes = the sign-in page shows "Continue with Facebook". It only appears once FACEBOOK_APP_ID and FACEBOOK_APP_SECRET are set in Cloudflare. People must share their email; if they do not, they are asked again.' },
+  { key: 'otp_from_email', group: 'Sign-in', name: 'Verification sender email', type: 'email', optional: true, def: '',
+    info: 'Override the From address used for 6-digit email verification codes (must be on a domain onboarded in Cloudflare → Compute → Email Service → Email Sending). Leave empty to use the OTP_FROM_EMAIL Worker variable (default: noreply@cherishhomesrealty.com).' },
   { key: 'signin_demo_skip', group: 'Sign-in', name: 'Demo accounts skip the code', type: 'yesno', def: 'Yes', confirm: 'No',
-    info: 'DEV COPY: Yes = the two test accounts (Test Accounts below) and any @sosrealty.demo account sign in with just their password, because test addresses usually cannot receive the emailed code. Everyone else always gets a code. Set to No (and remove the test accounts) in the Prod copy.',
-    confirmText: 'The demo accounts will need an emailed code, which they cannot receive, so they will not be able to sign in. Continue?' },
+    info: 'DEV COPY: Yes = the two test accounts (Test Accounts below) and any @sosrealty.demo account skip email OTP verification, because test addresses cannot receive email. Everyone else must verify their email once before signing in. Set to No (and remove the test accounts) in the Prod copy.',
+    confirmText: 'The demo accounts will require email OTP verification, which they cannot receive, so unverified demo accounts will not be able to sign in. Continue?' },
   { key: 'test_admin_email', group: 'Test Accounts', name: 'Test admin email', type: 'email', def: 'admin@sosrealty.demo',
     info: 'The sign-in email of the admin account used for testing. Saving changes that account\'s email at once (it is created if it does not exist yet). It must not be used by another account.' },
   { key: 'test_admin_password', group: 'Test Accounts', name: 'Test admin password', type: 'password', def: 'Set',
@@ -301,6 +303,7 @@ export function validateFlag(key, raw) {
   }
   if (f.type === 'email') {
     const v = value.trim().toLowerCase();
+    if (!v && f.optional) return { value: '' };
     return EMAIL_RE.test(v) ? { value: v } : { error: 'Enter a valid email address, like name@example.com.' };
   }
   if (f.type === 'text') {
