@@ -24,3 +24,4 @@ wrangler.jsonc
 .wrangler
 README.md
 **/.DS_Store
+partners.js

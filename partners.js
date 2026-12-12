@@ -1,0 +1,80 @@
+/**
+ * Realtor Partners: agents Janardhan works with. One row per partner: name, state,
+ * whether they accepted ListReports, whether the partnership is active, when they were
+ * last contacted, and comments. Admins only.
+ */
+
+export const PARTNER_STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'];
+export const LISTREPORTS_CHOICES = ['Yes', 'No', 'Not asked'];
+
+export const PARTNERS_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS realtor_partners (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT, listreports TEXT, active INTEGER NOT NULL DEFAULT 1,
+    last_contacted TEXT, comments TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS realtor_partners_name ON realtor_partners (name)'
+];
+export const PARTNERS_RESET_TABLES = ['realtor_partners'];
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+const text = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+const realDate = s => { const d = new Date(s + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+const pacificToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+const out = r => ({
+  id: r.id, name: r.name, state: r.state || '', listReports: r.listreports || 'Not asked', active: !!r.active,
+  lastContacted: r.last_contacted || '', comments: r.comments || '', createdBy: r.created_by || '', updatedAt: r.updated_at
+});
+
+export async function partnersState(env, isAdmin) {
+  if (!isAdmin) return [];
+  const rows = (await env.DB.prepare('SELECT * FROM realtor_partners ORDER BY lower(name)').all()).results;
+  return rows.map(out);
+}
+
+/* Check and clean one partner. Returns { row } or { error }. */
+function clean(d) {
+  const name = text(d.name, 120);
+  if (!name) return { error: 'Enter the partner’s name.' };
+  const state = text(d.state, 2).toUpperCase();
+  if (state && !PARTNER_STATES.includes(state)) return { error: 'Choose a state from the list.' };
+  const listReports = LISTREPORTS_CHOICES.includes(d.listReports) ? d.listReports : 'Not asked';
+  const active = d.active === false || d.active === 'No' || d.active === '0' || d.active === 0 ? 0 : 1;
+  const last = text(d.lastContacted, 10);
+  if (last) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(last) || !realDate(last) || last < '2000-01-01') return { error: 'Enter a real Last Contacted date.' };
+    if (last > pacificToday()) return { error: 'Last Contacted cannot be in the future.' };
+  }
+  return { row: { name, state, listReports, active, last, comments: text(d.comments, 2000) } };
+}
+
+/* partner.save, partner.delete, partner.contacted. Returns a Response, or null for any other action. */
+export async function partnersAction(env, ctx, action, payload) {
+  if (!/^partner\./.test(action)) return null;
+  if (!ctx.admin) return json({ ok: false, error: 'Admins only.' }, 403);
+  const now = new Date().toISOString(), by = ctx.user ? ctx.user.name : 'Admin';
+  const id = text(payload && payload.id, 60);
+
+  if (action === 'partner.delete') {
+    await env.DB.prepare('DELETE FROM realtor_partners WHERE id = ?').bind(id).run();
+    return json({ ok: true });
+  }
+  if (action === 'partner.contacted') {
+    const today = pacificToday();
+    const res = await env.DB.prepare('UPDATE realtor_partners SET last_contacted = ?, updated_at = ? WHERE id = ?').bind(today, now, id).run();
+    return json({ ok: true, lastContacted: today, changed: res.meta ? res.meta.changes : undefined });
+  }
+  if (action !== 'partner.save') return json({ ok: false, error: 'Unknown action.' }, 400);
+
+  const c = clean(payload || {});
+  if (c.error) return json({ ok: false, error: c.error }, 400);
+  const r = c.row;
+  const dupe = await env.DB.prepare('SELECT id FROM realtor_partners WHERE lower(name) = lower(?) AND state IS ? AND id <> ?').bind(r.name, r.state || null, id || '').first();
+  if (dupe) return json({ ok: false, error: `${r.name}${r.state ? ' (' + r.state + ')' : ''} is already in Realtor partners.` }, 400);
+  const rowId = id || 'RP-' + crypto.randomUUID().slice(0, 8);
+  await env.DB.prepare(`INSERT INTO realtor_partners (id, name, state, listreports, active, last_contacted, comments, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, listreports = excluded.listreports, active = excluded.active,
+      last_contacted = excluded.last_contacted, comments = excluded.comments, updated_at = excluded.updated_at`)
+    .bind(rowId, r.name, r.state || null, r.listReports, r.active, r.last || null, r.comments, by, now, now).run();
+  return json({ ok: true, id: rowId });
+}
