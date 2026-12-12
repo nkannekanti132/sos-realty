@@ -37,6 +37,43 @@ const SPLIT_NAME_SQL = "first_name = TRIM(SUBSTR(TRIM(name), 1, INSTR(TRIM(name)
 const NAME_FROM_PARTS_SQL = "name = TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, ''))";
 
 let crmMigrated = false;
+/* Lead IDs run L-0001, L-0002, … in the order leads were added. The next one is one more than the highest. */
+export async function nextLeadId(env) {
+  const r = await env.DB.prepare("SELECT MAX(CAST(SUBSTR(id, 3) AS INTEGER)) AS n FROM leads WHERE id GLOB 'L-[0-9]*' AND SUBSTR(id, 3) NOT GLOB '*[^0-9]*'").first();
+  return 'L-' + String((Number(r && r.n) || 0) + 1).padStart(4, '0');
+}
+
+/* Tables that store a lead's ID, so renumbering keeps every link. */
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['leads', 'spouse_id']];
+
+/* One time (Dec 11, 2026, at the owner's request): renumber every lead L-0001, L-0002, … in the order they
+   were added (submitted date, then insert order), updating every table that links to a lead, all in one
+   transaction. A marker in settings stops it from running again. */
+async function renumberLeadsOnce(env) {
+  const ONCE = 'once_lead_ids_sequence_2026_12_11';
+  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(ONCE).first().catch(() => null);
+  if (done) return;
+  const rows = (await env.DB.prepare('SELECT id FROM leads ORDER BY submitted_at, rowid').all()).results;
+  const map = rows.map((r, i) => [r.id, 'L-' + String(i + 1).padStart(4, '0')]).filter(([a, b]) => a !== b);
+  const tables = [];
+  for (const [t, c] of LEAD_REFS) {
+    const cols = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results.map(x => x.name);
+    if (cols.includes(c)) tables.push([t, c]);
+  }
+  const stmts = [env.DB.prepare('CREATE TABLE IF NOT EXISTS lead_id_map (old TEXT PRIMARY KEY, new TEXT NOT NULL)'), env.DB.prepare('DELETE FROM lead_id_map')];
+  for (const [a, b] of map) stmts.push(env.DB.prepare('INSERT INTO lead_id_map (old, new) VALUES (?, ?)').bind(a, b));
+  if (map.length) {
+    for (const [t, c] of tables) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = (SELECT new FROM lead_id_map m WHERE m.old = ${t}.${c}) WHERE ${c} IN (SELECT old FROM lead_id_map)`));
+    // Two steps so a new ID never clashes with an old one that has not moved yet.
+    stmts.push(env.DB.prepare("UPDATE leads SET id = '~' || (SELECT new FROM lead_id_map m WHERE m.old = leads.id) WHERE id IN (SELECT old FROM lead_id_map)"));
+    stmts.push(env.DB.prepare("UPDATE leads SET id = SUBSTR(id, 2) WHERE id LIKE '~%'"));
+  }
+  stmts.push(env.DB.prepare('DROP TABLE lead_id_map'));
+  stmts.push(env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+    .bind(ONCE, String(map.length), 'One-time update: lead IDs renumbered L-0001…', new Date().toISOString()));
+  await env.DB.batch(stmts);
+}
+
 export async function crmMigrate(env) {
   if (crmMigrated) return;
   const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
@@ -59,6 +96,7 @@ export async function crmMigrate(env) {
     await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
       .bind(ONCE, 'done', 'One-time update: all leads set to Loan', new Date().toISOString()).run();
   }
+  await renumberLeadsOnce(env);
   crmMigrated = true;
 }
 
@@ -216,7 +254,7 @@ export async function captureLead(env, payload, user, client) {
     ]);
     return { id: existing.id, merged: true };
   }
-  const id = 'L-' + crypto.randomUUID().slice(0, 8);
+  const id = await nextLeadId(env);
   const np = nameParts(payload);
   await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, user_id, client_id, updated_at, tags, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
     .bind(id, joinName(np.first, np.last), np.first, np.last, email, text(payload.phone, 40), text(payload.intent, 30) || 'info', text(payload.source, 60), text(payload.home, 200) || '—', text(payload.message, 2000),
@@ -354,7 +392,7 @@ export async function crmAction(env, ctx, action, payload) {
         .bind(email, String(np.first || '').trim().toLowerCase(), String(np.last || '').trim().toLowerCase()).first();
       if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with this name and email already exists.', duplicateId: dupe.id }, 409);
     }
-    const id = 'L-' + crypto.randomUUID().slice(0, 8);
+    const id = await nextLeadId(env);
     await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, date_of_birth, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
       .bind(id, joinName(np.first, np.last), np.first, np.last, dob || null, email, text(payload.phone, 40), 'info', text(payload.source, 60) || 'manual', '—', text(payload.message, 2000),
         LEAD_STAGES.includes(payload.status) ? payload.status : 'New', now, LEAD_TYPES.includes(payload.type) ? payload.type : 'Buyer',

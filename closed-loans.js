@@ -1,3 +1,4 @@
+import { nextLeadId } from './crm.js';
 /**
  * Closed Loans: one row per closed loan, linked to a lead by the lead's unique
  * ID (leads.id). First and last name are always read from the linked lead.
@@ -171,7 +172,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
   } else {
     const first = text(d.firstName, 60), last = text(d.lastName, 80);
     if (!first && !last) return json({ ok: false, error: 'Pick a lead, or enter a first and last name to create one.' }, 400);
-    leadId = 'L-' + crypto.randomUUID().slice(0, 8);
+    leadId = await nextLeadId(env);
     stmts.push(env.DB.prepare(`INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, transaction_type, tags, profile, updated_at)
       VALUES (?, ?, ?, ?, '', '', 'info', 'closed-loans', ?, '', 'Closed', ?, 0, 'Buyer', 'Loan', '[]', '{}', ?)`)
       .bind(leadId, [first, last].filter(Boolean).join(' '), first, last, r.address, now, now));

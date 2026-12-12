@@ -1123,3 +1123,9 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 
 /* CRM: lead count above the table */
 .crm-count-top{margin:4px 0 10px;font:600 13px 'DM Sans',sans-serif;color:#5b6475}
+
+/* CRM list: Lead ID and the editable Transaction type */
+.crm-table .crm-lid{font:600 12.5px 'DM Sans',sans-serif;color:#5b6475;white-space:nowrap;font-variant-numeric:tabular-nums}
+.crm-txn-sel{height:32px;padding:0 26px 0 10px;border:1px solid #e0d9c8;border-radius:999px;background:#fff8ea;color:#7a5a1c;font:600 12.5px 'DM Sans',sans-serif;cursor:pointer;max-width:190px}
+.crm-txn-sel.empty{background:#fff;color:#8a919d}
+.crm-txn-sel:focus{outline:none;border-color:#c9a24e;box-shadow:0 0 0 3px rgba(201,162,78,.25)}
