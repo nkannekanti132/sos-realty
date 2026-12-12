@@ -583,6 +583,8 @@ export default {
       if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return auth().signUp(env, request, await request.json());
       if (url.pathname === '/api/auth/verify' && request.method === 'POST') return auth().verify(env, request, await request.json());
       if (url.pathname === '/api/auth/resend' && request.method === 'POST') return auth().resend(env, await request.json());
+      if (url.pathname === '/api/auth/forgot-password' && request.method === 'POST') return auth().forgotPassword(env, await request.json());
+      if (url.pathname === '/api/auth/reset-password' && request.method === 'POST') return auth().resetPassword(env, request, await request.json());
       if (/^\/api\/auth\/(google|facebook)(\/callback)?$/.test(url.pathname) && request.method === 'GET') return auth().oauthRoute(env, request, url);
       if (url.pathname === '/api/auth/sign-out' && request.method === 'POST') {
         const sid = cookie(request, 'sos_session');
