@@ -1418,7 +1418,7 @@
 
   function crmImportPanel(){const r=C.imports;
     return `<section class="crm-panel"><header><h3>Import leads</h3><button type="button" class="adm-link" data-action="crm-import">Close</button></header>
-      <p class="adm-muted">Upload a CSV or Excel file with a header row. Recognized columns: First name, Last name (or a single Name, split at the first space), Date of birth (YYYY-MM-DD or MM/DD/YYYY), Referred by, Credit score (300–850), Score as of, Email, Phone, Type, Transaction type (Home, Loan, Both Home and Loans), Stage, Source, Tags, Assigned to, Follow-up date, Notes. Leads whose email is already in the CRM are skipped.</p>
+      <p class="adm-muted">Upload a CSV or Excel file with a header row. Recognized columns: First name, Last name (or a single Name, split at the first space), Date of birth (YYYY-MM-DD or MM/DD/YYYY), Referred by, Credit score (300–850), Score as of, Email, Phone, Type, Transaction type (Home, Loan or Both; words like Purchase, Mortgage or Home &amp; Loan also work), Middle name, Spouse, Stage, Source, Tags, Assigned to, Follow-up date, Notes. A row with the same name and email as a lead already in the CRM is not added again; instead, any details that lead is missing are filled in.</p>
       <div class="crm-form-foot left"><label class="adm-mini"><input type="file" id="crmImportFile" accept=".csv,.xlsx,.xls" hidden>Choose file</label><button type="button" class="adm-link" data-action="crm-import-template">Download a template</button></div>
       ${r.length?`<ul class="crm-import-log">${r.map(x=>`<li class="${x.state}">${esc(x.text)}</li>`).join('')}</ul>`:''}</section>`;}
 
@@ -1589,19 +1589,39 @@
 
   async function crmImport(file){if(!file)return;C.imports=[{state:'wait',text:'Reading '+file.name+'…'}];paintAdm();
     let rows=[];try{rows=await rowsFromFile(file);}catch(err){C.imports=[{state:'bad',text:'Could not read that file: '+(err.message||err)}];paintAdm();return;}
-    const pick=(r,...keys)=>{const k=Object.keys(r).find(x=>keys.includes(x.trim().toLowerCase()));return k?String(r[k]).trim():'';};
-    const log=[];let made=0,skip=0;
+    // Headers match ignoring case, spaces and punctuation ("Transaction Type", "transaction_type", "TRANSACTION-TYPE").
+    const hn=k=>String(k).toLowerCase().replace(/[^a-z0-9]/g,'');
+    const pick=(r,...keys)=>{const want=keys.map(hn),k=Object.keys(r).find(x=>want.includes(hn(x)));return k?String(r[k]??'').trim():'';};
+    const pickLike=(r,re)=>{const k=Object.keys(r).find(x=>re.test(hn(x)));return k?String(r[k]??'').trim():'';};
+    // Transaction type in everyday words: "Home Loan", "Home & Loan", "Both" → Both; "Purchase", "Homes" → Home; "Mortgage", "Refi" → Loan.
+    const txnFrom=v=>{const t=String(v||'').toLowerCase().trim();if(!t)return '';const exact=MockAPI.TRANSACTION_TYPES.find(x=>x.toLowerCase()===t);if(exact)return exact;
+      const home=/\b(homes?|house|purchase|buy(er|ing)?|sell(er|ing)?|sale|real ?estate|realty|listing|property)\b/.test(t),loan=/\b(loans?|mortgage|refi(nance)?|lending|lender|heloc|financ(e|ing))\b/.test(t);
+      return /\bboth\b/.test(t)||(home&&loan)?'Both Home and Loans':home?'Home':loan?'Loan':null;};
+    const log=[];let made=0,skip=0,filled=0;
     for(const [i,r] of rows.entries()){const first=pick(r,'first name','firstname','first'),last=pick(r,'last name','lastname','last','surname'),full=pick(r,'name','full name'),name=[first,last].filter(Boolean).join(' ')||full;const email=pick(r,'email','email address');
       const dobRaw=pick(r,'date of birth','dob','birth date','birthday'),dm=dobRaw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/),dob=/^\d{4}-\d{2}-\d{2}$/.test(dobRaw)?dobRaw:dm?`${dm[3]}-${dm[1].padStart(2,'0')}-${dm[2].padStart(2,'0')}`:'';
       if(!name&&!email){skip++;log.push({state:'bad',text:`Row ${i+2}: skipped, no name or email.`});continue;}
       const type=MockAPI.LEAD_TYPES.find(t=>t.toLowerCase()===pick(r,'type','lead type').toLowerCase())||'Buyer',stage=MockAPI.LEAD_STATUSES.find(s=>s.toLowerCase()===pick(r,'stage','status').toLowerCase())||'New';
-      const fu=pick(r,'follow-up date','follow up','next follow-up','followup'),tx=pick(r,'transaction type','transaction').toLowerCase(),txn=MockAPI.TRANSACTION_TYPES.find(v=>v.toLowerCase()===tx)||(tx==='both'?'Both Home and Loans':'');
+      const fu=pick(r,'follow-up date','follow up','next follow-up','followup'),txRaw=pick(r,'transaction type','transaction','transaction types','type of transaction','txn type','txn')||pickLike(r,/^tr[a-z]*ct?ions?(type)?$/),txn=txnFrom(txRaw);
+      if(txn===null)log.push({state:'bad',text:`Row ${i+2} (${name||email}): Transaction type "${txRaw}" was not recognized, so it was left blank. Use Home, Loan or Both.`});
       const csRaw=pick(r,'credit score','fico','fico score','credit score (last known)').replace(/[^\d]/g,''),csDateRaw=pick(r,'score as of','credit score date','score date'),csm=csDateRaw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/),csDate=/^\d{4}-\d{2}-\d{2}$/.test(csDateRaw)?csDateRaw:csm?`${csm[3]}-${csm[1].padStart(2,'0')}-${csm[2].padStart(2,'0')}`:'';
-      const res=await MockAPI.createLead({...(first||last?{firstName:first,lastName:last}:{name:full}),middleName:pick(r,'middle name','middlename','middle','middle initial'),spouseId:(()=>{const sn=pick(r,'spouse','spouse name','spouse full name','partner').toLowerCase().replace(/\s+/g,' ');if(!sn)return '';const hits=crmAll().filter(x=>[crmLeadLabel(x),x.name].some(n=>String(n||'').toLowerCase().replace(/\s+/g,' ')===sn));return hits.length===1?hits[0].id:'';})(),dateOfBirth:dob,referredBy:pick(r,'referred by','referral','referrer'),creditScore:csRaw,creditScoreDate:csDate,email,phone:pick(r,'phone','phone number','mobile'),type,status:stage,source:pick(r,'source','lead source')||'import',tags:pick(r,'tags').split(/[;,]/),assignedTo:pick(r,'assigned to','agent'),nextFollowUp:/^\d{4}-\d{2}-\d{2}$/.test(fu)?fu:'',transactionType:txn,message:pick(r,'notes','note','message'),imported:true},{refresh:false});
-      if(res&&res.ok!==false){made++;}else{skip++;log.push({state:'bad',text:`Row ${i+2} (${name||email}): ${res&&res.duplicateId?'already in the CRM':res?.error||'failed'}.`});}
+      const res=await MockAPI.createLead({...(first||last?{firstName:first,lastName:last}:{name:full}),middleName:pick(r,'middle name','middlename','middle','middle initial'),spouseId:(()=>{const sn=pick(r,'spouse','spouse name','spouse full name','partner').toLowerCase().replace(/\s+/g,' ');if(!sn)return '';const hits=crmAll().filter(x=>[crmLeadLabel(x),x.name].some(n=>String(n||'').toLowerCase().replace(/\s+/g,' ')===sn));return hits.length===1?hits[0].id:'';})(),dateOfBirth:dob,referredBy:pick(r,'referred by','referral','referrer'),creditScore:csRaw,creditScoreDate:csDate,email,phone:pick(r,'phone','phone number','mobile'),type,status:stage,source:pick(r,'source','lead source')||'import',tags:pick(r,'tags').split(/[;,]/),assignedTo:pick(r,'assigned to','agent'),nextFollowUp:/^\d{4}-\d{2}-\d{2}$/.test(fu)?fu:'',transactionType:txn||'',message:pick(r,'notes','note','message'),imported:true},{refresh:false});
+      if(res&&res.ok!==false){made++;}
+      else if(res&&res.duplicateId){
+        // Already in the CRM: fill in what that lead is missing from this row, never overwrite what is there.
+        const old=crmAll().find(x=>x.id===res.duplicateId)||{},patch={};
+        if(txn&&!old.transactionType)patch.transactionType=txn;
+        const mid=pick(r,'middle name','middlename','middle','middle initial');if(mid&&!old.middleName)patch.middleName=mid;
+        if(dob&&!old.dateOfBirth)patch.dateOfBirth=dob;
+        const ph=pick(r,'phone','phone number','mobile');if(ph&&!old.phone)patch.phone=ph;
+        const rb=pick(r,'referred by','referral','referrer');if(rb&&!old.referredBy)patch.referredBy=rb;
+        if(csRaw&&old.creditScore==null){patch.creditScore=csRaw;if(csDate)patch.creditScoreDate=csDate;}
+        if(Object.keys(patch).length){const up=await MockAPI.updateLead(res.duplicateId,patch);if(up&&up.ok!==false)filled++;else{skip++;log.push({state:'bad',text:`Row ${i+2} (${name||email}): already in the CRM; could not fill in ${Object.keys(patch).join(', ')}: ${up?.error||'failed'}.`});}}
+        else skip++;}
+      else{skip++;log.push({state:'bad',text:`Row ${i+2} (${name||email}): ${res?.error||'failed'}.`});}
       C.imports=[{state:'wait',text:`Importing… ${i+1} of ${rows.length}`},...log];paintAdm();}
     await MockAPI.refreshCrm();
-    C.imports=[{state:'ok',text:`Imported ${made} lead${made===1?'':'s'}${skip?`, skipped ${skip}`:''}.`},...log];C.view='list';paintAdm();}
+    C.imports=[{state:'ok',text:`Imported ${made} new lead${made===1?'':'s'}${filled?`, filled in missing details on ${filled} lead${filled===1?'':'s'} already in the CRM`:''}${skip?`, ${skip} unchanged or skipped`:''}.`},...log];C.view='list';paintAdm();}
 
   /* Drag cards between pipeline columns. */
   if(!window.__crmDnD){window.__crmDnD=true;
