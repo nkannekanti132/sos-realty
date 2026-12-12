@@ -216,6 +216,7 @@
     getClosedLoans(){return remote.on&&remote.session?.role==='admin'?(remote.loans||[]):[];},
     LOAN_TYPES:['Conventional','FHA','VA','USDA','Jumbo','Non-QM','DSCR','HELOC','Other'],LOAN_CHANNELS:['NDC','Broker','Loan Factory'],COMP_PAID:['Borrower Paid Comp','Lender Comp'],LOAN_PURPOSES:['Purchase','Rate/Term Refinance','Cash-Out Refinance','Streamline Refinance','Construction','Other'],OCCUPANCY_TYPES:['Primary Residence','Second Home','Investment Property'],HOUSE_STRUCTURES:['Single Family','Townhouse','Condo','PUD','2-4 Unit','Manufactured','Other'],
     async saveClosedLoan(row){if(!remote.on)return offline;const res=await mutate('closedloan.save',row);await pull();return res;},
+    async deleteAllClosedLoans(confirm){if(!remote.on)return offline;const res=await mutate('closedloan.deleteAll',confirm?{confirm}:{});if(res&&res.ok&&!res.preview)await pull();return res;},
     async deleteClosedLoan(id){if(!remote.on)return offline;remote.loans=(remote.loans||[]).filter(c=>c.id!==id);const res=await mutate('closedloan.delete',{id});await pull();return res;},
     getPartners(){return remote.on&&remote.session?.role==='admin'?(remote.partners||[]):[];},
     partnerChoices(){return remote.partnerChoices||{states:['NV','CA','AZ','UT','TX','FL'],listReports:['Yes','No','Not asked']};},

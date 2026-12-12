@@ -209,6 +209,19 @@ export async function closedLoansAction(env, ctx, action, payload) {
   const now = new Date().toISOString(), by = ctx.user ? ctx.user.name : 'Admin';
   const note = (leadId, kind, body, outcome) => env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), leadId, kind, body, outcome || '', by, now);
 
+  /* Delete all closed loans, so a fresh file can be imported. Loans with a payment record are kept (delete
+     those payments first to remove them). Leads and their notes are not touched. Without confirm: 'DELETE'
+     it only reports what would happen. */
+  if (action === 'closedloan.deleteAll') {
+    const one = sql => env.DB.prepare(sql).first().then(r => Number(r && r.n) || 0).catch(() => 0);
+    const paid = 'SELECT closed_loan_id FROM closed_loan_payments';
+    const total = await one('SELECT COUNT(*) AS n FROM closed_loans');
+    const kept = await one(`SELECT COUNT(*) AS n FROM closed_loans WHERE id IN (${paid})`);
+    const counts = { total, deleting: total - kept, kept };
+    if (payload.confirm !== 'DELETE') return json({ ok: true, preview: true, ...counts });
+    await env.DB.prepare(`DELETE FROM closed_loans WHERE id NOT IN (${paid})`).run();
+    return json({ ok: true, deleted: counts.deleting, ...counts });
+  }
   if (action === 'closedloan.delete') {
     const pay = await env.DB.prepare('SELECT id FROM closed_loan_payments WHERE closed_loan_id = ?').bind(String(payload.id || '')).first().catch(() => null);
     if (pay) return json({ ok: false, error: 'This closed loan has a payment record. Delete the payment in Loan payments first.' }, 400);
