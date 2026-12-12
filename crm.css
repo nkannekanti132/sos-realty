@@ -267,3 +267,31 @@
 .inv-form label{display:grid;gap:6px;font:600 13px 'DM Sans',sans-serif;color:#0a1830}.inv-form input[name=signedName]{padding:11px 13px;border:1px solid #d9d3c5;border-radius:10px;font:inherit;font-size:15px;max-width:420px}
 .inv-form .inv-check{display:flex;gap:10px;align-items:flex-start;font-weight:500}.inv-form .inv-btn{justify-self:start}.inv-form small{color:#7a7366}
 .inv-err{color:#b3261e;margin:0;font-weight:600}
+/* Closed loans: Insights */
+.adm-range.cl-view{flex:none}
+.cl-ins-note{margin:-6px 0 12px}
+.cl-ins-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(600px,1fr));gap:14px}
+.cl-ins-card{margin:0;min-width:0}
+.cl-ins-card.wide{grid-column:1/-1}
+.cl-ins-card header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.cl-ins-card h3{margin:0;font-size:15px}
+.cl-ins-scroll{max-height:360px;overflow:auto}
+.cl-ins-table{width:100%;font-size:13px}
+.cl-ins-table th{position:sticky;top:0;background:#fff;z-index:1}
+.cl-ins-table td:first-child{font-weight:600;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-ins-table td{white-space:nowrap}
+.cl-ins-unset td{color:#8a8376;font-style:italic}
+.cl-ins-bar{display:inline-block;width:90px;height:8px;border-radius:4px;background:#eee8da;vertical-align:middle;margin-right:6px;overflow:hidden}
+.cl-ins-bar i{display:block;height:100%;background:#0f5c4d;border-radius:4px}
+.cl-ins-chart{display:flex;align-items:flex-end;gap:10px;height:220px;padding:8px 4px 0;overflow-x:auto}
+.cl-ins-col{flex:1 0 52px;max-width:90px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
+.cl-ins-col span{width:70%;background:#0f5c4d;border-radius:6px 6px 0 0;min-height:3px}
+.cl-ins-col b{font:700 11px 'DM Sans',sans-serif;color:#0a1830}
+.cl-ins-col em{font:600 12px 'DM Sans',sans-serif;font-style:normal;color:#0a1830}
+.cl-ins-col small{font-size:11px;color:#6b6457;margin-top:-4px}
+@media (max-width:900px){.cl-ins-grid{grid-template-columns:1fr}}
+.cl-ins-table th,.cl-ins-table td{padding:8px 8px}
+.cl-ins-table th{font-size:10.5px}
+.cl-ins-share{display:inline-flex;align-items:center;gap:6px}
+.cl-ins-bar{width:56px;margin:0;flex:none}
+.cl-ins-table td:first-child{max-width:170px}

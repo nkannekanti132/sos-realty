@@ -25,6 +25,7 @@ const FIELDS = [
   ['downPayment', 'down_payment', 'money'], ['loanAmount', 'loan_amount', 'money'], ['outstandingBalance', 'outstanding_balance', 'money'],
   ['miPayment', 'mi_payment', 'cents'], ['loanType', 'loan_type', 'enum', LOAN_TYPES], ['loanPurpose', 'loan_purpose', 'enum', LOAN_PURPOSES],
   ['occupancy', 'occupancy', 'enum', OCCUPANCY_TYPES], ['structure', 'structure', 'enum', HOUSE_STRUCTURES],
+  ['newConstruction', 'new_construction', 'enum', YES_NO], ['builderName', 'builder_name', 'text', 120],
   ['loanTerm', 'loan_term', 'term'], ['rateType', 'rate_type', 'enum', RATE_TYPES], ['buydown', 'buydown', 'text', 60],
   ['creditScoreAtClose', 'credit_score_at_close', 'score'], ['channel', 'channel', 'enum', LOAN_CHANNELS], ['compPaid', 'comp_paid', 'enum', COMP_PAID],
   ['closingDate', 'closing_date', 'date'], ['fundingDate', 'funding_date', 'date']
@@ -35,7 +36,7 @@ const LABEL = {
   currentValue: 'Current market value', downPayment: 'Down payment', loanAmount: 'Loan amount', outstandingBalance: 'Outstanding loan amount',
   miPayment: 'MI payment', loanType: 'Loan type', loanPurpose: 'Loan purpose', occupancy: 'Occupancy type', structure: 'House structure',
   loanTerm: 'Loan term', closingDate: 'Closing/signing date', fundingDate: 'Funding date',
-  creditScoreAtClose: 'Credit score as of close date', rateType: 'Fixed/ARM', appraisalWaiver: 'Appraisal waiver', channel: 'NDC/Broker/Loan Factory', compPaid: 'BPC/LPC paid'
+  creditScoreAtClose: 'Credit score as of close date', rateType: 'Fixed/ARM', appraisalWaiver: 'Appraisal waiver', newConstruction: 'New construction', builderName: 'Builder name', channel: 'NDC/Broker/Loan Factory', compPaid: 'BPC/LPC paid'
 };
 const NUMERIC = new Set(['money', 'cents', 'rate', 'term', 'score']);
 const COLS = FIELDS.map(f => f[1]);
@@ -112,10 +113,10 @@ export async function closedLoansState(env, isAdmin) {
 
 /* Check and clean one closed loan. Returns { row } or { error }. */
 /* Check and clean one closed loan. d.imported = the row comes from Import: then a blank or unreadable
-   zip code, property address, loan type, house structure, sale price, appraised value, appraisal waiver,
+   zip code, property address, loan type, house structure, sale price, appraised value, appraisal waiver, new construction,
    loan purpose, Fixed/ARM or down payment is left empty instead of failing the row.
    Added or edited by hand, property address, zip code, loan type and house structure are required. */
-const IMPORT_LENIENT = new Set(['zip', 'loanType', 'structure', 'salePrice', 'appraisedValue', 'appraisalWaiver', 'loanPurpose', 'rateType', 'downPayment']);
+const IMPORT_LENIENT = new Set(['zip', 'loanType', 'structure', 'salePrice', 'appraisedValue', 'appraisalWaiver', 'newConstruction', 'loanPurpose', 'rateType', 'downPayment']);
 function clean(d) {
   const imported = d.imported === true || d.imported === 'true' || d.imported === 1;
   const row = {};
@@ -164,7 +165,7 @@ function check(kind, key, raw, name, extra, maxDate) {
       if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return { error: `${name} must be a whole number of years, 1 to 50.` };
       v = Number(raw);
     } else if (kind === 'enum') {
-      if (!extra.includes(raw)) return { error: key === 'rateType' ? 'Choose Fixed or ARM.' : key === 'appraisalWaiver' ? 'Appraisal waiver must be Yes or No.' : `Choose a ${name.toLowerCase()} from the list.` };
+      if (!extra.includes(raw)) return { error: key === 'rateType' ? 'Choose Fixed or ARM.' : key === 'appraisalWaiver' ? 'Appraisal waiver must be Yes or No.' : key === 'newConstruction' ? 'New construction must be Yes or No.' : `Choose a ${name.toLowerCase()} from the list.` };
       v = raw;
     } else if (kind === 'date') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || !realDate(raw) || raw < '1990-01-01') return { error: `Enter a real ${name.toLowerCase()}.` };
