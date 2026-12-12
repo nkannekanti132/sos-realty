@@ -13,9 +13,20 @@
   "triggers": { "crons": ["0 14 * * *"] },
   // Plain-text settings, matched to the Cloudflare dashboard so deployments stay in sync.
   // The Google client ID is public by design. GOOGLE_CLIENT_SECRET stays a Cloudflare secret, never here.
+  // OTP_FROM_EMAIL must be on a custom domain onboarded to Cloudflare Email Service (Email Sending);
+  // can also be overridden via "Verification sender email" in Admin → Configuration → Sign-in.
   "vars": {
-    "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
+    "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
+    "OTP_FROM_NAME": "SOS Realty"
   },
+  // Cloudflare Email Service: sends sign-up email verification OTP codes (see auth.js).
+  // Requires a custom domain on Cloudflare DNS onboarded under Compute → Email Service → Email Sending.
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ],
   // Cloudflare Workers AI: reads listing remarks for the turnkey rentals scan (see rentals.js).
   "ai": { "binding": "AI" },
   "d1_databases": [

@@ -34,8 +34,9 @@ async function create(env, which, email, passwordHash) {
   const a = TEST_ACCOUNTS[which];
   const max = await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM users').first();
   const id = Number(max.n) + 1;
-  await env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, a.name, email, passwordHash, a.role, '', new Date().toISOString()).run();
+  const now = new Date().toISOString();
+  await env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at, email_verified, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')
+    .bind(id, a.name, email, passwordHash, a.role, '', now, now).run();
   await putSetting(env, a.uidKey, String(id), 'System');
   return id;
 }
@@ -59,7 +60,8 @@ export async function testAccountAction(env, user, action, key, raw, hashPasswor
     if (pw.length < 8) return json({ ok: false, error: 'Use a password with at least 8 characters.' }, 400);
     if (pw.length > 200) return json({ ok: false, error: 'That password is too long.' }, 400);
     const hash = await hashPassword(pw);
-    if (acct) await env.DB.prepare('UPDATE users SET password_hash = ?, role = ? WHERE id = ?').bind(hash, a.role, acct.id).run();
+    const now = new Date().toISOString();
+    if (acct) await env.DB.prepare('UPDATE users SET password_hash = ?, role = ?, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?').bind(hash, a.role, now, acct.id).run();
     else {
       const email = (await readFlags(env))[a.emailKey] || a.def;
       const taken = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(email.toLowerCase()).first();
@@ -78,7 +80,8 @@ export async function testAccountAction(env, user, action, key, raw, hashPasswor
   if (email === String(flags[other.emailKey] || '').toLowerCase()) return json({ ok: false, error: 'The test admin and the test user need different emails.' }, 400);
   const taken = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(email).first();
   if (taken && (!acct || taken.id !== acct.id)) return json({ ok: false, error: `${email} is already used by another account. Choose another email.` }, 400);
-  if (acct) await env.DB.prepare('UPDATE users SET email = ?, role = ? WHERE id = ?').bind(email, a.role, acct.id).run();
+  const now = new Date().toISOString();
+  if (acct) await env.DB.prepare('UPDATE users SET email = ?, role = ?, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?').bind(email, a.role, now, acct.id).run();
   else await create(env, which, email, null);
   const res = action === 'flag.reset' ? await resetFlag(env, user, key) : await saveFlag(env, user, key, email);
   return json(res, res.ok ? 200 : 400);

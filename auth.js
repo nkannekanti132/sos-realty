@@ -1,37 +1,59 @@
 /**
- * Sign-in for visitors and admins.
+ * Sign-in and email OTP verification for visitors and admins.
  *
- * Email: password first, then a 6-digit code emailed to that address (every sign-in).
- *   Creating an account also confirms the email with a code before the account exists.
- * Google / Facebook: the person must share their email address; it becomes their account email.
- *   An existing account with the same email is signed in (and linked to that provider).
- *   Phone is optional: the account page asks for it afterwards.
+ * Email sign-up: creates the user with email_verified = 0 and emails a 6-digit OTP
+ *   through Cloudflare Email Service (env.EMAIL binding). Users are blocked from
+ *   signing in until their email is verified.
+ * Email sign-in: verified users sign in with email + password only (no OTP on every
+ *   login). Unverified users are blocked (403) and given a verify / resend flow.
+ * Google / Facebook: the person must share their email address; it becomes their
+ *   account email and is marked verified. Phone is optional.
  *
- * Codes are emailed from the connected Gmail (Configuration → Email). They last 10 minutes,
- * allow 5 tries, and a new one can be requested after 30 seconds (at most 6 per hour per email).
- * DEV COPY: the test accounts (Configuration > Test Accounts) and accounts ending in @sosrealty.demo skip the code while "Demo accounts skip the code"
- * is Yes in Configuration, because those addresses cannot receive email. Set it to No in the Prod copy.
+ * Verification codes are cryptographically random (rejection-sampled, no modulo bias),
+ * stored as SHA-256 hashes, expire after 10 minutes, allow 5 attempts, are consumed
+ * atomically on use, and enforce a 30-second resend cooldown and 6-sends/hour cap per email.
+ *
+ * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
+ * skip OTP verification while "Demo accounts skip the code" is Yes in Configuration.
  */
-import { readFlags, deliver, recordErrors, EMAIL_RE } from './assumable-automation.js';
+import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
 
 export const AUTH_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS login_codes (
     id TEXT PRIMARY KEY, purpose TEXT NOT NULL, email TEXT NOT NULL, user_id INTEGER, pending TEXT,
     code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
     expires_at TEXT NOT NULL, sent_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  'CREATE INDEX IF NOT EXISTS login_codes_email ON login_codes (email, created_at)'
+  'CREATE INDEX IF NOT EXISTS login_codes_email ON login_codes (email, created_at)',
+  `CREATE TABLE IF NOT EXISTS otp_sends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, sent_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS otp_sends_email ON otp_sends (email, sent_at)'
 ];
-export const AUTH_RESET_TABLES = ['login_codes'];
+export const AUTH_RESET_TABLES = ['login_codes', 'otp_sends'];
 
-const CODE_MINUTES = 10, MAX_TRIES = 5, RESEND_SECONDS = 30, MAX_PER_HOUR = 6;
+export const CODE_MINUTES = 10;
+export const MAX_TRIES = 5;
+export const RESEND_SECONDS = 30;
+export const MAX_PER_HOUR = 6;
+
 const DEMO_RE = /@sosrealty\.demo$/i;
 const FB_VERSION = 'v19.0';
+const UINT32_LIMIT = Math.floor(0x100000000 / 1000000) * 1000000;
 
-/* Columns added to users for Google and Facebook sign-in. */
+/* Columns added to users for OAuth and email OTP verification. */
 export async function authMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(users)').all()).results.map(c => c.name);
   if (!cols.includes('google_id')) await env.DB.prepare('ALTER TABLE users ADD COLUMN google_id TEXT').run();
   if (!cols.includes('facebook_id')) await env.DB.prepare('ALTER TABLE users ADD COLUMN facebook_id TEXT').run();
+  if (!cols.includes('email_verified')) {
+    // Grandfather pre-existing accounts as verified so current users and admins are not locked out.
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0').run();
+    await env.DB.prepare('UPDATE users SET email_verified = 1').run();
+  }
+  if (!cols.includes('email_verified_at')) {
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN email_verified_at TEXT').run();
+    await env.DB.prepare('UPDATE users SET email_verified_at = COALESCE(created_at, ?) WHERE email_verified = 1 AND email_verified_at IS NULL')
+      .bind(new Date().toISOString()).run();
+  }
 }
 
 /* Which sign-in buttons the site shows: switched on in Configuration and keys present. */
@@ -43,124 +65,363 @@ export function signinOptions(env, flags) {
 }
 
 const sha = async s => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))));
-const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
-const plusMin = m => new Date(Date.now() + m * 60000).toISOString();
-const mask = email => { const [u, d] = email.split('@'); return (u.length <= 2 ? u[0] + '•' : u.slice(0, 2) + '•'.repeat(Math.min(6, u.length - 2))) + '@' + d; };
+
+/* Cryptographically random 6-digit code using rejection sampling (zero modulo bias). */
+export function generateOtpCode() {
+  const buf = new Uint32Array(1);
+  let n;
+  do {
+    crypto.getRandomValues(buf);
+    n = buf[0];
+  } while (n >= UINT32_LIMIT);
+  return String(n % 1000000).padStart(6, '0');
+}
+
+function timingSafeEqual(a, b) {
+  const aa = new TextEncoder().encode(String(a || ''));
+  const bb = new TextEncoder().encode(String(b || ''));
+  if (aa.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < aa.length; i++) diff |= aa[i] ^ bb[i];
+  return diff === 0;
+}
+
+const mask = email => {
+  const [u, d] = email.split('@');
+  return (u.length <= 2 ? u[0] + '•' : u.slice(0, 2) + '•'.repeat(Math.min(6, u.length - 2))) + '@' + d;
+};
+
+export const DEFAULT_OTP_FROM_EMAIL = 'noreply@cherishhomesrealty.com';
+export const DEFAULT_OTP_FROM_NAME = 'SOS Realty';
+
+/* Resolve the Cloudflare Email Service From address: Admin Configuration overrides Wrangler var. */
+export function resolveOtpSender(env, flags) {
+  const flagEmail = flags && typeof flags.otp_from_email === 'string' ? flags.otp_from_email.trim().toLowerCase() : '';
+  const envEmail = env && env.OTP_FROM_EMAIL !== undefined
+    ? String(env.OTP_FROM_EMAIL).trim().toLowerCase()
+    : DEFAULT_OTP_FROM_EMAIL;
+  const fromEmail = flagEmail || envEmail;
+  const fromName = String((env && env.OTP_FROM_NAME) || DEFAULT_OTP_FROM_NAME).trim() || DEFAULT_OTP_FROM_NAME;
+  return { fromEmail, fromName };
+}
+
+export function buildVerificationEmail(code) {
+  const subject = `${code} is your SOS Realty verification code`;
+  const text = [
+    'Hi,',
+    '',
+    'Your SOS Realty email verification code is:',
+    '',
+    `    ${code}`,
+    '',
+    `Enter this code to verify your email address and activate your account. It expires in ${CODE_MINUTES} minutes.`,
+    '',
+    'If you did not create an account on SOS Realty, you can safely ignore this email.',
+    '',
+    'SOS Realty Group LLC · Janardhan Vangala'
+  ].join('\n');
+  const html = [
+    '<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f6f4ef;font-family:Arial,Helvetica,sans-serif;color:#0a1830">',
+    '<div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2dccd;border-radius:12px;padding:32px">',
+    '<p style="margin:0 0 8px;font-size:11px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;color:#a8792a">SOS Realty Group LLC</p>',
+    '<h1 style="margin:0 0 16px;font-size:22px;line-height:1.25;color:#0a1830">Verify your email address</h1>',
+    '<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#374151">Enter this 6-digit code to finish creating your account:</p>',
+    `<div style="margin:0 0 20px;padding:18px;background:#f6f4ef;border:1px solid #e2dccd;border-radius:10px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:bold;letter-spacing:0.35em;color:#0a1830">${code}</div>`,
+    `<p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#4b5563">This code expires in ${CODE_MINUTES} minutes. If you did not create an account on SOS Realty, you can safely ignore this email.</p>`,
+    '<hr style="border:0;border-top:1px solid #e5e7eb;margin:20px 0 12px">',
+    '<p style="margin:0;font-size:12px;color:#6b7280">SOS Realty Group LLC · Janardhan Vangala · (702) 215-1838</p>',
+    '</div></body></html>'
+  ].join('');
+  return { subject, text, html };
+}
+
+/* Send an OTP email through Cloudflare Email Service (send_email binding `EMAIL`). */
+export async function sendCloudflareOtpEmail(env, flags, { to, subject, text, html }) {
+  if (!env || !env.EMAIL || typeof env.EMAIL.send !== 'function') {
+    throw new Error('Cloudflare Email Service binding (EMAIL) is not configured on this Worker.');
+  }
+  const { fromEmail, fromName } = resolveOtpSender(env, flags);
+  if (!fromEmail || !EMAIL_RE.test(fromEmail)) {
+    throw new Error('Verification sender email is not configured. Set OTP_FROM_EMAIL in Wrangler/Cloudflare or Verification sender email in Admin → Configuration → Sign-in.');
+  }
+  const res = await env.EMAIL.send({
+    from: { email: fromEmail, name: fromName },
+    to,
+    subject,
+    text,
+    html
+  });
+  return { messageId: res && res.messageId ? res.messageId : null };
+}
 
 export function makeAuth(h) {
   const { json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp, testAccountEmails } = h;
+  const nowMs = typeof h.now === 'function' ? h.now : () => Date.now();
+  const isoNow = () => new Date(nowMs()).toISOString();
+  const plusMin = m => new Date(nowMs() + m * 60000).toISOString();
+
+  async function isTestEmail(env, email) {
+    return DEMO_RE.test(email) || (testAccountEmails && (await testAccountEmails(env)).includes(email));
+  }
 
   async function startSession(env, request, userId) {
     const sid = crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, userId, new Date().toISOString()).run();
+    await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, userId, isoNow()).run();
     return setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request);
   }
 
-  async function createUser(env, request, { name, email, phone, passwordHash, googleId, facebookId }) {
+  async function createUser(env, request, { name, email, phone, passwordHash, googleId, facebookId, emailVerified = false }) {
     const max = await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM users').first();
-    const id = Number(max.n) + 1, created = new Date().toISOString();
-    await env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at, google_id, facebook_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, name, email, passwordHash || null, 'user', phone || '', created, googleId || null, facebookId || null).run();
+    const id = Number(max.n) + 1;
+    const created = isoNow();
+    const verified = emailVerified ? 1 : 0;
+    const verifiedAt = verified ? created : null;
+    await env.DB.prepare(
+      'INSERT INTO users (id, name, email, password_hash, role, phone, created_at, google_id, facebook_id, email_verified, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(id, name, email, passwordHash || null, 'user', phone || '', created, googleId || null, facebookId || null, verified, verifiedAt).run();
     await leadFromSignUp(env, { id, name, email, phone: phone || '' }, cookie(request, 'sos_client'));
     return await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
   }
 
-  /* Email a fresh code for a ticket. */
-  async function sendCode(env, ticket) {
-    const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_codes WHERE email = ? AND sent_at > ?').bind(ticket.email, new Date(Date.now() - 3600000).toISOString()).first();
-    if (Number(recent.n) > MAX_PER_HOUR) return { error: 'Too many codes were requested for this email. Wait an hour and try again.' };
-    const code = newCode(), now = new Date().toISOString();
-    const flags = await readFlags(env);
-    const subject = code + ' is your SOS Realty ' + (ticket.purpose === 'sign-up' ? 'confirmation' : 'sign-in') + ' code';
-    const body = [
-      'Hi,', '',
-      'Your SOS Realty ' + (ticket.purpose === 'sign-up' ? 'confirmation' : 'sign-in') + ' code is:', '',
-      '    ' + code, '',
-      'It works for ' + CODE_MINUTES + ' minutes. If you did not try to ' + (ticket.purpose === 'sign-up' ? 'create an account' : 'sign in') + ', you can ignore this email; nobody can get in without this code.', '',
-      'SOS Realty Group LLC · Janardhan Vangala'
-    ].join('\n');
-    try {
-      await deliver(env, flags, { to: ticket.email, subject, body, draft: false });
-    } catch (err) {
-      await recordErrors(env, flags, [{ automation: 'Sign-in code email', listing: null, message: 'Could not email a sign-in code to ' + ticket.email + ': ' + (err.message || String(err)) }]).catch(() => {});
-      return { error: 'We could not email your code right now. Please try again in a few minutes, or call (702) 215-1838.' };
+  /* Enforce per-email hourly cap and resend cooldown using the immutable otp_sends log. */
+  async function checkSendLimits(env, email) {
+    const now = nowMs();
+    const hourAgo = new Date(now - 3600000).toISOString();
+    const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM otp_sends WHERE email = ? AND sent_at > ?').bind(email, hourAgo).first();
+    if (Number(recent && recent.n) >= MAX_PER_HOUR) {
+      return { status: 429, error: 'Too many verification codes were requested for this email. Wait an hour and try again.' };
     }
-    await env.DB.prepare('UPDATE login_codes SET code_hash = ?, attempts = 0, expires_at = ?, sent_at = ? WHERE id = ?')
-      .bind(await sha(ticket.id + ':' + code), plusMin(CODE_MINUTES), now, ticket.id).run();
+    const last = await env.DB.prepare('SELECT sent_at FROM otp_sends WHERE email = ? ORDER BY id DESC LIMIT 1').bind(email).first();
+    if (last && last.sent_at) {
+      const elapsed = Math.floor((now - Date.parse(last.sent_at)) / 1000);
+      const wait = RESEND_SECONDS - elapsed;
+      if (wait > 0) {
+        return { status: 429, cooldown: true, retryAfter: wait, error: `Wait ${wait} seconds before asking for a new code.` };
+      }
+    }
     return { ok: true };
   }
 
-  async function newTicket(env, purpose, email, userId, pending) {
-    const id = crypto.randomUUID(), now = new Date().toISOString();
-    await env.DB.prepare('INSERT INTO login_codes (id, purpose, email, user_id, pending, code_hash, expires_at, sent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, purpose, email, userId || null, pending ? JSON.stringify(pending) : null, '-', now, '1970-01-01T00:00:00Z', now).run();
-    const ticket = { id, purpose, email };
-    const sent = await sendCode(env, ticket);
-    if (sent.error) { await env.DB.prepare('DELETE FROM login_codes WHERE id = ?').bind(id).run(); return json({ ok: false, error: sent.error }); }
-    return json({ ok: true, needCode: true, ticket: id, sentTo: mask(email), minutes: CODE_MINUTES });
-  }
-
-  async function signIn(env, request, body) {
-    const email = String(body.email || '').trim().toLowerCase();
-    const user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-    if (!user) return json({ ok: false, error: 'No account uses that email. Create one, or continue with Google or Facebook.' });
-    if (!user.password_hash) return json({ ok: false, error: 'This account signs in with ' + (user.google_id ? 'Google' : user.facebook_id ? 'Facebook' : 'Google or Facebook') + '. Use that button above.' });
-    if (!(await checkPassword(body.password, user.password_hash))) return json({ ok: false, error: 'That password does not match. Check it and try again.' });
+  /* Send a fresh 6-digit OTP via Cloudflare Email Service and persist it on an existing or new ticket. */
+  async function sendAndPersistOtp(env, { ticketId, userId, email, isNewTicket }) {
+    const limits = await checkSendLimits(env, email);
+    if (!limits.ok) return limits;
+    const code = generateOtpCode();
     const flags = await readFlags(env);
-    const isTest = DEMO_RE.test(email) || (testAccountEmails && (await testAccountEmails(env)).includes(email));
-    if (isTest && flags.signin_demo_skip === 'Yes') {
-      return json({ ok: true, user: publicUser(user) }, 200, [await startSession(env, request, user.id)]);
+    const { subject, text, html } = buildVerificationEmail(code);
+    try {
+      await sendCloudflareOtpEmail(env, flags, { to: email, subject, text, html });
+    } catch (err) {
+      await recordErrors(env, flags, [{
+        automation: 'Email verification OTP',
+        listing: null,
+        message: 'Could not email a verification code to ' + email + ': ' + (err.message || String(err))
+      }]).catch(() => {});
+      return { status: 503, error: 'We could not email your verification code right now. Please try again in a few minutes, or call (702) 215-1838.' };
     }
-    return newTicket(env, 'sign-in', email, user.id, null);
+    const nowIso = isoNow();
+    const expiresAt = plusMin(CODE_MINUTES);
+    const codeHash = await sha(ticketId + ':' + code);
+    const stmts = [
+      env.DB.prepare('INSERT INTO otp_sends (email, sent_at) VALUES (?, ?)').bind(email, nowIso),
+      userId != null
+        ? env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR email = ?) AND id <> ? AND used = 0').bind(userId, email, ticketId)
+        : env.DB.prepare('UPDATE login_codes SET used = 1 WHERE email = ? AND id <> ? AND used = 0').bind(email, ticketId)
+    ];
+    if (isNewTicket) {
+      stmts.push(
+        env.DB.prepare(
+          'INSERT INTO login_codes (id, purpose, email, user_id, pending, code_hash, attempts, used, expires_at, sent_at, created_at) VALUES (?, ?, ?, ?, NULL, ?, 0, 0, ?, ?, ?)'
+        ).bind(ticketId, 'verify-email', email, userId, codeHash, expiresAt, nowIso, nowIso)
+      );
+    } else {
+      stmts.push(
+        env.DB.prepare('UPDATE login_codes SET code_hash = ?, attempts = 0, used = 0, expires_at = ?, sent_at = ? WHERE id = ?')
+          .bind(codeHash, expiresAt, nowIso, ticketId)
+      );
+    }
+    await env.DB.batch(stmts);
+    return { ok: true, ticket: ticketId };
   }
 
   async function signUp(env, request, body) {
     const email = String(body.email || '').trim().toLowerCase();
     const name = String(body.name || '').trim().slice(0, 120);
     const phone = String(body.phone || '').trim().slice(0, 40);
-    if (!name) return json({ ok: false, error: 'Enter your name.' });
-    if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' });
-    if (String(body.password || '').length < 8) return json({ ok: false, error: 'Use a password with at least 8 characters.' });
-    const existing = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(email).first();
-    if (existing) return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' });
-    return newTicket(env, 'sign-up', email, null, { name, phone, passwordHash: await hashPassword(String(body.password)) });
+    const password = String(body.password || '');
+    if (!name) return json({ ok: false, error: 'Enter your name.' }, 400);
+    if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
+    if (password.length < 8) return json({ ok: false, error: 'Use a password with at least 8 characters.' }, 400);
+
+    const existing = await env.DB.prepare('SELECT id, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
+    if (existing) {
+      if (existing.email_verified) {
+        return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' }, 409);
+      }
+      return json({
+        ok: false,
+        code: 'EMAIL_NOT_VERIFIED',
+        needsVerification: true,
+        error: 'An account with that email is waiting for email verification. Sign in to enter your code or send a new one.'
+      }, 409);
+    }
+
+    const flags = await readFlags(env);
+    const passwordHash = await hashPassword(password);
+    if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
+      const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: true });
+      return json({ ok: true, user: publicUser(user), created: true }, 200, [await startSession(env, request, user.id)]);
+    }
+
+    const limits = await checkSendLimits(env, email);
+    if (!limits.ok) return json({ ok: false, error: limits.error }, limits.status || 429);
+
+    const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: false });
+    const ticketId = crypto.randomUUID();
+    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
+    if (!sent.ok) {
+      return json({ ok: false, needsVerification: true, error: sent.error }, sent.status || 503);
+    }
+    return json({ ok: true, needCode: true, needsVerification: true, ticket: sent.ticket, sentTo: mask(email), minutes: CODE_MINUTES });
+  }
+
+  async function signIn(env, request, body) {
+    const email = String(body.email || '').trim().toLowerCase();
+    const user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
+    if (!user) return json({ ok: false, error: 'No account uses that email. Create one, or continue with Google or Facebook.' }, 401);
+    if (!user.password_hash) {
+      return json({ ok: false, error: 'This account signs in with ' + (user.google_id ? 'Google' : user.facebook_id ? 'Facebook' : 'Google or Facebook') + '. Use that button above.' }, 400);
+    }
+    if (!(await checkPassword(body.password, user.password_hash))) {
+      return json({ ok: false, error: 'That password does not match. Check it and try again.' }, 401);
+    }
+
+    const flags = await readFlags(env);
+    if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
+      return json({ ok: true, user: publicUser(user) }, 200, [await startSession(env, request, user.id)]);
+    }
+
+    if (!user.email_verified) {
+      const nowIso = isoNow();
+      const active = await env.DB.prepare(
+        'SELECT id FROM login_codes WHERE user_id = ? AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1'
+      ).bind(user.id, nowIso).first();
+
+      const ticketId = crypto.randomUUID();
+      const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
+      if (sent.ok) {
+        return json({
+          ok: false,
+          code: 'EMAIL_NOT_VERIFIED',
+          needsVerification: true,
+          needCode: true,
+          ticket: sent.ticket,
+          sentTo: mask(email),
+          minutes: CODE_MINUTES,
+          error: `Please verify your email before signing in. We sent a 6-digit verification code to ${mask(email)}.`
+        }, 403);
+      }
+      if (sent.cooldown && active) {
+        return json({
+          ok: false,
+          code: 'EMAIL_NOT_VERIFIED',
+          needsVerification: true,
+          needCode: true,
+          ticket: active.id,
+          sentTo: mask(email),
+          minutes: CODE_MINUTES,
+          retryAfter: sent.retryAfter,
+          error: `Verify your email before signing in. Enter the 6-digit code sent to ${mask(email)}, or request a new one in ${sent.retryAfter}s.`
+        }, 403);
+      }
+      return json({
+        ok: false,
+        code: 'EMAIL_NOT_VERIFIED',
+        needsVerification: true,
+        ...(active ? { needCode: true, ticket: active.id, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
+        error: `Please verify your email before signing in. ${sent.error}`
+      }, 403);
+    }
+
+    return json({ ok: true, user: publicUser(user) }, 200, [await startSession(env, request, user.id)]);
   }
 
   async function verify(env, request, body) {
     const t = await env.DB.prepare('SELECT * FROM login_codes WHERE id = ?').bind(String(body.ticket || '')).first();
     const code = String(body.code || '').replace(/\D/g, '');
-    if (!t || t.used) return json({ ok: false, expired: true, error: 'This code has expired. Start again.' });
-    if (t.expires_at < new Date().toISOString()) return json({ ok: false, error: 'That code has expired. Tap "Send a new code".' });
-    if (t.attempts >= MAX_TRIES) return json({ ok: false, error: 'Too many wrong tries. Tap "Send a new code".' });
-    if (code.length !== 6 || (await sha(t.id + ':' + code)) !== t.code_hash) {
-      await env.DB.prepare('UPDATE login_codes SET attempts = attempts + 1 WHERE id = ?').bind(t.id).run();
-      const left = MAX_TRIES - t.attempts - 1;
-      return json({ ok: false, error: left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong tries. Tap "Send a new code".' });
+    const nowIso = isoNow();
+    if (!t || t.used) return json({ ok: false, expired: true, error: 'This code has already been used or expired. Request a new code.' }, 400);
+    if (t.expires_at < nowIso) return json({ ok: false, error: 'That code has expired. Tap "Send a new code".' }, 400);
+    if (t.attempts >= MAX_TRIES) return json({ ok: false, error: 'Too many wrong tries. Tap "Send a new code".' }, 429);
+
+    const expectedHash = code.length === 6 ? await sha(t.id + ':' + code) : '';
+    if (code.length !== 6 || !timingSafeEqual(expectedHash, t.code_hash)) {
+      const upd = await env.DB.prepare(
+        'UPDATE login_codes SET attempts = attempts + 1 WHERE id = ? AND used = 0 AND attempts < ?'
+      ).bind(t.id, MAX_TRIES).run();
+      if (!upd.meta || upd.meta.changes !== 1) {
+        return json({ ok: false, error: 'Too many wrong tries. Tap "Send a new code".' }, 429);
+      }
+      const left = Math.max(0, MAX_TRIES - t.attempts - 1);
+      return json({
+        ok: false,
+        error: left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong tries. Tap "Send a new code".'
+      }, left > 0 ? 400 : 429);
     }
-    await env.DB.prepare('UPDATE login_codes SET used = 1 WHERE id = ?').bind(t.id).run();
+
+    // Consume atomically so concurrent requests cannot redeem the same code twice.
+    const consume = await env.DB.prepare(
+      'UPDATE login_codes SET used = 1 WHERE id = ? AND used = 0 AND attempts < ? AND expires_at >= ?'
+    ).bind(t.id, MAX_TRIES, nowIso).run();
+    if (!consume.meta || consume.meta.changes !== 1) {
+      return json({ ok: false, expired: true, error: 'This code has already been used or expired. Request a new code.' }, 400);
+    }
+
     let user;
-    if (t.purpose === 'sign-up') {
+    if (t.user_id != null) {
+      await env.DB.prepare('UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?')
+        .bind(nowIso, t.user_id).run();
+      user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(t.user_id).first();
+      if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
+      await env.DB.prepare('UPDATE login_codes SET used = 1 WHERE (user_id = ? OR email = ?) AND used = 0').bind(user.id, t.email).run();
+    } else if (t.purpose === 'sign-up') {
+      // Backwards compatibility for in-flight pre-migration sign-up tickets.
       const p = JSON.parse(t.pending || '{}');
       const taken = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ?').bind(t.email).first();
-      if (taken) return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' });
-      user = await createUser(env, request, { name: p.name, email: t.email, phone: p.phone, passwordHash: p.passwordHash });
+      if (taken) return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' }, 409);
+      user = await createUser(env, request, { name: p.name, email: t.email, phone: p.phone, passwordHash: p.passwordHash, emailVerified: true });
     } else {
-      user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(t.user_id).first();
-      if (!user) return json({ ok: false, error: 'That account no longer exists.' });
+      return json({ ok: false, error: 'That account no longer exists.' }, 404);
     }
-    await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(new Date(Date.now() - 86400000).toISOString()).run().catch(() => {});
-    return json({ ok: true, user: publicUser(user), created: t.purpose === 'sign-up' }, 200, [await startSession(env, request, user.id)]);
+
+    const dayAgo = new Date(nowMs() - 86400000).toISOString();
+    await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(dayAgo).run().catch(() => {});
+    await env.DB.prepare('DELETE FROM otp_sends WHERE sent_at < ?').bind(dayAgo).run().catch(() => {});
+    return json({ ok: true, user: publicUser(user), verified: true, created: true }, 200, [await startSession(env, request, user.id)]);
   }
 
   async function resend(env, body) {
-    const t = await env.DB.prepare('SELECT * FROM login_codes WHERE id = ?').bind(String(body.ticket || '')).first();
-    if (!t || t.used) return json({ ok: false, expired: true, error: 'This sign-in has expired. Start again.' });
-    if (Date.now() - Date.parse(t.created_at) > 3600000) return json({ ok: false, expired: true, error: 'This sign-in has expired. Start again.' });
-    const wait = RESEND_SECONDS - Math.floor((Date.now() - Date.parse(t.sent_at)) / 1000);
-    if (wait > 0) return json({ ok: false, error: `Wait ${wait} seconds before asking for a new code.` });
-    const sent = await sendCode(env, t);
-    if (sent.error) return json({ ok: false, error: sent.error });
-    return json({ ok: true, sentTo: mask(t.email) });
+    const ticketId = String(body.ticket || '').trim();
+    const t = ticketId ? await env.DB.prepare('SELECT * FROM login_codes WHERE id = ?').bind(ticketId).first() : null;
+    if (!t) return json({ ok: false, expired: true, error: 'This verification session has expired. Sign in again to get a new code.' }, 400);
+    if (nowMs() - Date.parse(t.created_at) > 3600000) {
+      return json({ ok: false, expired: true, error: 'This verification session has expired. Sign in again to get a new code.' }, 400);
+    }
+    if (t.user_id != null) {
+      const user = await env.DB.prepare('SELECT id, email, email_verified FROM users WHERE id = ?').bind(t.user_id).first();
+      if (!user) return json({ ok: false, expired: true, error: 'That account no longer exists.' }, 404);
+      if (user.email_verified) {
+        return json({ ok: false, expired: true, alreadyVerified: true, error: 'Your email is already verified. Sign in with your password.' }, 400);
+      }
+    } else if (t.used) {
+      return json({ ok: false, expired: true, error: 'This verification session has expired. Start again.' }, 400);
+    }
+
+    const sent = await sendAndPersistOtp(env, { ticketId: t.id, userId: t.user_id, email: t.email, isNewTicket: false });
+    if (!sent.ok) {
+      return json({ ok: false, ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}), error: sent.error }, sent.status || 400);
+    }
+    return json({ ok: true, ticket: t.id, sentTo: mask(t.email), minutes: CODE_MINUTES });
   }
 
   /* ---------- Google and Facebook ---------- */
@@ -176,10 +437,25 @@ export function makeAuth(h) {
     const col = provider === 'google' ? 'google_id' : 'facebook_id';
     let user = await env.DB.prepare(`SELECT * FROM users WHERE ${col} = ?`).bind(id).first();
     let created = false;
+    const nowIso = isoNow();
     if (!user) {
       user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-      if (user) await env.DB.prepare(`UPDATE users SET ${col} = ? WHERE id = ?`).bind(id, user.id).run();
-      else { user = await createUser(env, request, { name: name || email.split('@')[0], email, googleId: provider === 'google' ? id : null, facebookId: provider === 'facebook' ? id : null }); created = true; }
+      if (user) {
+        await env.DB.prepare(`UPDATE users SET ${col} = ?, email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?`)
+          .bind(id, nowIso, user.id).run();
+      } else {
+        user = await createUser(env, request, {
+          name: name || email.split('@')[0],
+          email,
+          googleId: provider === 'google' ? id : null,
+          facebookId: provider === 'facebook' ? id : null,
+          emailVerified: true
+        });
+        created = true;
+      }
+    } else if (!user.email_verified) {
+      await env.DB.prepare('UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?')
+        .bind(nowIso, user.id).run();
     }
     return back(created ? 'welcome' : 'signed-in', request, [await startSession(env, request, user.id)]);
   }
@@ -201,11 +477,13 @@ export function makeAuth(h) {
     const code = url.searchParams.get('code') || '';
     try {
       if (provider === 'google') {
-        const res = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirect, grant_type: 'authorization_code' }) });
+        const res = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirect, grant_type: 'authorization_code' })
+        });
         const tok = await res.json();
         if (!res.ok || !tok.id_token) throw new Error('Google answered ' + res.status + (tok.error_description ? ': ' + tok.error_description : ''));
-        // The ID token came straight from Google over HTTPS, so its contents can be trusted without re-checking the signature.
         const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(tok.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
         if (p.aud !== env.GOOGLE_CLIENT_ID) throw new Error('Google sign-in token was for another app.');
         if (!p.email || p.email_verified === false) return back('no-email', request);

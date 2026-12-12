@@ -47,7 +47,8 @@ const SCHEMA = [
     PRIMARY KEY (listing_key, field_id))`,
   `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT,
-    role TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL)`,
+    role TEXT NOT NULL, phone TEXT, created_at TEXT NOT NULL,
+    google_id TEXT, facebook_id TEXT, email_verified INTEGER NOT NULL DEFAULT 0, email_verified_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS leads (
@@ -157,12 +158,21 @@ async function checkPassword(password, stored) {
 }
 function publicUser(row) {
   if (!row) return null;
-  return { id: row.id, name: row.name, email: row.email, role: row.role, phone: row.phone || '', createdAt: row.created_at };
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    phone: row.phone || '',
+    createdAt: row.created_at,
+    emailVerified: !!row.email_verified,
+    emailVerifiedAt: row.email_verified_at || null
+  };
 }
 // Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS does not add them to an existing table.
-let migrated = false;
+const migratedDbs = new WeakSet();
 async function migrate(env) {
-  if (migrated) return;
+  if (migratedDbs.has(env.DB)) return;
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
@@ -172,7 +182,7 @@ async function migrate(env) {
   await recordIdsMigrate(env);
   await authMigrate(env);
   await automationMigrate(env);
-  migrated = true;
+  migratedDbs.add(env.DB);
 }
 async function ensure(env) {
   await env.DB.batch(SCHEMA.map(sql => env.DB.prepare(sql)));
@@ -186,7 +196,7 @@ async function ensure(env) {
   for (const row of VALUES) stmts.push(env.DB.prepare('INSERT INTO custom_values (listing_key, field_id, value) VALUES (?, ?, ?)').bind(...row));
   for (const row of USERS) {
     const hash = row[3] ? await hashPassword(row[3]) : null;
-    stmts.push(env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(row[0], row[1], row[2], hash, row[4], row[5], row[6]));
+    stmts.push(env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at, email_verified, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)').bind(row[0], row[1], row[2], hash, row[4], row[5], row[6], row[6]));
   }
   const seeded = new Date().toISOString();
   for (const row of TASKS) stmts.push(env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...row, seeded, seeded));
@@ -208,7 +218,7 @@ async function readState(env, request) {
     env.DB.prepare('SELECT * FROM custom_categories').all(),
     env.DB.prepare('SELECT * FROM custom_fields').all(),
     env.DB.prepare('SELECT * FROM custom_values').all(),
-    env.DB.prepare('SELECT id, name, email, role, phone, created_at FROM users ORDER BY id').all(),
+    env.DB.prepare('SELECT id, name, email, role, phone, created_at, email_verified, email_verified_at FROM users ORDER BY id').all(),
     Promise.resolve(null),
     user
       ? env.DB.prepare('SELECT home_id FROM favorites WHERE user_id = ?').bind(user.id).all()
@@ -256,7 +266,7 @@ async function readState(env, request) {
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
     custom_values: valueRows,
     // Other people's accounts are for admins only.
-    users: (isAdmin ? users.results : []).map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at })),
+    users: (isAdmin ? users.results : []).map(r => ({ id: r.id, name: r.name, email: r.email, role: r.role, phone: r.phone || '', createdAt: r.created_at, emailVerified: !!r.email_verified, emailVerifiedAt: r.email_verified_at || null })),
     leads: crm.leads,
     crm: crm.crm,
     builderDeals: deals.deals,
@@ -518,7 +528,7 @@ async function resetDatabase(env, request) {
   await ensure(env);
   return json({ ok: true });
 }
-// Sign-in and account creation (email + code, Google, Facebook) live in auth.js.
+// Sign-in and account creation (Cloudflare email OTP verification, Google, Facebook) live in auth.js.
 let AUTH;
 const auth = () => AUTH || (AUTH = makeAuth({ json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp, testAccountEmails }));
 

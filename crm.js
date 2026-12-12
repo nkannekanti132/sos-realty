@@ -36,7 +36,7 @@ const LEAD_COLUMNS = [
 const SPLIT_NAME_SQL = "first_name = TRIM(SUBSTR(TRIM(name), 1, INSTR(TRIM(name) || ' ', ' ') - 1)), last_name = TRIM(SUBSTR(TRIM(name), INSTR(TRIM(name) || ' ', ' ') + 1))";
 const NAME_FROM_PARTS_SQL = "name = TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, ''))";
 
-let crmMigrated = false;
+const crmMigratedDbs = new WeakSet();
 /* Lead IDs run L-0001, L-0002, … in the order leads were added. The next one is one more than the highest. */
 export async function nextLeadId(env) {
   const r = await env.DB.prepare("SELECT MAX(CAST(SUBSTR(id, 3) AS INTEGER)) AS n FROM leads WHERE id GLOB 'L-[0-9]*' AND SUBSTR(id, 3) NOT GLOB '*[^0-9]*'").first();
@@ -100,7 +100,7 @@ async function renameL0254Once(env) {
 }
 
 export async function crmMigrate(env) {
-  if (crmMigrated) return;
+  if (crmMigratedDbs.has(env.DB)) return;
   const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
   const leadCols = await have('leads');
   for (const [name, type] of LEAD_COLUMNS) {
@@ -123,7 +123,7 @@ export async function crmMigrate(env) {
   }
   await renumberLeadsOnce(env);
   await renameL0254Once(env);
-  crmMigrated = true;
+  crmMigratedDbs.add(env.DB);
 }
 
 /* Sample CRM history for the six sample leads, written only on a fresh database. */
