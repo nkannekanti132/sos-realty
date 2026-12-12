@@ -1129,3 +1129,10 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 .crm-txn-sel{height:32px;padding:0 26px 0 10px;border:1px solid #e0d9c8;border-radius:999px;background:#fff8ea;color:#7a5a1c;font:600 12.5px 'DM Sans',sans-serif;cursor:pointer;max-width:190px}
 .crm-txn-sel.empty{background:#fff;color:#8a919d}
 .crm-txn-sel:focus{outline:none;border-color:#c9a24e;box-shadow:0 0 0 3px rgba(201,162,78,.25)}
+
+/* Tasks: the task name opens its editor */
+.tk-name-btn{border:0;background:none;padding:0;margin:0;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.tk-name-btn b{text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:text-decoration-color .15s,color .15s}
+.tk-name-btn:hover b,.tk-name-btn:focus-visible b{color:#8a6420;text-decoration-color:currentColor}
+.tk-name-btn:focus-visible{outline:2px solid #c9a24e;outline-offset:3px;border-radius:4px}
+.tk-table tr.tk-done .tk-name-btn b{text-decoration:line-through}
