@@ -6,6 +6,16 @@
 
 export const PARTNER_STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'];
 export const LISTREPORTS_CHOICES = ['Yes', 'No', 'Not asked'];
+const STATE_NAMES = { alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE', 'district of columbia':'DC', florida:'FL', georgia:'GA', hawaii:'HI', idaho:'ID', illinois:'IL', indiana:'IN', iowa:'IA', kansas:'KS', kentucky:'KY', louisiana:'LA', maine:'ME', maryland:'MD', massachusetts:'MA', michigan:'MI', minnesota:'MN', mississippi:'MS', missouri:'MO', montana:'MT', nebraska:'NE', nevada:'NV', 'new hampshire':'NH', 'new jersey':'NJ', 'new mexico':'NM', 'new york':'NY', 'north carolina':'NC', 'north dakota':'ND', ohio:'OH', oklahoma:'OK', oregon:'OR', pennsylvania:'PA', 'rhode island':'RI', 'south carolina':'SC', 'south dakota':'SD', tennessee:'TN', texas:'TX', utah:'UT', vermont:'VT', virginia:'VA', washington:'WA', 'west virginia':'WV', wisconsin:'WI', wyoming:'WY' };
+
+/* "NV", "nv", "Nevada" → "NV"; anything else is returned as typed (upper case) so it can be reported. */
+export function partnerState(v) {
+  const t = String(v == null ? '' : v).trim().replace(/\.$/, '');
+  if (!t) return '';
+  return STATE_NAMES[t.toLowerCase()] || t.toUpperCase();
+}
+const yes = v => /^(y|yes|true|1|accepted|active|on|x|✓)$/i.test(String(v == null ? '' : v).trim());
+const no = v => /^(n|no|false|0|declined|inactive|off)$/i.test(String(v == null ? '' : v).trim());
 
 export const PARTNERS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS realtor_partners (
@@ -35,10 +45,11 @@ export async function partnersState(env, isAdmin) {
 function clean(d) {
   const name = text(d.name, 120);
   if (!name) return { error: 'Enter the partner’s name.' };
-  const state = text(d.state, 2).toUpperCase();
-  if (state && !PARTNER_STATES.includes(state)) return { error: 'Choose a state from the list.' };
-  const listReports = LISTREPORTS_CHOICES.includes(d.listReports) ? d.listReports : 'Not asked';
-  const active = d.active === false || d.active === 'No' || d.active === '0' || d.active === 0 ? 0 : 1;
+  const state = partnerState(d.state);
+  if (state && !PARTNER_STATES.includes(state)) return { error: `"${text(d.state, 30)}" is not a US state. Use a two-letter code like NV.` };
+  const lrRaw = String(d.listReports == null ? '' : d.listReports).trim();
+  const listReports = LISTREPORTS_CHOICES.find(x => x.toLowerCase() === lrRaw.toLowerCase()) || (yes(lrRaw) ? 'Yes' : no(lrRaw) ? 'No' : 'Not asked');
+  const active = d.active === false || d.active === 0 || no(d.active) ? 0 : 1;
   const last = text(d.lastContacted, 10);
   if (last) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(last) || !realDate(last) || last < '2000-01-01') return { error: 'Enter a real Last Contacted date.' };

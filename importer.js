@@ -1,5 +1,5 @@
 /**
- * Bulk import for Closed Homes, Closed Home Payments, Closed Loans, Closed Loan Payments and Tasks.
+ * Bulk import for Closed Homes, Closed Home Payments, Closed Loans, Closed Loan Payments, Tasks and Realtor Partners.
  *
  * The browser reads the CSV or Excel file, maps its columns, and sends the rows here a few at
  * a time. Each row is linked to its lead / closed home / closed loan, matched against existing
@@ -8,12 +8,14 @@
  * Admins only.
  */
 
-export const IMPORT_TABLES = ['closed_homes', 'closed_loans', 'home_payments', 'loan_payments', 'tasks'];
+export const IMPORT_TABLES = ['closed_homes', 'closed_loans', 'home_payments', 'loan_payments', 'tasks', 'realtor_partners'];
 export const IMPORT_BATCH = 10;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const low = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
 const str = v => String(v == null ? '' : v).trim();
+
+import { partnerState } from './partners.js';
 
 /* One lead from Lead ID, else email, else first + last name. null = make a new lead from the names. */
 function findLead(leads, r) {
@@ -71,6 +73,7 @@ export async function importRows(env, ctx, payload, run) {
   if (table === 'home_payments') { homes = await q('SELECT id, address, close_date AS date FROM closed_homes'); homePays = await q('SELECT id, closed_home_id FROM closed_home_payments'); }
   if (table === 'loan_payments') { loans = await q('SELECT id, address, closing_date AS date, internal_loan_no FROM closed_loans'); loanPays = await q('SELECT id, closed_loan_id FROM closed_loan_payments'); }
   if (table === 'tasks') taskIds = new Set((await q('SELECT id FROM tasks')).map(t => t.id));
+  let partners = table === 'realtor_partners' ? await q('SELECT id, name, state FROM realtor_partners') : [];
 
   const results = [];
   for (const raw of rows) {
@@ -110,6 +113,14 @@ export async function importRows(env, ctx, payload, run) {
           const same = loanPays.find(p => p.closed_loan_id === found.p.id);
           if (same) { body.id = same.id; updating = true; }
         }
+      } else if (table === 'realtor_partners') {
+        // Same name and state = the same partner, so re-importing a list updates it.
+        action = 'partner.save';
+        body = { ...r };
+        delete body.id;
+        const st = partnerState(r.state);
+        const same = partners.find(p => low(p.name) === low(r.name) && (p.state || '') === st);
+        if (same) { body.id = same.id; updating = true; }
       } else {
         action = 'task.save';
         body = { ...r };
@@ -132,6 +143,7 @@ export async function importRows(env, ctx, payload, run) {
       if (table === 'home_payments' && !updating) homePays.push({ id, closed_home_id: body.closedHomeId });
       if (table === 'loan_payments' && !updating) loanPays.push({ id, closed_loan_id: body.closedLoanId });
       if (table === 'tasks') taskIds.add(id);
+      if (table === 'realtor_partners' && !updating) partners.push({ id, name: str(r.name), state: partnerState(r.state) });
     } catch (err) {
       done(false, { error: err.message || String(err) });
     }
