@@ -27,13 +27,13 @@ const ORDER = {
 
 /* Give every record of a table the ID for its place in ORDER, and move every link to it in the same
    transaction: payment records, and the greeting log (so an anniversary email that was already sent is
-   not sent again). Returns how many IDs changed. */
+   not sent again). Returns a Map of old ID -> new ID for the IDs that changed. */
 export async function renumberRecords(env, table) {
   const k = ID_KINDS[table];
-  if (!(await columns(env, table)).length) return 0;
+  if (!(await columns(env, table)).length) return new Map();
   const rows = (await env.DB.prepare(`SELECT id FROM ${table} ${ORDER[table]}`).all()).results;
   const map = rows.map((r, i) => [r.id, k.prefix + '-' + String(i + 1).padStart(4, '0')]).filter(([a, b]) => a !== b);
-  if (!map.length) return 0;
+  if (!map.length) return new Map();
   const stmts = [env.DB.prepare('CREATE TABLE IF NOT EXISTS record_id_map (old TEXT PRIMARY KEY, new TEXT NOT NULL)'), env.DB.prepare('DELETE FROM record_id_map')];
   for (const [a, b] of map) stmts.push(env.DB.prepare('INSERT INTO record_id_map (old, new) VALUES (?, ?)').bind(a, b));
   for (const [t, c] of k.refs) {
@@ -47,7 +47,7 @@ export async function renumberRecords(env, table) {
   stmts.push(env.DB.prepare(`UPDATE ${table} SET id = SUBSTR(id, 2) WHERE id LIKE '~%'`));
   stmts.push(env.DB.prepare('DROP TABLE record_id_map'));
   await env.DB.batch(stmts);
-  return map.length;
+  return new Map(map);
 }
 
 /* One time each (Dec 12, 2026, at the owner's request): readable IDs for existing records, closed loans in
@@ -55,12 +55,14 @@ export async function renumberRecords(env, table) {
 async function renumberOnce(env, table, marker, note) {
   const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(marker).first().catch(() => null);
   if (done) return;
-  const n = await renumberRecords(env, table);
+  const n = (await renumberRecords(env, table)).size;
   await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
     .bind(marker, String(n), note, new Date().toISOString()).run();
 }
 
 export async function recordIdsMigrate(env) {
   await renumberOnce(env, 'closed_loans', 'once_closed_loan_ids_by_funding_2026_12_12', 'One-time update: closed loan IDs M-0001… by funding date');
+  // Again after closed loans started re-sorting themselves (loans imported in between were numbered in file order).
+  await renumberOnce(env, 'closed_loans', 'once_closed_loan_ids_by_funding_v2_2026_12_12', 'One-time update: closed loan IDs re-sorted by funding date');
   await renumberOnce(env, 'closed_homes', ID_KINDS.closed_homes.once, 'One-time update: closed home IDs H-0001…');
 }
