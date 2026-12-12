@@ -1109,3 +1109,14 @@ body .site-header.hdr-burger .menu-toggle{display:flex!important}
 .crm-table .crm-spouse{font-weight:500;text-align:left;white-space:nowrap}
 .crm-inline-link{border:0;background:none;padding:0;color:#8a6420;font:inherit;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .crm-hint{margin-left:6px;font-weight:400;font-size:11.5px;color:#8a919d}
+
+/* CRM: Delete all leads */
+.crm-top-actions .crm-wipe-btn{color:#b42318;margin-left:6px}
+.crm-wipe{border-color:#f1c7c0;background:#fff8f6}
+.crm-wipe.done{border-color:#cfe6d6;background:#f5fbf7}
+.crm-wipe ul{margin:6px 0 10px;padding-left:20px;line-height:1.6}
+.crm-wipe-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.crm-wipe-form label{display:grid;gap:6px;font:600 13px 'DM Sans',sans-serif}
+.crm-wipe-form input{height:42px;padding:0 12px;border:1px solid #d9d3c4;border-radius:10px;font:600 15px 'DM Sans',sans-serif;letter-spacing:.08em;width:180px}
+.crm-wipe-form .studio-btn.danger{background:#b42318;border-color:#b42318;color:#fff}
+.crm-wipe-form .auth-error{flex-basis:100%;margin:0}

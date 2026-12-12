@@ -338,9 +338,12 @@ export async function crmAction(env, ctx, action, payload) {
     if (score === null) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
     if (scoreDate === null) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
     const email = text(payload.email, 200).toLowerCase();
+    // Leads may share an email (spouses often do). Only the same email AND the same name is a duplicate,
+    // which also stops a re-imported file from adding everyone twice.
     if (email) {
-      const dupe = await env.DB.prepare('SELECT id FROM leads WHERE lower(email) = ?').bind(email).first();
-      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with that email already exists.', duplicateId: dupe.id }, 409);
+      const dupe = await env.DB.prepare("SELECT id FROM leads WHERE lower(email) = ? AND lower(TRIM(COALESCE(first_name, ''))) = ? AND lower(TRIM(COALESCE(last_name, ''))) = ?")
+        .bind(email, String(np.first || '').trim().toLowerCase(), String(np.last || '').trim().toLowerCase()).first();
+      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with this name and email already exists.', duplicateId: dupe.id }, 409);
     }
     const id = 'L-' + crypto.randomUUID().slice(0, 8);
     await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, date_of_birth, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
@@ -391,6 +394,27 @@ export async function crmAction(env, ctx, action, payload) {
     }
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, updated: ids.length });
+  }
+  /* Delete all leads, so a fresh list can be imported. Leads linked to a closed home or closed loan are
+     kept (those records take their names from the lead). Notes go with their leads; tasks stay but are
+     unlinked; website accounts are not touched. 'lead.deleteAll' with confirm: 'DELETE' does it; without,
+     it only reports what would happen. */
+  if (action === 'lead.deleteAll') {
+    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+    const one = sql => env.DB.prepare(sql).first().then(r => Number(r && r.n) || 0);
+    const total = await one('SELECT COUNT(*) AS n FROM leads');
+    const kept = await one(`SELECT COUNT(*) AS n FROM leads WHERE id IN (${keepSql})`);
+    const notes = await one(`SELECT COUNT(*) AS n FROM lead_notes WHERE lead_id NOT IN (${keepSql})`);
+    const tasks = await one(`SELECT COUNT(*) AS n FROM tasks WHERE lead_id IS NOT NULL AND lead_id NOT IN (${keepSql})`);
+    const counts = { total, deleting: total - kept, kept, notes, tasks };
+    if (payload.confirm !== 'DELETE') return json({ ok: true, preview: true, ...counts });
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE tasks SET lead_id = NULL WHERE lead_id IS NOT NULL AND lead_id NOT IN (${keepSql})`),
+      env.DB.prepare(`DELETE FROM lead_notes WHERE lead_id NOT IN (${keepSql})`),
+      env.DB.prepare(`DELETE FROM leads WHERE id NOT IN (${keepSql})`),
+      env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id IS NOT NULL AND spouse_id NOT IN (SELECT id FROM leads)')
+    ]);
+    return json({ ok: true, deleted: counts.deleting, ...counts });
   }
   if (action === 'lead.delete') {
     const id = String(payload.id);

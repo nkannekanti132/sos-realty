@@ -239,6 +239,7 @@
     async leadDetail(id){if(!remote.on)return offline;return mutate('lead.detail',{id});},
     async updateLead(id,patch){if(!remote.on)return offline;const l=(remote.leads||[]).find(x=>String(x.id)===String(id));if(l)Object.assign(l,patch);const res=await mutate('lead.update',{id,...patch});await pull();return res;},
     async bulkLeads(ids,patch){if(!remote.on)return offline;const res=await mutate('lead.bulk',{ids:[...ids],...patch});await pull();return res;},
+    async deleteAllLeads(confirm){if(!remote.on)return offline;const res=await mutate('lead.deleteAll',confirm?{confirm}:{});if(res&&res.ok&&!res.preview)await pull();return res;},
     async createLead(input,{refresh=true}={}){if(!remote.on)return offline;const res=await mutate('lead.create',input);if(res&&res.ok===false&&/already exists/.test(res.error||'')){const e=String(input.email||'').trim().toLowerCase(),d=(remote.leads||[]).find(l=>String(l.email||'').toLowerCase()===e);if(d)res.duplicateId=d.id;}if(refresh&&res&&res.ok!==false)await pull();return res;},
     async refreshCrm(){if(remote.on)await pull();},
     async deleteLead(id){if(!remote.on)return offline;remote.leads=(remote.leads||[]).filter(x=>String(x.id)!==String(id));const res=await mutate('lead.delete',{id});await pull();return res;},
