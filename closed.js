@@ -50,37 +50,46 @@ export async function closedState(env, isAdmin) {
 
 /* Check and clean one closed home. Returns { row } or { error }. */
 function clean(d) {
-  const side = CLOSED_SIDES.includes(d.side) ? d.side : '';
-  if (!side) return { error: 'Choose Buyer, Seller or Both.' };
-  const financing = CLOSED_FINANCING.includes(d.financing) ? d.financing : '';
-  if (!financing) return { error: 'Choose Cash, Loan or Assumable.' };
+  // From Import every column is optional: a blank or unreadable value is left empty instead of failing the row.
+  // Added or edited by hand, address, sale price, Cash/Loan/Assumable and close date are required.
+  const imported = d.imported === true || d.imported === 'true';
+  const pick = (list, v) => list.find(x => x.toLowerCase() === String(v == null ? '' : v).trim().toLowerCase()) || '';
+  // Buyer/Seller is no longer shown; a value sent (old imports) is kept, otherwise the saved one stays.
+  const side = d.side == null ? null : pick(CLOSED_SIDES, d.side);
+  const financing = pick(CLOSED_FINANCING, d.financing);
+  if (!financing && !imported) return { error: 'Choose Cash, Loan or Assumable.' };
   const address = text(d.address, 200);
-  if (!address) return { error: 'Enter the property address.' };
-  // New construction: Yes, No or blank. From an import, a value that is not Yes or No is left blank.
+  if (!address && !imported) return { error: 'Enter the property address.' };
   const ncRaw = String(d.newConstruction == null ? '' : d.newConstruction).trim();
-  const newConstruction = ['Yes', 'No'].find(x => x.toLowerCase() === ncRaw.toLowerCase()) || '';
-  if (ncRaw && !newConstruction && !(d.imported === true || d.imported === 'true')) return { error: 'New construction must be Yes or No.' };
-  const price = String(d.salePrice == null ? '' : d.salePrice).replace(/[$,\s]/g, '');
-  if (!/^\d{4,9}$/.test(price)) return { error: 'Sale price must be a whole dollar amount, like 545000.' };
-  const close = String(d.closeDate || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(close) || !realDate(close) || close < '1990-01-01') return { error: 'Enter a real close date.' };
+  const newConstruction = pick(['Yes', 'No'], ncRaw);
+  if (ncRaw && !newConstruction && !imported) return { error: 'New construction must be Yes or No.' };
+  const priceRaw = String(d.salePrice == null ? '' : d.salePrice).replace(/[$,\s]/g, '');
+  let salePrice = null;
+  if (/^\d{4,9}(\.\d{1,2})?$/.test(priceRaw)) salePrice = Math.round(Number(priceRaw));
+  else if (!imported) return { error: 'Sale price must be a whole dollar amount, like 545000.' };
+  const closeRaw = String(d.closeDate || '').trim();
   const maxDate = new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10);
-  if (close > maxDate) return { error: 'The close date is more than a year away.' };
+  let close = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(closeRaw) && realDate(closeRaw) && closeRaw >= '1990-01-01' && closeRaw <= maxDate) close = closeRaw;
+  else if (!imported) return { error: closeRaw > maxDate ? 'The close date is more than a year away.' : 'Enter a real close date.' };
   let rate = null, term = null, rateType = '', buydown = text(d.buydown, 60), lender = text(d.lender, 120);
   const rateRaw = String(d.noteRate == null ? '' : d.noteRate).replace('%', '').trim();
   if (rateRaw) {
-    if (!/^\d{1,2}(\.\d{1,3})?$/.test(rateRaw) || Number(rateRaw) <= 0 || Number(rateRaw) > 20) return { error: 'Note rate must be a percent between 0 and 20, like 6.125.' };
-    rate = Number(rateRaw);
+    if (/^\d{1,2}(\.\d{1,3})?$/.test(rateRaw) && Number(rateRaw) > 0 && Number(rateRaw) <= 20) rate = Number(rateRaw);
+    else if (!imported) return { error: 'Note rate must be a percent between 0 and 20, like 6.125.' };
   }
   const termRaw = String(d.loanTerm == null ? '' : d.loanTerm).trim();
   if (termRaw) {
-    if (!/^\d{1,2}$/.test(termRaw) || Number(termRaw) < 1 || Number(termRaw) > 50) return { error: 'Loan term must be a whole number of years, 1 to 50.' };
-    term = Number(termRaw);
+    if (/^\d{1,2}$/.test(termRaw) && Number(termRaw) >= 1 && Number(termRaw) <= 50) term = Number(termRaw);
+    else if (!imported) return { error: 'Loan term must be a whole number of years, 1 to 50.' };
   }
-  if (d.rateType) { if (!CLOSED_RATE_TYPES.includes(d.rateType)) return { error: 'Choose Fixed or ARM.' }; rateType = d.rateType; }
+  if (d.rateType) {
+    rateType = pick(CLOSED_RATE_TYPES, d.rateType);
+    if (!rateType && !imported) return { error: 'Choose Fixed or ARM.' };
+  }
   // A cash purchase has no loan, so loan details are cleared.
   if (financing === 'Cash') { rate = null; term = null; rateType = ''; buydown = ''; lender = ''; }
-  return { row: { side, newConstruction, builder: text(d.builder, 120), salePrice: Number(price), address, financing, rate, buydown, term, rateType, lender, close } };
+  return { row: { side, newConstruction, builder: text(d.builder, 120), salePrice, address, financing, rate, buydown, term, rateType, lender, close } };
 }
 
 const typeForSide = side => side === 'Seller' ? 'Seller' : side === 'Both' ? 'Buyer & seller' : 'Buyer';
@@ -128,11 +137,11 @@ export async function closedAction(env, ctx, action, payload) {
   const id = d.id ? String(d.id) : await nextRecordId(env, 'closed_homes');
   stmts.push(env.DB.prepare(`INSERT INTO closed_homes (id, lead_id, side, new_construction, builder, sale_price, address, financing, note_rate, buydown, loan_term, rate_type, lender, close_date, created_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${d.id ? `
-    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, side = excluded.side, new_construction = excluded.new_construction, builder = excluded.builder, sale_price = excluded.sale_price,
+    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, side = COALESCE(excluded.side, closed_homes.side), new_construction = excluded.new_construction, builder = excluded.builder, sale_price = excluded.sale_price,
       address = excluded.address, financing = excluded.financing, note_rate = excluded.note_rate, buydown = excluded.buydown, loan_term = excluded.loan_term,
       rate_type = excluded.rate_type, lender = excluded.lender, close_date = excluded.close_date, updated_at = excluded.updated_at` : ''}`)
     .bind(id, leadId, r.side, r.newConstruction, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
-  if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${r.address}, $${r.salePrice.toLocaleString('en-US')}, closed ${r.close}.`, 'Closed'));
+  if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${[r.address || 'address not given', r.salePrice != null ? '$' + r.salePrice.toLocaleString('en-US') : '', r.close ? 'closed ' + r.close : ''].filter(Boolean).join(', ')}.`, 'Closed'));
   await env.DB.batch(stmts);
   return json({ ok: true, id, leadId });
 }
