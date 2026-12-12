@@ -1,5 +1,5 @@
 import { nextLeadId } from './crm.js';
-import { nextRecordId } from './record-ids.js';
+import { nextRecordId, renumberRecords } from './record-ids.js';
 /**
  * Closed Loans: one row per closed loan, linked to a lead by the lead's unique
  * ID (leads.id). First and last name are always read from the linked lead.
@@ -216,6 +216,11 @@ export async function closedLoansAction(env, ctx, action, payload) {
   /* Delete all closed loans, so a fresh file can be imported. Loans with a payment record are kept (delete
      those payments first to remove them). Leads and their notes are not touched. Without confirm: 'DELETE'
      it only reports what would happen. */
+  /* Renumber every closed loan M-0001, M-0002, … by funding date (closing date when there is none). */
+  if (action === 'closedloan.renumber') {
+    const changed = await renumberRecords(env, 'closed_loans');
+    return json({ ok: true, changed });
+  }
   if (action === 'closedloan.deleteAll') {
     const one = sql => env.DB.prepare(sql).first().then(r => Number(r && r.n) || 0).catch(() => 0);
     const paid = 'SELECT closed_loan_id FROM closed_loan_payments';

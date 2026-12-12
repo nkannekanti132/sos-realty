@@ -18,36 +18,49 @@ export async function nextRecordId(env, table) {
 
 const columns = async (env, t) => (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results.map(x => x.name);
 
-/* One time (Dec 12, 2026, at the owner's request): give every existing record a readable ID in the order it
-   was added, and move every link to it in the same transaction: payment records, and the greeting log (so an
-   anniversary email that was already sent is not sent again). A marker in settings stops it running again. */
-async function renumberOnce(env, table) {
+/* Order used to number records. Closed loans: by funding date (closing date when there is no funding
+   date; loans with neither go last), then the order they were added. Closed homes: the order they were added. */
+const ORDER = {
+  closed_loans: "ORDER BY COALESCE(NULLIF(funding_date, ''), NULLIF(closing_date, '')) IS NULL, COALESCE(NULLIF(funding_date, ''), NULLIF(closing_date, '')), created_at, rowid",
+  closed_homes: 'ORDER BY created_at, rowid'
+};
+
+/* Give every record of a table the ID for its place in ORDER, and move every link to it in the same
+   transaction: payment records, and the greeting log (so an anniversary email that was already sent is
+   not sent again). Returns how many IDs changed. */
+export async function renumberRecords(env, table) {
   const k = ID_KINDS[table];
-  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(k.once).first().catch(() => null);
-  if (done) return;
-  if (!(await columns(env, table)).length) return;
-  const rows = (await env.DB.prepare(`SELECT id FROM ${table} ORDER BY created_at, rowid`).all()).results;
+  if (!(await columns(env, table)).length) return 0;
+  const rows = (await env.DB.prepare(`SELECT id FROM ${table} ${ORDER[table]}`).all()).results;
   const map = rows.map((r, i) => [r.id, k.prefix + '-' + String(i + 1).padStart(4, '0')]).filter(([a, b]) => a !== b);
+  if (!map.length) return 0;
   const stmts = [env.DB.prepare('CREATE TABLE IF NOT EXISTS record_id_map (old TEXT PRIMARY KEY, new TEXT NOT NULL)'), env.DB.prepare('DELETE FROM record_id_map')];
   for (const [a, b] of map) stmts.push(env.DB.prepare('INSERT INTO record_id_map (old, new) VALUES (?, ?)').bind(a, b));
-  if (map.length) {
-    for (const [t, c] of k.refs) {
-      if ((await columns(env, t)).includes(c)) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = (SELECT new FROM record_id_map m WHERE m.old = ${t}.${c}) WHERE ${c} IN (SELECT old FROM record_id_map)`));
-    }
-    if ((await columns(env, 'greeting_log')).includes('ref_id')) {
-      stmts.push(env.DB.prepare(`UPDATE greeting_log SET ref_id = (SELECT new FROM record_id_map m WHERE m.old = greeting_log.ref_id) WHERE kind = ? AND ref_id IN (SELECT old FROM record_id_map)`).bind(k.greeting));
-    }
-    // Two steps so a new ID never clashes with an old one that has not moved yet.
-    stmts.push(env.DB.prepare(`UPDATE ${table} SET id = '~' || (SELECT new FROM record_id_map m WHERE m.old = ${table}.id) WHERE id IN (SELECT old FROM record_id_map)`));
-    stmts.push(env.DB.prepare(`UPDATE ${table} SET id = SUBSTR(id, 2) WHERE id LIKE '~%'`));
+  for (const [t, c] of k.refs) {
+    if ((await columns(env, t)).includes(c)) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = (SELECT new FROM record_id_map m WHERE m.old = ${t}.${c}) WHERE ${c} IN (SELECT old FROM record_id_map)`));
   }
+  if ((await columns(env, 'greeting_log')).includes('ref_id')) {
+    stmts.push(env.DB.prepare('UPDATE greeting_log SET ref_id = (SELECT new FROM record_id_map m WHERE m.old = greeting_log.ref_id) WHERE kind = ? AND ref_id IN (SELECT old FROM record_id_map)').bind(k.greeting));
+  }
+  // Two steps so a new ID never clashes with an old one that has not moved yet.
+  stmts.push(env.DB.prepare(`UPDATE ${table} SET id = '~' || (SELECT new FROM record_id_map m WHERE m.old = ${table}.id) WHERE id IN (SELECT old FROM record_id_map)`));
+  stmts.push(env.DB.prepare(`UPDATE ${table} SET id = SUBSTR(id, 2) WHERE id LIKE '~%'`));
   stmts.push(env.DB.prepare('DROP TABLE record_id_map'));
-  stmts.push(env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
-    .bind(k.once, String(map.length), `One-time update: ${table} IDs renumbered ${k.prefix}-0001…`, new Date().toISOString()));
   await env.DB.batch(stmts);
+  return map.length;
+}
+
+/* One time each (Dec 12, 2026, at the owner's request): readable IDs for existing records, closed loans in
+   funding-date order. A marker in settings stops each from running again. */
+async function renumberOnce(env, table, marker, note) {
+  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(marker).first().catch(() => null);
+  if (done) return;
+  const n = await renumberRecords(env, table);
+  await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+    .bind(marker, String(n), note, new Date().toISOString()).run();
 }
 
 export async function recordIdsMigrate(env) {
-  await renumberOnce(env, 'closed_loans');
-  await renumberOnce(env, 'closed_homes');
+  await renumberOnce(env, 'closed_loans', 'once_closed_loan_ids_by_funding_2026_12_12', 'One-time update: closed loan IDs M-0001… by funding date');
+  await renumberOnce(env, 'closed_homes', ID_KINDS.closed_homes.once, 'One-time update: closed home IDs H-0001…');
 }
