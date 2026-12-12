@@ -978,3 +978,167 @@ test('password reset enforces attempt cap, expiry, hourly rate limit, and atomic
   assert.equal([d1, d2].filter(d => d.ok).length, 1);
   assert.equal([d1, d2].filter(d => !d.ok).length, 1);
 });
+
+/** Complete a Google or Facebook sign-in callback, with the provider's answers stubbed. */
+async function socialSignIn(env, provider, profile) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = String(input && input.url ? input.url : input);
+    if (url.startsWith('https://oauth2.googleapis.com/token')) {
+      const claims = { aud: env.GOOGLE_CLIENT_ID, sub: profile.id, email: profile.email, email_verified: true, name: profile.name };
+      return Response.json({ id_token: `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature` });
+    }
+    if (url.includes('graph.facebook.com') && url.includes('/oauth/access_token')) return Response.json({ access_token: 'fb-token' });
+    if (url.includes('graph.facebook.com') && url.includes('/me?')) return Response.json({ id: profile.id, name: profile.name, email: profile.email });
+    throw new Error('Unexpected outbound request in test: ' + url);
+  };
+  try {
+    const req = new Request(`https://cherishhomesrealty.com/api/auth/${provider}/callback?state=state-1&code=code-1`, {
+      headers: { cookie: `sos_oauth=${provider}:state-1` }
+    });
+    const res = await worker.fetch(req, env);
+    return { status: res.status, location: res.headers.get('location') || '', setCookies: res.headers.getSetCookie() };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+async function createSocialEnv() {
+  const env = createEnv({
+    GOOGLE_CLIENT_ID: 'google-client',
+    GOOGLE_CLIENT_SECRET: 'google-secret',
+    FACEBOOK_APP_ID: 'fb-app',
+    FACEBOOK_APP_SECRET: 'fb-secret'
+  });
+  await api(env, '/api/state', { method: 'GET' });
+  assert.equal((await saveFlag(env, { name: 'Admin' }, 'signin_google', 'Yes')).ok, true);
+  assert.equal((await saveFlag(env, { name: 'Admin' }, 'signin_facebook', 'Yes')).ok, true);
+  return env;
+}
+
+test('social sign-in to an unverified account removes the password, sessions and codes someone else set up', async () => {
+  const env = await createSocialEnv();
+
+  // Someone registers the owner's email with a password of their own and never verifies it.
+  const up = await api(env, '/api/auth/sign-up', {
+    body: { name: 'Not The Owner', email: 'owner@example.com', password: 'AttackerPassword1!' }
+  });
+  assert.equal(up.status, 200);
+  assert.ok(up.data.ticket);
+  const emailedCode = extractOtp(env._sentEmails[0]);
+  const before = await env.DB.prepare('SELECT id, password_hash, email_verified FROM users WHERE email = ?').bind('owner@example.com').first();
+  assert.equal(before.email_verified, 0);
+  assert.ok(before.password_hash);
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)')
+    .bind('attacker-session', before.id, new Date().toISOString()).run();
+
+  // The real owner signs in with Google.
+  const social = await socialSignIn(env, 'google', { id: 'google-owner-1', email: 'Owner@Example.com', name: 'Real Owner' });
+  assert.equal(social.status, 302);
+  assert.match(social.location, /auth=signed-in/);
+  assert.equal(hasSessionCookie(social.setCookies), true);
+
+  const after = await env.DB.prepare('SELECT password_hash, email_verified, email_verified_at, google_id FROM users WHERE id = ?').bind(before.id).first();
+  assert.equal(after.email_verified, 1);
+  assert.ok(after.email_verified_at);
+  assert.equal(after.google_id, 'google-owner-1');
+  assert.equal(after.password_hash, null, 'The unproven password must be removed');
+
+  // The owner's new session works; the earlier session and code do not.
+  const ownerState = await api(env, '/api/state', { method: 'GET', cookieHeader: extractCookieHeader(social.setCookies) });
+  assert.equal(ownerState.data.user.email, 'owner@example.com');
+  const staleState = await api(env, '/api/state', { method: 'GET', cookieHeader: 'sos_session=attacker-session' });
+  assert.equal(staleState.data.user, null);
+  const sessions = await env.DB.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').bind(before.id).first();
+  assert.equal(sessions.n, 1);
+  const codes = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_codes WHERE user_id = ? AND used = 0').bind(before.id).first();
+  assert.equal(codes.n, 0);
+  const staleVerify = await api(env, '/api/auth/verify', { body: { ticket: up.data.ticket, code: emailedCode } });
+  assert.equal(staleVerify.status, 400);
+  assert.equal(hasSessionCookie(staleVerify.setCookies), false);
+  const staleResend = await api(env, '/api/auth/resend', { body: { ticket: up.data.ticket } });
+  assert.equal(staleResend.status, 400);
+
+  // The first person's password is refused.
+  const attackerIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'owner@example.com', password: 'AttackerPassword1!' }
+  });
+  assert.equal(attackerIn.data.ok, false);
+  assert.ok(attackerIn.status >= 400);
+  assert.equal(hasSessionCookie(attackerIn.setCookies), false);
+
+  // The owner can still add a password of their own through Forgot password (once the resend cooldown has passed).
+  await env.DB.prepare('UPDATE otp_sends SET sent_at = ? WHERE email = ?')
+    .bind(new Date(Date.now() - (RESEND_SECONDS + 5) * 1000).toISOString(), 'owner@example.com').run();
+  const forgot = await api(env, '/api/auth/forgot-password', { body: { email: 'owner@example.com' } });
+  assert.equal(forgot.status, 200);
+  const reset = await api(env, '/api/auth/reset-password', {
+    body: { email: 'owner@example.com', code: extractOtp(env._sentEmails[env._sentEmails.length - 1]), password: 'OwnerPassword2!' }
+  });
+  assert.equal(reset.status, 200);
+  const ownerIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'owner@example.com', password: 'OwnerPassword2!' }
+  });
+  assert.equal(ownerIn.status, 200);
+  const attackerAgain = await api(env, '/api/auth/sign-in', {
+    body: { email: 'owner@example.com', password: 'AttackerPassword1!' }
+  });
+  assert.equal(attackerAgain.status, 401);
+  assert.equal(hasSessionCookie(attackerAgain.setCookies), false);
+
+  // A later Google sign-in to the now-verified account leaves the owner's password alone.
+  const again = await socialSignIn(env, 'google', { id: 'google-owner-1', email: 'owner@example.com', name: 'Real Owner' });
+  assert.match(again.location, /auth=signed-in/);
+  const kept = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(before.id).first();
+  assert.ok(kept.password_hash);
+});
+
+test('social sign-in to an already verified account keeps its password, sessions and codes', async () => {
+  const env = await createSocialEnv();
+
+  const login = await api(env, '/api/auth/sign-in', {
+    body: { email: 'buyer@sosrealty.demo', password: 'Buyer@2026' }
+  });
+  assert.equal(login.status, 200);
+  const existingSession = extractCookieHeader(login.setCookies);
+  const forgot = await api(env, '/api/auth/forgot-password', { body: { email: 'buyer@sosrealty.demo' } });
+  assert.equal(forgot.status, 200);
+  const resetCode = extractOtp(env._sentEmails[0]);
+  const before = await env.DB.prepare('SELECT id, password_hash, email_verified_at FROM users WHERE email = ?').bind('buyer@sosrealty.demo').first();
+
+  const social = await socialSignIn(env, 'facebook', { id: 'fb-buyer-1', email: 'buyer@sosrealty.demo', name: 'Alex Morgan' });
+  assert.equal(social.status, 302);
+  assert.match(social.location, /auth=signed-in/);
+  assert.equal(hasSessionCookie(social.setCookies), true);
+
+  const after = await env.DB.prepare('SELECT password_hash, email_verified, email_verified_at, facebook_id FROM users WHERE id = ?').bind(before.id).first();
+  assert.equal(after.facebook_id, 'fb-buyer-1');
+  assert.equal(after.email_verified, 1);
+  assert.equal(after.email_verified_at, before.email_verified_at);
+  assert.equal(after.password_hash, before.password_hash, 'A verified account keeps its password');
+
+  const stillIn = await api(env, '/api/state', { method: 'GET', cookieHeader: existingSession });
+  assert.equal(stillIn.data.user.email, 'buyer@sosrealty.demo');
+  const pwIn = await api(env, '/api/auth/sign-in', {
+    body: { email: 'buyer@sosrealty.demo', password: 'Buyer@2026' }
+  });
+  assert.equal(pwIn.status, 200);
+  const reset = await api(env, '/api/auth/reset-password', {
+    body: { email: 'buyer@sosrealty.demo', code: resetCode, password: 'NewBuyerPassword@2026' }
+  });
+  assert.equal(reset.status, 200, 'A reset code requested before linking still works');
+});
+
+test('social sign-in matched by provider id also drops the password when the account is unverified', async () => {
+  const env = await createSocialEnv();
+  await env.DB.prepare(
+    "INSERT INTO users (id, name, email, password_hash, role, phone, created_at, google_id, email_verified) VALUES (900, 'Odd Row', 'odd@example.com', 'unproven-hash', 'user', '', ?, 'google-odd-1', 0)"
+  ).bind(new Date().toISOString()).run();
+
+  const social = await socialSignIn(env, 'google', { id: 'google-odd-1', email: 'odd@example.com', name: 'Odd Row' });
+  assert.match(social.location, /auth=signed-in/);
+  const row = await env.DB.prepare('SELECT password_hash, email_verified, google_id FROM users WHERE id = 900').first();
+  assert.equal(row.email_verified, 1);
+  assert.equal(row.google_id, 'google-odd-1');
+  assert.equal(row.password_hash, null);
+});
