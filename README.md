@@ -7,38 +7,29 @@ A clean, responsive, text-free-photography **non-3D** real-estate website redesi
 - Or open the separately provided `janardhan-vangala-professional-preview.html` single-file preview, which embeds its local assets and styles.
 
 ## QA and Prod
-The site runs as two separate Cloudflare Workers. Each has its own URL, database, secrets and Admin → Configuration settings, so testing on QA never touches Prod.
+Two branches, two Cloudflare Workers. Push to a branch and Cloudflare deploys it.
 
-| | Prod | QA |
+| | QA | Prod |
 | --- | --- | --- |
-| Git branch | `main` | `qa` |
-| Worker | `sos-realty` | `sos-realty-qa` |
-| URL | https://sos-realty.realtorjanardhan.workers.dev and https://cherishhomesrealty.com | https://sos-realty-qa.realtorjanardhan.workers.dev |
-| D1 database | `sos-realty` | `sos-realty-qa` |
-| Settings in `wrangler.jsonc` | top level | `env.qa` |
-| Deploy command | `npx wrangler deploy` | `npx wrangler deploy --env qa` |
-| Daily job (feed pull, greetings) | 14:00 UTC | off |
-| "Demo accounts skip the code" | No | Yes |
+| Git branch | `qa` (default branch, not protected) | `prod` (protected) |
+| Worker | `sos-realty-qa` | `sos-realty` |
+| URL | https://sos-realty-qa.realtorjanardhan.workers.dev | https://cherishhomesrealty.com |
+| D1 database | `sos-realty-qa` | `sos-realty` |
+| Settings in `wrangler.jsonc` | `env.qa` | top level |
+| Deploy command | `npx wrangler deploy --env qa` | `npx wrangler deploy` |
 
 How a change reaches Prod:
-1. Merge or push it into `qa`. Cloudflare deploys `qa` to the QA URL.
+1. Push or merge it into `qa`. Cloudflare deploys it to the QA URL.
 2. Test it on QA.
-3. Open a pull request from `qa` into `main` and merge it once `Workers Builds: sos-realty` passes. Choose "Create a merge commit" so `qa` and `main` keep the same history. Cloudflare deploys `main` to Prod.
+3. Open a pull request from `qa` into `prod` and merge it with "Create a merge commit". Cloudflare deploys it to cherishhomesrealty.com.
 
-If something is merged into `main` another way (a hotfix, or a squash merge), merge `main` back into `qa` afterwards.
+`prod` only changes through pull requests. `main` is the old production branch and is no longer used once Cloudflare deploys Prod from `prod`.
 
 Keep in mind:
-- QA does not inherit bindings or `vars`. A var or binding added at the top level of `wrangler.jsonc` must also be added under `env.qa`, and under `previews` if pull request previews need it.
-- Secrets are set per Worker. For QA: `npx wrangler secret put NAME --env qa`.
-- Admin → Configuration settings are stored in the database, so Prod and QA each have their own values. "Demo accounts skip the code" and the Test Accounts are for QA only: in Prod set it to No and do not keep test accounts with known passwords.
-- Google sign-in and "Connect Gmail" only work on a URL whose `/api/auth/google/callback` and `/api/gmail/callback` addresses are listed in the Google client's Authorized redirect URIs.
-- Pull request previews are built under the Prod Worker and still use the production database (see `previews` in `wrangler.jsonc`).
-
-One-time setup (QA does not exist until this is done):
-1. Cloudflare: create the D1 database `sos-realty-qa` and add its `database_id` under `env.qa` in `wrangler.jsonc`.
-2. Git: create the `qa` branch from `main`.
-3. Cloudflare: create the Worker `sos-realty-qa` connected to this repository, with production branch `qa`, deploy command `npx wrangler deploy --env qa`, and builds for other branches turned off. Add QA's secrets.
-4. GitHub: protect `main` so it only changes through a pull request with `Workers Builds: sos-realty` passing.
+- QA has its own database, so sign-ups and edits on QA never reach the real data. Admin → Configuration settings are stored in the database too, so QA and Prod each have their own. "Demo accounts skip the code" and the test accounts are for QA: in Prod set it to No and change the test account passwords.
+- QA does not inherit bindings or `vars`. A var or binding added at the top level of `wrangler.jsonc` must also be added under `env.qa`.
+- Secrets are set per Worker. For QA: `npx wrangler secret put NAME --env qa`, or the `sos-realty-qa` Worker's Settings → Variables and Secrets.
+- Google sign-in and "Connect Gmail" only work on a URL whose `/api/auth/google/callback` and `/api/gmail/callback` addresses are in the Google client's Authorized redirect URIs.
 
 ## Design approach
 - Editorial typography, ivory and navy palette, subtle gold accents.
