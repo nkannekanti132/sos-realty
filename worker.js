@@ -163,6 +163,7 @@ async function migrate(env) {
   if (migrated) return;
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
+  if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
   await crmMigrate(env);
   await authMigrate(env);
   await automationMigrate(env);
@@ -275,7 +276,7 @@ async function readState(env, request) {
   };
 }
 function taskOut(r) {
-  return { id: r.id, task: r.task, owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
 }
 function cleanTask(input) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
@@ -283,6 +284,7 @@ function cleanTask(input) {
   const due = text(input.dueDate);
   return {
     task: text(input.task),
+    description: String(input.description == null ? '' : input.description).replace(/\r\n?/g, '\n').trim().slice(0, 4000),
     owner: text(input.owner),
     subOwner: text(input.subOwner),
     priority: pick(String(input.priority == null ? '' : input.priority), TASK_PRIORITIES, '3'),
@@ -444,7 +446,7 @@ async function mutate(env, request, body) {
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, lead_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, payload.leadId ? String(payload.leadId) : null, now, now, 'leadId' in payload ? 1 : 0).run();
+    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     return json({ ok: true, task: taskOut(row) });
   }
