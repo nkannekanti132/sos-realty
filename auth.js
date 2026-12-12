@@ -9,7 +9,7 @@
  *
  * Codes are emailed from the connected Gmail (Configuration → Email). They last 10 minutes,
  * allow 5 tries, and a new one can be requested after 30 seconds (at most 6 per hour per email).
- * DEV COPY: accounts ending in @sosrealty.demo skip the code while "Demo accounts skip the code"
+ * DEV COPY: the test accounts (Configuration > Test Accounts) and accounts ending in @sosrealty.demo skip the code while "Demo accounts skip the code"
  * is Yes in Configuration, because those addresses cannot receive email. Set it to No in the Prod copy.
  */
 import { readFlags, deliver, recordErrors, EMAIL_RE } from './assumable-automation.js';
@@ -48,7 +48,7 @@ const plusMin = m => new Date(Date.now() + m * 60000).toISOString();
 const mask = email => { const [u, d] = email.split('@'); return (u.length <= 2 ? u[0] + '•' : u.slice(0, 2) + '•'.repeat(Math.min(6, u.length - 2))) + '@' + d; };
 
 export function makeAuth(h) {
-  const { json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp } = h;
+  const { json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp, testAccountEmails } = h;
 
   async function startSession(env, request, userId) {
     const sid = crypto.randomUUID();
@@ -107,7 +107,8 @@ export function makeAuth(h) {
     if (!user.password_hash) return json({ ok: false, error: 'This account signs in with ' + (user.google_id ? 'Google' : user.facebook_id ? 'Facebook' : 'Google or Facebook') + '. Use that button above.' });
     if (!(await checkPassword(body.password, user.password_hash))) return json({ ok: false, error: 'That password does not match. Check it and try again.' });
     const flags = await readFlags(env);
-    if (DEMO_RE.test(email) && flags.signin_demo_skip === 'Yes') {
+    const isTest = DEMO_RE.test(email) || (testAccountEmails && (await testAccountEmails(env)).includes(email));
+    if (isTest && flags.signin_demo_skip === 'Yes') {
       return json({ ok: true, user: publicUser(user) }, 200, [await startSession(env, request, user.id)]);
     }
     return newTicket(env, 'sign-in', email, user.id, null);

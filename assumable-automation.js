@@ -257,8 +257,16 @@ export const FLAGS = [
   { key: 'signin_facebook', group: 'Sign-in', name: 'Sign in with Facebook', type: 'yesno', def: 'Yes',
     info: 'Yes = the sign-in page shows "Continue with Facebook". It only appears once FACEBOOK_APP_ID and FACEBOOK_APP_SECRET are set in Cloudflare. People must share their email; if they do not, they are asked again.' },
   { key: 'signin_demo_skip', group: 'Sign-in', name: 'Demo accounts skip the code', type: 'yesno', def: 'Yes', confirm: 'No',
-    info: 'DEV COPY: Yes = the two @sosrealty.demo test accounts sign in with just their password, because those addresses cannot receive the emailed code. Everyone else always gets a code. Set to No (and remove the demo accounts) in the Prod copy.',
+    info: 'DEV COPY: Yes = the two test accounts (Test Accounts below) and any @sosrealty.demo account sign in with just their password, because test addresses usually cannot receive the emailed code. Everyone else always gets a code. Set to No (and remove the test accounts) in the Prod copy.',
     confirmText: 'The demo accounts will need an emailed code, which they cannot receive, so they will not be able to sign in. Continue?' },
+  { key: 'test_admin_email', group: 'Test Accounts', name: 'Test admin email', type: 'email', def: 'admin@sosrealty.demo',
+    info: 'The sign-in email of the admin account used for testing. Saving changes that account\'s email at once (it is created if it does not exist yet). It must not be used by another account.' },
+  { key: 'test_admin_password', group: 'Test Accounts', name: 'Test admin password', type: 'password', def: 'Set',
+    info: 'Type a new password (at least 8 characters) and Save to change the test admin\'s password at once. For safety it is stored only in coded form, so it is never shown here or in the change history.' },
+  { key: 'test_user_email', group: 'Test Accounts', name: 'Test user email', type: 'email', def: 'buyer@sosrealty.demo',
+    info: 'The sign-in email of the regular (non-admin) account used for testing what visitors see. Saving changes that account\'s email at once (it is created if it does not exist yet).' },
+  { key: 'test_user_password', group: 'Test Accounts', name: 'Test user password', type: 'password', def: 'Set',
+    info: 'Type a new password (at least 8 characters) and Save to change the test user\'s password at once. Stored only in coded form, so it is never shown.' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];

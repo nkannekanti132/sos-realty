@@ -7,6 +7,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
   gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
+import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
 import { importRows } from './importer.js';
@@ -480,6 +481,7 @@ async function mutate(env, request, body) {
   }
   if (action === 'flag.save' || action === 'flag.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (isTestAccountKey(payload.key)) return testAccountAction(env, user, action, payload.key, payload.value, hashPassword);
     const res = action === 'flag.save' ? await saveFlag(env, user, payload.key, payload.value) : await resetFlag(env, user, payload.key);
     return json(res, res.ok ? 200 : 400);
   }
@@ -518,7 +520,7 @@ async function resetDatabase(env, request) {
 }
 // Sign-in and account creation (email + code, Google, Facebook) live in auth.js.
 let AUTH;
-const auth = () => AUTH || (AUTH = makeAuth({ json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp }));
+const auth = () => AUTH || (AUTH = makeAuth({ json, cookie, setCookie, hashPassword, checkPassword, publicUser, leadFromSignUp, testAccountEmails }));
 
 // Google sends the admin back here after they allow Gmail access.
 async function gmailRoute(env, request, url) {
