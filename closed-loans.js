@@ -112,10 +112,10 @@ export async function closedLoansState(env, isAdmin) {
 
 /* Check and clean one closed loan. Returns { row } or { error }. */
 /* Check and clean one closed loan. d.imported = the row comes from Import: then a blank or unreadable
-   zip code, property address, sale price, appraised value, appraisal waiver, loan purpose, Fixed/ARM or
-   down payment is left empty instead of failing the row.
-   Added or edited by hand, property address and zip code are required. */
-const IMPORT_LENIENT = new Set(['zip', 'salePrice', 'appraisedValue', 'appraisalWaiver', 'loanPurpose', 'rateType', 'downPayment']);
+   zip code, property address, loan type, house structure, sale price, appraised value, appraisal waiver,
+   loan purpose, Fixed/ARM or down payment is left empty instead of failing the row.
+   Added or edited by hand, property address, zip code, loan type and house structure are required. */
+const IMPORT_LENIENT = new Set(['zip', 'loanType', 'structure', 'salePrice', 'appraisedValue', 'appraisalWaiver', 'loanPurpose', 'rateType', 'downPayment']);
 function clean(d) {
   const imported = d.imported === true || d.imported === 'true' || d.imported === 1;
   const row = {};
@@ -134,6 +134,8 @@ function clean(d) {
   if (!imported) {
     if (!row.address) return { error: 'Enter the property address.' };
     if (!row.zip) return { error: 'Enter the zip code.' };
+    if (!row.loanType) return { error: 'Choose the loan type.' };
+    if (!row.structure) return { error: 'Choose the house structure.' };
   }
   return finish(d, row);
 }
