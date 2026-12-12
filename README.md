@@ -13,7 +13,7 @@ Two branches, two Cloudflare Workers. Push to a branch and Cloudflare deploys it
 | --- | --- | --- |
 | Git branch | `qa` (default branch, not protected) | `prod` (protected) |
 | Worker | `sos-realty-qa` | `sos-realty` |
-| URL | https://sos-realty-qa.realtorjanardhan.workers.dev | https://cherishhomesrealty.com |
+| URL | https://qa.cherishhomesrealty.com (also https://sos-realty-qa.realtorjanardhan.workers.dev) | https://cherishhomesrealty.com |
 | D1 database | `sos-realty-qa` | `sos-realty` |
 | Settings in `wrangler.jsonc` | `env.qa` | top level |
 | Deploy command | `npx wrangler deploy --env qa` | `npx wrangler deploy` |
