@@ -443,22 +443,52 @@ test('sender resolution supports default, Wrangler var, and Admin Configuration 
   assert.deepEqual(env._sentEmails[0].from, { email: 'auth@cherishhomesrealty.com', name: 'SOS Realty' });
 });
 
-test('missing EMAIL binding returns 503, logs automation error, and still keeps user unverified', async () => {
-  const env = createEnv({ EMAIL: null });
+test('missing EMAIL binding returns 503 with errorCode, logs automation error, and retrying Create account resumes cleanly once EMAIL is restored', async () => {
+  const DB = createD1();
+  const brokenEnv = createEnv({ DB, EMAIL: null });
 
-  const up = await api(env, '/api/auth/sign-up', {
+  const up = await api(brokenEnv, '/api/auth/sign-up', {
     body: { name: 'No Mail', email: 'nomail@example.com', password: 'Password123!' }
   });
   assert.equal(up.status, 503);
   assert.equal(up.data.ok, false);
+  assert.equal(up.data.emailErrorCode, 'E_EMAIL_BINDING_MISSING');
   assert.equal(hasSessionCookie(up.setCookies), false);
 
-  const row = await env.DB.prepare('SELECT email_verified FROM users WHERE email = ?').bind('nomail@example.com').first();
+  const row = await DB.prepare('SELECT email_verified FROM users WHERE email = ?').bind('nomail@example.com').first();
   assert.equal(row.email_verified, 0);
 
-  const errRow = await env.DB.prepare("SELECT automation, message FROM automation_errors WHERE automation = 'Email verification OTP'").first();
+  const errRow = await DB.prepare("SELECT automation, message FROM automation_errors WHERE automation = 'Email verification OTP'").first();
   assert.ok(errRow);
-  assert.match(errRow.message, /EMAIL/);
+  assert.match(errRow.message, /E_EMAIL_BINDING_MISSING/);
+
+  // Retrying Create account with a different password does NOT overwrite password or issue an OTP
+  const fixedEnv = createEnv({ DB });
+  const wrongPwRetry = await api(fixedEnv, '/api/auth/sign-up', {
+    body: { name: 'Attacker', email: 'nomail@example.com', password: 'DifferentPassword99!' }
+  });
+  assert.equal(wrongPwRetry.status, 409);
+  assert.equal(wrongPwRetry.data.code, 'EMAIL_NOT_VERIFIED');
+  assert.equal(fixedEnv._sentEmails.length, 0);
+
+  // Once EMAIL binding is present, retrying Create account with the same email + password sends OTP and returns ticket
+  const retry = await api(fixedEnv, '/api/auth/sign-up', {
+    body: { name: 'No Mail', email: 'nomail@example.com', password: 'Password123!' }
+  });
+  assert.equal(retry.status, 200);
+  assert.equal(retry.data.ok, true);
+  assert.equal(retry.data.needCode, true);
+  assert.ok(retry.data.ticket);
+  assert.equal(fixedEnv._sentEmails.length, 1);
+
+  // Completing verification works cleanly
+  const code = extractOtp(fixedEnv._sentEmails[0]);
+  const ver = await api(fixedEnv, '/api/auth/verify', {
+    body: { ticket: retry.data.ticket, code }
+  });
+  assert.equal(ver.status, 200);
+  assert.equal(ver.data.ok, true);
+  assert.equal(ver.data.user.emailVerified, true);
 });
 
 test('blocked sign-in after expiry issues fresh OTP, invalidates old ticket, and concurrent verify consumes atomically', async () => {
@@ -529,4 +559,14 @@ test('blocked sign-in after expiry issues fresh OTP, invalidates old ticket, and
   assert.equal(resendAfter.status, 400);
   const resendAfterData = await resendAfter.json();
   assert.equal(resendAfterData.alreadyVerified, true);
+});
+
+test('wrangler.jsonc configures send_email EMAIL binding and OTP_FROM_EMAIL for both production and previews', async () => {
+  const fs = await import('node:fs');
+  const raw = fs.readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  const cfg = JSON.parse(raw);
+  assert.ok(cfg.send_email?.some(b => b.name === 'EMAIL'), 'top-level send_email must bind EMAIL');
+  assert.equal(cfg.vars?.OTP_FROM_EMAIL, DEFAULT_OTP_FROM_EMAIL);
+  assert.ok(cfg.previews?.send_email?.some(b => b.name === 'EMAIL'), 'previews.send_email must bind EMAIL');
+  assert.equal(cfg.previews?.vars?.OTP_FROM_EMAIL, DEFAULT_OTP_FROM_EMAIL);
 });

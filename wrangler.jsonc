@@ -37,7 +37,18 @@
     }
   ],
   // Branch preview builds use the live database too. Edits made while testing a preview change real data.
+  // Previews do not inherit top-level bindings or vars, so send_email and vars must be declared here too.
   "previews": {
+    "vars": {
+      "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
+      "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
+      "OTP_FROM_NAME": "SOS Realty"
+    },
+    "send_email": [
+      {
+        "name": "EMAIL"
+      }
+    ],
     "d1_databases": [
       {
         "binding": "DB",

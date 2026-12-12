@@ -138,11 +138,15 @@ export function buildVerificationEmail(code) {
 /* Send an OTP email through Cloudflare Email Service (send_email binding `EMAIL`). */
 export async function sendCloudflareOtpEmail(env, flags, { to, subject, text, html }) {
   if (!env || !env.EMAIL || typeof env.EMAIL.send !== 'function') {
-    throw new Error('Cloudflare Email Service binding (EMAIL) is not configured on this Worker.');
+    const err = new Error('Cloudflare Email Service binding (EMAIL) is not configured on this Worker.');
+    err.code = 'E_EMAIL_BINDING_MISSING';
+    throw err;
   }
   const { fromEmail, fromName } = resolveOtpSender(env, flags);
   if (!fromEmail || !EMAIL_RE.test(fromEmail)) {
-    throw new Error('Verification sender email is not configured. Set OTP_FROM_EMAIL in Wrangler/Cloudflare or Verification sender email in Admin → Configuration → Sign-in.');
+    const err = new Error('Verification sender email is not configured. Set OTP_FROM_EMAIL in Wrangler/Cloudflare or Verification sender email in Admin → Configuration → Sign-in.');
+    err.code = 'E_SENDER_NOT_CONFIGURED';
+    throw err;
   }
   const res = await env.EMAIL.send({
     from: { email: fromEmail, name: fromName },
@@ -212,12 +216,20 @@ export function makeAuth(h) {
     try {
       await sendCloudflareOtpEmail(env, flags, { to: email, subject, text, html });
     } catch (err) {
+      const errorCode = err && typeof err === 'object' && 'code' in err && err.code ? String(err.code) : undefined;
+      const errMsg = err && err.message ? err.message : String(err);
+      const detail = (errorCode ? `[${errorCode}] ` : '') + errMsg;
+      console.error('[auth] Email verification OTP send failed:', { code: errorCode || null, message: errMsg, to: email });
       await recordErrors(env, flags, [{
         automation: 'Email verification OTP',
         listing: null,
-        message: 'Could not email a verification code to ' + email + ': ' + (err.message || String(err))
+        message: 'Could not email a verification code to ' + email + ': ' + detail
       }]).catch(() => {});
-      return { status: 503, error: 'We could not email your verification code right now. Please try again in a few minutes, or call (702) 215-1838.' };
+      return {
+        status: 503,
+        ...(errorCode ? { errorCode } : {}),
+        error: 'We could not email your verification code right now. Please try again in a few minutes, or call (702) 215-1838.'
+      };
     }
     const nowIso = isoNow();
     const expiresAt = plusMin(CODE_MINUTES);
@@ -244,6 +256,31 @@ export function makeAuth(h) {
     return { ok: true, ticket: ticketId };
   }
 
+  /* Issue a fresh verification ticket for an unverified user, or reuse their active ticket during cooldown. */
+  async function issueOrReuseVerification(env, user) {
+    const email = String(user.email || '').trim().toLowerCase();
+    const nowIso = isoNow();
+    const active = await env.DB.prepare(
+      'SELECT id FROM login_codes WHERE user_id = ? AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1'
+    ).bind(user.id, nowIso).first();
+
+    const ticketId = crypto.randomUUID();
+    const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
+    if (sent.ok) {
+      return { ok: true, ticket: sent.ticket, fresh: true };
+    }
+    if (sent.cooldown && active) {
+      return { ok: true, ticket: active.id, fresh: false, retryAfter: sent.retryAfter };
+    }
+    return {
+      ok: false,
+      status: sent.status,
+      error: sent.error,
+      ...(sent.errorCode ? { errorCode: sent.errorCode } : {}),
+      ...(active ? { ticket: active.id } : {})
+    };
+  }
+
   async function signUp(env, request, body) {
     const email = String(body.email || '').trim().toLowerCase();
     const name = String(body.name || '').trim().slice(0, 120);
@@ -253,16 +290,40 @@ export function makeAuth(h) {
     if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
     if (password.length < 8) return json({ ok: false, error: 'Use a password with at least 8 characters.' }, 400);
 
-    const existing = await env.DB.prepare('SELECT id, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
+    const existing = await env.DB.prepare('SELECT id, email, password_hash, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
     if (existing) {
       if (existing.email_verified) {
         return json({ ok: false, error: 'An account with that email already exists. Sign in instead.' }, 409);
+      }
+      // If the same person retries Create account after a failed email send or closed tab,
+      // resume verification cleanly once their password matches (never overwriting an existing password).
+      if (existing.password_hash && (await checkPassword(password, existing.password_hash))) {
+        const resumed = await issueOrReuseVerification(env, existing);
+        if (resumed.ok) {
+          return json({
+            ok: true,
+            needCode: true,
+            needsVerification: true,
+            ticket: resumed.ticket,
+            sentTo: mask(email),
+            minutes: CODE_MINUTES,
+            ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {})
+          });
+        }
+        return json({
+          ok: false,
+          code: 'EMAIL_NOT_VERIFIED',
+          needsVerification: true,
+          ...(resumed.ticket ? { needCode: true, ticket: resumed.ticket, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
+          ...(resumed.errorCode ? { emailErrorCode: resumed.errorCode } : {}),
+          error: resumed.error
+        }, resumed.status || 503);
       }
       return json({
         ok: false,
         code: 'EMAIL_NOT_VERIFIED',
         needsVerification: true,
-        error: 'An account with that email is waiting for email verification. Sign in to enter your code or send a new one.'
+        error: 'An account with that email is waiting for email verification. Sign in with the password you chose to get a verification code.'
       }, 409);
     }
 
@@ -280,7 +341,12 @@ export function makeAuth(h) {
     const ticketId = crypto.randomUUID();
     const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
     if (!sent.ok) {
-      return json({ ok: false, needsVerification: true, error: sent.error }, sent.status || 503);
+      return json({
+        ok: false,
+        needsVerification: true,
+        ...(sent.errorCode ? { emailErrorCode: sent.errorCode } : {}),
+        error: sent.error
+      }, sent.status || 503);
     }
     return json({ ok: true, needCode: true, needsVerification: true, ticket: sent.ticket, sentTo: mask(email), minutes: CODE_MINUTES });
   }
@@ -302,44 +368,39 @@ export function makeAuth(h) {
     }
 
     if (!user.email_verified) {
-      const nowIso = isoNow();
-      const active = await env.DB.prepare(
-        'SELECT id FROM login_codes WHERE user_id = ? AND used = 0 AND expires_at >= ? ORDER BY created_at DESC LIMIT 1'
-      ).bind(user.id, nowIso).first();
-
-      const ticketId = crypto.randomUUID();
-      const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, isNewTicket: true });
-      if (sent.ok) {
+      const resumed = await issueOrReuseVerification(env, user);
+      if (resumed.ok && resumed.fresh) {
         return json({
           ok: false,
           code: 'EMAIL_NOT_VERIFIED',
           needsVerification: true,
           needCode: true,
-          ticket: sent.ticket,
+          ticket: resumed.ticket,
           sentTo: mask(email),
           minutes: CODE_MINUTES,
           error: `Please verify your email before signing in. We sent a 6-digit verification code to ${mask(email)}.`
         }, 403);
       }
-      if (sent.cooldown && active) {
+      if (resumed.ok && !resumed.fresh) {
         return json({
           ok: false,
           code: 'EMAIL_NOT_VERIFIED',
           needsVerification: true,
           needCode: true,
-          ticket: active.id,
+          ticket: resumed.ticket,
           sentTo: mask(email),
           minutes: CODE_MINUTES,
-          retryAfter: sent.retryAfter,
-          error: `Verify your email before signing in. Enter the 6-digit code sent to ${mask(email)}, or request a new one in ${sent.retryAfter}s.`
+          retryAfter: resumed.retryAfter,
+          error: `Verify your email before signing in. Enter the 6-digit code sent to ${mask(email)}, or request a new one in ${resumed.retryAfter}s.`
         }, 403);
       }
       return json({
         ok: false,
         code: 'EMAIL_NOT_VERIFIED',
         needsVerification: true,
-        ...(active ? { needCode: true, ticket: active.id, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
-        error: `Please verify your email before signing in. ${sent.error}`
+        ...(resumed.ticket ? { needCode: true, ticket: resumed.ticket, sentTo: mask(email), minutes: CODE_MINUTES } : {}),
+        ...(resumed.errorCode ? { emailErrorCode: resumed.errorCode } : {}),
+        error: `Please verify your email before signing in. ${resumed.error}`
       }, 403);
     }
 
@@ -419,7 +480,12 @@ export function makeAuth(h) {
 
     const sent = await sendAndPersistOtp(env, { ticketId: t.id, userId: t.user_id, email: t.email, isNewTicket: false });
     if (!sent.ok) {
-      return json({ ok: false, ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}), error: sent.error }, sent.status || 400);
+      return json({
+        ok: false,
+        ...(sent.retryAfter ? { retryAfter: sent.retryAfter } : {}),
+        ...(sent.errorCode ? { emailErrorCode: sent.errorCode } : {}),
+        error: sent.error
+      }, sent.status || 400);
     }
     return json({ ok: true, ticket: t.id, sentTo: mask(t.email), minutes: CODE_MINUTES });
   }
