@@ -57,7 +57,8 @@
       }
     ]
   },
-  // QA: a second Worker, "sos-realty-qa", at https://sos-realty-qa.realtorjanardhan.workers.dev.
+  // QA: a second Worker, "sos-realty-qa", at https://qa.cherishhomesrealty.com
+  // (also reachable at https://sos-realty-qa.realtorjanardhan.workers.dev).
   // Deployed from the qa branch with `npx wrangler deploy --env qa`. Everything above this block is Prod,
   // deployed from the prod branch with `npx wrangler deploy`.
   // An environment inherits main, assets, compatibility_date and the daily cron, but not bindings or vars,
@@ -65,6 +66,9 @@
   "env": {
     "qa": {
       "name": "sos-realty-qa",
+      // QA's own address. workers_dev keeps the workers.dev address working as well.
+      "routes": [{ "pattern": "qa.cherishhomesrealty.com", "custom_domain": true }],
+      "workers_dev": true,
       "vars": {
         "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
         "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
