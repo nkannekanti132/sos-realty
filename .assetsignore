@@ -25,3 +25,4 @@ wrangler.jsonc
 README.md
 **/.DS_Store
 partners.js
+record-ids.js

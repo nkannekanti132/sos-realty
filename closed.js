@@ -1,4 +1,5 @@
 import { nextLeadId } from './crm.js';
+import { nextRecordId } from './record-ids.js';
 /**
  * Closed Homes: one row per closed transaction, linked to a lead by the lead's
  * unique ID (leads.id). First and last name are always read from the linked
@@ -114,12 +115,12 @@ export async function closedAction(env, ctx, action, payload) {
     stmts.push(note(leadId, 'created', 'Created from Closed Homes.', ''));
   }
 
-  const id = d.id ? String(d.id) : 'CH-' + crypto.randomUUID().slice(0, 8);
+  const id = d.id ? String(d.id) : await nextRecordId(env, 'closed_homes');
   stmts.push(env.DB.prepare(`INSERT INTO closed_homes (id, lead_id, side, builder, sale_price, address, financing, note_rate, buydown, loan_term, rate_type, lender, close_date, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${d.id ? `
     ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, side = excluded.side, builder = excluded.builder, sale_price = excluded.sale_price,
       address = excluded.address, financing = excluded.financing, note_rate = excluded.note_rate, buydown = excluded.buydown, loan_term = excluded.loan_term,
-      rate_type = excluded.rate_type, lender = excluded.lender, close_date = excluded.close_date, updated_at = excluded.updated_at`)
+      rate_type = excluded.rate_type, lender = excluded.lender, close_date = excluded.close_date, updated_at = excluded.updated_at` : ''}`)
     .bind(id, leadId, r.side, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${r.address}, $${r.salePrice.toLocaleString('en-US')}, closed ${r.close}.`, 'Closed'));
   await env.DB.batch(stmts);

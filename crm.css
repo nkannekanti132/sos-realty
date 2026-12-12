@@ -295,3 +295,6 @@
 .cl-ins-share{display:inline-flex;align-items:center;gap:6px}
 .cl-ins-bar{width:56px;margin:0;flex:none}
 .cl-ins-table td:first-child{max-width:170px}
+/* Readable record IDs (M-0001, H-0001) */
+.adm-link.rec-id{font:700 12.5px 'DM Sans',sans-serif;letter-spacing:.02em;color:#0f5c4d;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.rec-id-tag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#e7f1ee;color:#0f5c4d;font:700 12px 'DM Sans',sans-serif;letter-spacing:.03em;vertical-align:middle}

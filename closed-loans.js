@@ -1,4 +1,5 @@
 import { nextLeadId } from './crm.js';
+import { nextRecordId } from './record-ids.js';
 /**
  * Closed Loans: one row per closed loan, linked to a lead by the lead's unique
  * ID (leads.id). First and last name are always read from the linked lead.
@@ -237,7 +238,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
   const c = clean(d);
   if (c.error) return json({ ok: false, error: c.error }, 400);
   const r = c.row;
-  const id = d.id ? String(d.id) : 'CL-' + crypto.randomUUID().slice(0, 8);
+  const id = d.id ? String(d.id) : await nextRecordId(env, 'closed_loans');
   if (r.internalLoanNo) {
     const dup = await env.DB.prepare('SELECT id FROM closed_loans WHERE internal_loan_no = ? AND id <> ?').bind(r.internalLoanNo, id).first();
     if (dup) return json({ ok: false, error: `Internal loan number ${r.internalLoanNo} is already used by another closed loan.` }, 400);
@@ -266,8 +267,8 @@ export async function closedLoansAction(env, ctx, action, payload) {
   }
 
   stmts.push(env.DB.prepare(`INSERT INTO closed_loans (id, lead_id, ${COLS.join(', ')}, created_by, created_at, updated_at)
-    VALUES (?, ?, ${COLS.map(() => '?').join(', ')}, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, ${COLS.map(c => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at`)
+    VALUES (?, ?, ${COLS.map(() => '?').join(', ')}, ?, ?, ?)${d.id ? `
+    ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, ${COLS.map(c => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at` : ''}`)
     .bind(id, leadId, ...FIELDS.map(([key]) => r[key]), by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed loan recorded: ${r.address}, $${r.loanAmount.toLocaleString('en-US')} loan, signed ${r.closingDate}.`, 'Closed'));
   await env.DB.batch(stmts);
