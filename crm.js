@@ -74,6 +74,31 @@ async function renumberLeadsOnce(env) {
   await env.DB.batch(stmts);
 }
 
+/* Give one lead a new ID, moving every link to it in the same transaction. Returns false when the old ID
+   does not exist or the new one is already taken (then nothing changes). */
+export async function renameLeadId(env, oldId, newId) {
+  const has = await env.DB.prepare('SELECT id FROM leads WHERE id = ?').bind(oldId).first();
+  const taken = await env.DB.prepare('SELECT id FROM leads WHERE id = ?').bind(newId).first();
+  if (!has || taken) return false;
+  const stmts = [env.DB.prepare('UPDATE leads SET id = ? WHERE id = ?').bind(newId, oldId)];
+  for (const [t, c] of LEAD_REFS) {
+    const cols = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results.map(x => x.name);
+    if (cols.includes(c)) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).bind(newId, oldId));
+  }
+  await env.DB.batch(stmts);
+  return true;
+}
+
+/* One time (Dec 11, 2026, at the owner's request): lead L-0254 becomes L-0000. */
+async function renameL0254Once(env) {
+  const ONCE = 'once_lead_L0254_to_L0000_2026_12_11';
+  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(ONCE).first().catch(() => null);
+  if (done) return;
+  const changed = await renameLeadId(env, 'L-0254', 'L-0000');
+  await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+    .bind(ONCE, changed ? 'renamed' : 'L-0254 not found or L-0000 taken', 'One-time update: L-0254 to L-0000', new Date().toISOString()).run();
+}
+
 export async function crmMigrate(env) {
   if (crmMigrated) return;
   const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
@@ -97,6 +122,7 @@ export async function crmMigrate(env) {
       .bind(ONCE, 'done', 'One-time update: all leads set to Loan', new Date().toISOString()).run();
   }
   await renumberLeadsOnce(env);
+  await renameL0254Once(env);
   crmMigrated = true;
 }
 
