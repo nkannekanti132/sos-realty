@@ -112,9 +112,10 @@ export async function closedLoansState(env, isAdmin) {
 
 /* Check and clean one closed loan. Returns { row } or { error }. */
 /* Check and clean one closed loan. d.imported = the row comes from Import: then a blank or unreadable
-   zip code, property address, sale price or appraised value is left empty instead of failing the row.
+   zip code, property address, sale price, appraised value, appraisal waiver, loan purpose, Fixed/ARM or
+   down payment is left empty instead of failing the row.
    Added or edited by hand, property address and zip code are required. */
-const IMPORT_LENIENT = new Set(['zip', 'salePrice', 'appraisedValue']);
+const IMPORT_LENIENT = new Set(['zip', 'salePrice', 'appraisedValue', 'appraisalWaiver', 'loanPurpose', 'rateType', 'downPayment']);
 function clean(d) {
   const imported = d.imported === true || d.imported === 'true' || d.imported === 1;
   const row = {};
