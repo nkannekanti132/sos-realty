@@ -56,5 +56,37 @@
         "database_id": "4159729c-fd52-4742-9101-03ad6431b3c6"
       }
     ]
+  },
+  // QA: a second Worker, "sos-realty-qa", at https://sos-realty-qa.realtorjanardhan.workers.dev.
+  // Deployed from the qa branch with `npx wrangler deploy --env qa`. Everything above this block is Prod.
+  // An environment inherits main, assets and compatibility_date, but not bindings or vars,
+  // so QA declares its own here. See "QA and Prod" in README.md.
+  "env": {
+    "qa": {
+      "name": "sos-realty-qa",
+      // No daily job in QA. It would pull the feed and send greeting and alert emails a second time.
+      "triggers": { "crons": [] },
+      "vars": {
+        "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
+        "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
+        "OTP_FROM_NAME": "SOS Realty QA"
+      },
+      "send_email": [
+        {
+          "name": "EMAIL",
+          "remote": true
+        }
+      ],
+      "ai": { "binding": "AI" },
+      // QA has its own database, never the production one. It is bound by name: the first QA deploy
+      // uses the D1 database called "sos-realty-qa", or creates it if it does not exist yet.
+      // Once it exists, add its "database_id" here so later deploys do not depend on that lookup.
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "sos-realty-qa"
+        }
+      ]
+    }
   }
 }
