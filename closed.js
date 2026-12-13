@@ -1,5 +1,6 @@
 import { nextLeadId } from './crm.js';
 import { nextRecordId } from './record-ids.js';
+import { getDropdowns, listValue } from './dropdowns.js';
 /**
  * Closed Homes: one row per closed transaction, linked to a lead by the lead's
  * unique ID (leads.id). First and last name are always read from the linked
@@ -49,20 +50,22 @@ export async function closedState(env, isAdmin) {
 }
 
 /* Check and clean one closed home. Returns { row } or { error }. */
-function clean(d) {
+function clean(d, lists = {}, cur = {}) {
   // From Import every column is optional: a blank or unreadable value is left empty instead of failing the row.
   // Added or edited by hand, address, sale price, Cash/Loan/Assumable and close date are required.
   const imported = d.imported === true || d.imported === 'true';
   const pick = (list, v) => list.find(x => x.toLowerCase() === String(v == null ? '' : v).trim().toLowerCase()) || '';
   // Buyer/Seller is no longer shown; a value sent (old imports) is kept, otherwise the saved one stays.
   const side = d.side == null ? null : pick(CLOSED_SIDES, d.side);
-  const financing = pick(CLOSED_FINANCING, d.financing);
-  if (!financing && !imported) return { error: 'Choose Cash, Loan or Assumable.' };
+  // Dropdown values come from Admin → Dropdowns; the value a home already has stays allowed.
+  const fromList = (key, def, field) => listValue(lists[key] || def, d[field], cur[field]) || '';
+  const financing = fromList('home.financing', CLOSED_FINANCING, 'financing');
+  if (!financing && !imported) return { error: 'Choose Cash, Loan or Assumable from the list.' };
   const address = text(d.address, 200);
   if (!address && !imported) return { error: 'Enter the property address.' };
   const ncRaw = String(d.newConstruction == null ? '' : d.newConstruction).trim();
-  const newConstruction = pick(['Yes', 'No'], ncRaw);
-  if (ncRaw && !newConstruction && !imported) return { error: 'New construction must be Yes or No.' };
+  const newConstruction = fromList('home.newConstruction', ['Yes', 'No'], 'newConstruction');
+  if (ncRaw && !newConstruction && !imported) return { error: 'Choose a new construction value from the list.' };
   const priceRaw = String(d.salePrice == null ? '' : d.salePrice).replace(/[$,\s]/g, '');
   let salePrice = null;
   if (/^\d{4,9}(\.\d{1,2})?$/.test(priceRaw)) salePrice = Math.round(Number(priceRaw));
@@ -84,7 +87,7 @@ function clean(d) {
     else if (!imported) return { error: 'Loan term must be a whole number of years, 1 to 50.' };
   }
   if (d.rateType) {
-    rateType = pick(CLOSED_RATE_TYPES, d.rateType);
+    rateType = fromList('home.rateType', CLOSED_RATE_TYPES, 'rateType');
     if (!rateType && !imported) return { error: 'Choose Fixed or ARM.' };
   }
   // A cash purchase has no loan, so loan details are cleared.
@@ -110,7 +113,9 @@ export async function closedAction(env, ctx, action, payload) {
   if (action !== 'closed.save') return json({ ok: false, error: 'Unknown action.' }, 400);
 
   const d = payload || {};
-  const c = clean(d);
+  const lists = await getDropdowns(env);
+  const old = d.id ? await env.DB.prepare('SELECT financing, new_construction, rate_type FROM closed_homes WHERE id = ?').bind(String(d.id)).first() : null;
+  const c = clean(d, lists, old ? { financing: old.financing, newConstruction: old.new_construction, rateType: old.rate_type } : {});
   if (c.error) return json({ ok: false, error: c.error }, 400);
   const r = c.row;
   const stmts = [];

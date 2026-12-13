@@ -1,5 +1,6 @@
 import { nextLeadId } from './crm.js';
 import { nextRecordId } from './record-ids.js';
+import { getDropdowns, listValue } from './dropdowns.js';
 /**
  * Closed Loans: one row per closed loan, linked to a lead by the lead's unique
  * ID (leads.id). First and last name are always read from the linked lead.
@@ -14,6 +15,9 @@ export const LOAN_CHANNELS = ['NDC', 'Broker', 'Loan Factory'];
 export const RATE_TYPES = ['Fixed', 'ARM'];
 export const YES_NO = ['Yes', 'No'];
 export const COMP_PAID = ['Borrower Paid Comp', 'Lender Comp'];
+// Used until a list is saved in Admin → Dropdowns.
+const ENUM_DEFAULTS = { 'loan.appraisalWaiver': YES_NO, 'loan.loanType': LOAN_TYPES, 'loan.loanPurpose': LOAN_PURPOSES, 'loan.occupancy': OCCUPANCY_TYPES,
+  'loan.structure': HOUSE_STRUCTURES, 'loan.newConstruction': YES_NO, 'loan.rateType': RATE_TYPES, 'loan.channel': LOAN_CHANNELS, 'loan.compPaid': COMP_PAID };
 
 /* key (API) -> column, kind, and limits. */
 const FIELDS = [
@@ -22,13 +26,13 @@ const FIELDS = [
   ['realtor', 'realtor', 'text', 120], ['realtorPhone', 'realtor_phone', 'phone'], ['realtorEmail', 'realtor_email', 'email'],
   ['state', 'state', 'state'], ['city', 'city', 'text', 80], ['county', 'county', 'text', 80], ['zip', 'zip', 'zip'],
   ['address', 'address', 'text', 200], ['interestRate', 'interest_rate', 'rate'],
-  ['salePrice', 'sale_price', 'money'], ['appraisedValue', 'appraised_value', 'money'], ['appraisalWaiver', 'appraisal_waiver', 'enum', YES_NO], ['currentValue', 'current_value', 'money'],
+  ['salePrice', 'sale_price', 'money'], ['appraisedValue', 'appraised_value', 'money'], ['appraisalWaiver', 'appraisal_waiver', 'enum', 'loan.appraisalWaiver'], ['currentValue', 'current_value', 'money'],
   ['downPayment', 'down_payment', 'money'], ['loanAmount', 'loan_amount', 'money'], ['outstandingBalance', 'outstanding_balance', 'money'],
-  ['miPayment', 'mi_payment', 'cents'], ['loanType', 'loan_type', 'enum', LOAN_TYPES], ['loanPurpose', 'loan_purpose', 'enum', LOAN_PURPOSES],
-  ['occupancy', 'occupancy', 'enum', OCCUPANCY_TYPES], ['structure', 'structure', 'enum', HOUSE_STRUCTURES],
-  ['newConstruction', 'new_construction', 'enum', YES_NO], ['builderName', 'builder_name', 'text', 120],
-  ['loanTerm', 'loan_term', 'term'], ['rateType', 'rate_type', 'enum', RATE_TYPES], ['buydown', 'buydown', 'text', 60],
-  ['creditScoreAtClose', 'credit_score_at_close', 'score'], ['channel', 'channel', 'enum', LOAN_CHANNELS], ['compPaid', 'comp_paid', 'enum', COMP_PAID],
+  ['miPayment', 'mi_payment', 'cents'], ['loanType', 'loan_type', 'enum', 'loan.loanType'], ['loanPurpose', 'loan_purpose', 'enum', 'loan.loanPurpose'],
+  ['occupancy', 'occupancy', 'enum', 'loan.occupancy'], ['structure', 'structure', 'enum', 'loan.structure'],
+  ['newConstruction', 'new_construction', 'enum', 'loan.newConstruction'], ['builderName', 'builder_name', 'text', 120],
+  ['loanTerm', 'loan_term', 'term'], ['rateType', 'rate_type', 'enum', 'loan.rateType'], ['buydown', 'buydown', 'text', 60],
+  ['creditScoreAtClose', 'credit_score_at_close', 'score'], ['channel', 'channel', 'enum', 'loan.channel'], ['compPaid', 'comp_paid', 'enum', 'loan.compPaid'],
   ['closingDate', 'closing_date', 'date'], ['fundingDate', 'funding_date', 'date']
 ];
 const LABEL = {
@@ -130,12 +134,14 @@ export async function closedLoansState(env, isAdmin) {
    loan purpose, Fixed/ARM or down payment is left empty instead of failing the row.
    Added or edited by hand, property address, zip code, loan type and house structure are required. */
 const IMPORT_LENIENT = new Set(['zip', 'loanType', 'structure', 'salePrice', 'appraisedValue', 'appraisalWaiver', 'newConstruction', 'loanPurpose', 'rateType', 'downPayment']);
-function clean(d) {
+function clean(d, lists = {}, cur = {}) {
   const imported = d.imported === true || d.imported === 'true' || d.imported === 1;
   const row = {};
   const maxDate = new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10);
-  for (const [key, , kind, extra] of FIELDS) {
+  for (const [key, , kind, ex] of FIELDS) {
     const raw = String(d[key] == null ? '' : d[key]).trim(), name = LABEL[key] || key;
+    // A dropdown value must be in its list (Admin → Dropdowns), or be the value this loan already has.
+    const extra = kind === 'enum' ? { list: lists[ex] || ENUM_DEFAULTS[ex], cur: cur[key] } : ex;
     if (imported && IMPORT_LENIENT.has(key)) {
       const r1 = check(kind, key, raw, name, extra, maxDate);
       row[key] = r1.error ? (NUMERIC.has(kind) ? null : '') : r1.v;
@@ -178,8 +184,9 @@ function check(kind, key, raw, name, extra, maxDate) {
       if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return { error: `${name} must be a whole number of years, 1 to 50.` };
       v = Number(raw);
     } else if (kind === 'enum') {
-      if (!extra.includes(raw)) return { error: key === 'rateType' ? 'Choose Fixed or ARM.' : key === 'appraisalWaiver' ? 'Appraisal waiver must be Yes or No.' : key === 'newConstruction' ? 'New construction must be Yes or No.' : `Choose a ${name.toLowerCase()} from the list.` };
-      v = raw;
+      const hit = listValue(extra.list, raw, extra.cur);
+      if (hit === null) return { error: `Choose a ${name.toLowerCase()} from the list.` };
+      v = hit;
     } else if (kind === 'date') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || !realDate(raw) || raw < '1990-01-01') return { error: `Enter a real ${name.toLowerCase()}.` };
       if (raw > maxDate) return { error: `The ${name.toLowerCase()} is more than a year away.` };
@@ -247,7 +254,9 @@ export async function closedLoansAction(env, ctx, action, payload) {
   if (action !== 'closedloan.save') return json({ ok: false, error: 'Unknown action.' }, 400);
 
   const d = payload || {};
-  const c = clean(d);
+  const lists = await getDropdowns(env);
+  const old = d.id ? await env.DB.prepare('SELECT * FROM closed_loans WHERE id = ?').bind(String(d.id)).first() : null;
+  const c = clean(d, lists, old ? Object.fromEntries(FIELDS.map(([k, col]) => [k, old[col]])) : {});
   if (c.error) return json({ ok: false, error: c.error }, 400);
   const r = c.row;
   const id = d.id ? String(d.id) : await nextRecordId(env, 'closed_loans');

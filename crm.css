@@ -298,3 +298,28 @@
 /* Readable record IDs (M-0001, H-0001) */
 .adm-link.rec-id{font:700 12.5px 'DM Sans',sans-serif;letter-spacing:.02em;color:#0f5c4d;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
 .rec-id-tag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#e7f1ee;color:#0f5c4d;font:700 12px 'DM Sans',sans-serif;letter-spacing:.03em;vertical-align:middle}
+/* Admin → Dropdowns */
+.dd-intro{max-width:900px;margin:0 0 14px}
+.dd-group{margin:0 0 18px}
+.dd-group>summary{display:flex;align-items:baseline;gap:10px;cursor:pointer;list-style:none;padding:6px 0;border-bottom:1px solid #e7dfcf;margin-bottom:12px}
+.dd-group>summary::-webkit-details-marker{display:none}
+.dd-group>summary::before{content:'▾';color:#8a8376;font-size:13px}
+.dd-group:not([open])>summary::before{content:'▸'}
+.dd-group h2{margin:0;font-size:18px}
+.dd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.dd-card{margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.dd-card header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.dd-card h3{margin:0;font-size:15px}
+.dd-card header .adm-muted{font-size:12px;text-align:right}
+.dd-note,.dd-keep{margin:0;font-size:12.5px}
+.dd-keep{color:#7a5b12}
+.dd-values textarea{width:100%;box-sizing:border-box;font:13px/1.55 'DM Sans',sans-serif;padding:8px 10px;border:1px solid #d9d1c0;border-radius:8px;resize:vertical;background:#fff}
+.dd-extra{display:flex;flex-direction:column;gap:4px;font-size:12.5px;background:#fbf6e9;border:1px solid #efe2bf;border-radius:8px;padding:8px 10px}
+.dd-extra small{color:#8a8376}
+.dd-extra .adm-link{align-self:flex-start}
+.dd-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dd-foot>small{flex:1 1 100%}
+.dd-msg{font-size:12.5px;color:#0f5c4d;flex:1}
+.dd-msg.err{color:#a3261b}
+.dd-grid{align-items:start}
+.dd-grid>.dd-card{margin:0!important}
