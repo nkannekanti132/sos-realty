@@ -261,6 +261,10 @@ export const FLAGS = [
   { key: 'signin_demo_skip', group: 'Sign-in', name: 'Demo accounts skip the code', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'DEV COPY: Yes = the two test accounts (Test Accounts below) and any @sosrealty.demo account skip email OTP verification, because test addresses cannot receive email. Everyone else must verify their email once before signing in. Set to No (and remove the test accounts) in the Prod copy.',
     confirmText: 'The demo accounts will require email OTP verification, which they cannot receive, so unverified demo accounts will not be able to sign in. Continue?' },
+  { key: 'inquiry_notify_email', group: 'Website Messages', name: 'Send website messages to', type: 'email', def: 'realtorjanardhan@gmail.com',
+    info: 'Every message from the website (Send a message, the home page contact and home value forms, and tour or question requests on a property) is emailed here, as well as saved as a lead in the CRM.' },
+  { key: 'inquiry_confirmation', group: 'Website Messages', name: 'Email the visitor a confirmation', type: 'yesno', def: 'Yes',
+    info: 'Yes = the visitor gets a short "We received your message" email with your phone number. It does not repeat what they wrote.' },
   { key: 'test_admin_email', group: 'Test Accounts', name: 'Test admin email', type: 'email', def: 'admin@sosrealty.demo',
     info: 'The sign-in email of the admin account used for testing. Saving changes that account\'s email at once (it is created if it does not exist yet). It must not be used by another account.' },
   { key: 'test_admin_password', group: 'Test Accounts', name: 'Test admin password', type: 'password', def: 'Set',
@@ -495,6 +499,40 @@ export function extractLoanHints(...texts) {
   return out;
 }
 
+/* Loan details a listing needs before it can be marked Verified and posted. */
+export const LOAN_PROGRAMS = ['FHA', 'VA', 'USDA'];
+async function loanProgramField(env) {
+  return env.DB.prepare("SELECT id FROM custom_fields WHERE lower(name) = 'loan program'").first().then(r => r && r.id).catch(() => null);
+}
+function cleanLoan(l) {
+  l = l || {};
+  const num = v => { const t = String(v == null ? '' : v).replace(/[$,%\s]/g, ''); return t === '' || Number.isNaN(Number(t)) ? null : Number(t); };
+  const program = String(l.program || '').trim().slice(0, 40);
+  const rate = num(l.rate), balance = num(l.balance), down = num(l.down), term = num(l.term);
+  const rental = ['Yes', 'No', 'Not known'].includes(l.rental) ? l.rental : '';
+  if (!program) return { error: 'Choose the loan program.' };
+  if (rate == null || rate <= 0 || rate > 20) return { error: 'Enter the assumable interest rate, a percent like 2.875.' };
+  if (balance == null || balance <= 0) return { error: 'Enter the remaining balance in dollars.' };
+  if (down == null || down < 0) return { error: 'Enter the down payment required in dollars (0 if none).' };
+  if (!rental) return { error: 'Choose the rental restrictions (Yes, No or Not known).' };
+  if (term == null || !Number.isInteger(term) || term < 1 || term > 480) return { error: 'Enter the balance loan term in whole months, 1 to 480.' };
+  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term };
+}
+/* What a listing is still missing before it can be posted, or [] when it is ready. */
+async function postingGaps(env, row) {
+  const gaps = [];
+  if (!row.verified) gaps.push('Verified');
+  const d = await env.DB.prepare('SELECT * FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first();
+  const fid = await loanProgramField(env);
+  const prog = fid ? await env.DB.prepare('SELECT value FROM custom_values WHERE listing_key = ? AND field_id = ?').bind(row.listing_key, fid).first() : null;
+  if (!prog || !String(prog.value || '').trim()) gaps.push('loan program');
+  if (!d || d.interest_rate == null) gaps.push('interest rate');
+  if (!d || d.remaining_balance == null) gaps.push('remaining balance');
+  if (!d || d.down_payment_required == null) gaps.push('down payment');
+  if (!d || !d.rental_restrictions) gaps.push('rental restrictions');
+  if (!d || d.balance_loan_term == null) gaps.push('balance loan term');
+  return gaps;
+}
 async function ensureLoanRow(env, key) {
   await env.DB.prepare("INSERT OR IGNORE INTO assumable_data (unique_id, listing_key, rental_restrictions) VALUES (?, ?, 'Not known')").bind('AD-' + key, key).run();
 }
@@ -710,6 +748,17 @@ export async function reviewAction(env, user, payload) {
   const op = payload.op;
   const flags = await readFlags(env);
   const errors = [];
+  // Posting needs Verified and the full loan details. Check every listing first, so a bulk post is all or nothing.
+  if (op === 'approve') {
+    const missing = [];
+    for (const key of keys) {
+      const row = await env.DB.prepare('SELECT * FROM assumable_review WHERE listing_key = ?').bind(key).first();
+      if (!row) return { ok: false, error: key + ' is not in the review list.' };
+      const gaps = await postingGaps(env, row);
+      if (gaps.length) missing.push(`${row.address || key} (needs ${gaps.join(', ')})`);
+    }
+    if (missing.length) return { ok: false, error: `Turn on Verified and fill in the loan details before posting. Not ready: ${missing.slice(0, 5).join('; ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.` };
+  }
   for (const key of keys) {
     const row = await env.DB.prepare('SELECT * FROM assumable_review WHERE listing_key = ?').bind(key).first();
     if (!row) return { ok: false, error: key + ' is not in the review list.' };
@@ -728,6 +777,17 @@ export async function reviewAction(env, user, payload) {
         await audit(env, user.name, 'assumable.unpublish', key, row.review_status, 'Unpublished');
       } else if (op === 'verify') {
         const on = !!payload.on;
+        // Turning Verified on saves the loan details with it; they are all required.
+        if (on) {
+          const loan = cleanLoan(payload.loan);
+          if (loan.error) return { ok: false, error: loan.error };
+          await ensureLoanRow(env, key);
+          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ? WHERE listing_key = ?')
+            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, key).run();
+          const fid = await loanProgramField(env);
+          if (fid) await env.DB.prepare('INSERT INTO custom_values (listing_key, field_id, value) VALUES (?, ?, ?) ON CONFLICT(listing_key, field_id) DO UPDATE SET value = excluded.value').bind(key, fid, loan.program).run();
+          await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · ${loan.term} mo`);
+        }
         await env.DB.prepare('UPDATE assumable_review SET verified = ?, verified_by = ?, verified_at = ? WHERE listing_key = ?').bind(on ? 1 : null, user.name, now, key).run();
         await audit(env, user.name, 'assumable.verified', key, row.verified ? 'On' : 'Off', on ? 'On' : 'Off');
       } else if (op === 'email') {
@@ -927,6 +987,77 @@ export async function deliver(env, flags, { to, subject, body, html, draft, bcc 
 /* ---------- Live Trestle feed (runs on the schedule once credentials are added) ---------- */
 const TRESTLE_TOKEN = 'https://api-trestle.corelogic.com/trestle/oidc/connect/token';
 const TRESTLE_PROPERTY = 'https://api-trestle.corelogic.com/trestle/odata/Property';
+const TRESTLE_OPEN_HOUSE = 'https://api-trestle.corelogic.com/trestle/odata/OpenHouse';
+const OPEN_FIELDS = 'OpenHouseKey,ListingKey,OpenHouseDate,OpenHouseStartTime,OpenHouseEndTime,OpenHouseRemarks,OpenHouseType,OpenHouseStatus';
+const VEGAS_TZ = 'America/Los_Angeles';
+const vegasDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: VEGAS_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+/** "Sat, Dec 13 · 11 AM–2 PM" in Las Vegas time. Start and end may be full timestamps or plain HH:MM:SS. */
+function openHouseLabel(o) {
+  const date = String(o.OpenHouseDate || '').slice(0, 10);
+  const at = t => {
+    if (!t) return null;
+    const s = String(t);
+    if (/^\d{1,2}:\d{2}/.test(s)) { const [h, m] = s.split(':').map(Number); return { h, m }; }
+    const d = new Date(s); if (isNaN(d)) return null;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: VEGAS_TZ, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+    return { h: Number(parts.hour), m: Number(parts.minute) };
+  };
+  const fmt = (t, withAmPm) => { const h12 = t.h % 12 || 12; return h12 + (t.m ? ':' + String(t.m).padStart(2, '0') : '') + (withAmPm ? (t.h < 12 ? ' AM' : ' PM') : ''); };
+  const a = at(o.OpenHouseStartTime), b = at(o.OpenHouseEndTime);
+  let day = '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) day = new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  let time = '';
+  if (a && b) time = (a.h < 12) === (b.h < 12) ? fmt(a, false) + '–' + fmt(b, true) : fmt(a, true) + '–' + fmt(b, true);
+  else if (a) time = fmt(a, true);
+  const virtual = /virtual|live/i.test(o.OpenHouseType || '') ? ' (virtual)' : '';
+  return [day, time].filter(Boolean).join(' · ') + virtual || 'Open house';
+}
+// Skip cancelled ones, and ones that already ended (the end time is a full timestamp in the RESO feed).
+const openUsable = o => {
+  if (!o || !o.ListingKey || /cancel|ended/i.test(o.OpenHouseStatus || '')) return false;
+  const end = o.OpenHouseEndTime && /T/.test(String(o.OpenHouseEndTime)) ? new Date(o.OpenHouseEndTime) : null;
+  return !(end && !isNaN(end) && end.getTime() < Date.now());
+};
+
+/** Upcoming open houses (today on, Las Vegas time). With keys, only for those listings; without, every one in the feed. */
+async function fetchOpenHouses(token, keys) {
+  const today = vegasDay(new Date());
+  const get = async (filter, skip) => {
+    const q = TRESTLE_OPEN_HOUSE + '?$select=' + encodeURIComponent(OPEN_FIELDS) + '&$filter=' + encodeURIComponent(filter)
+      + '&$orderby=' + encodeURIComponent('OpenHouseDate asc') + '&$top=1000' + (skip ? '&$skip=' + skip : '');
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + token, accept: 'application/json' } });
+    if (!res.ok) { const e = new Error('Trestle answered ' + res.status + ' for open houses.'); e.status = res.status; throw e; }
+    return (await res.json()).value || [];
+  };
+  const out = [];
+  if (keys) {
+    for (let i = 0; i < keys.length; i += 40) {
+      const ors = keys.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+      out.push(...await get('OpenHouseDate ge ' + today + ' and (' + ors + ')', 0));
+    }
+  } else {
+    for (let skip = 0; skip < 6000; skip += 1000) {
+      const rows = await get('OpenHouseDate ge ' + today, skip);
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+  }
+  const time = o => String(o.OpenHouseDate || '').slice(0, 10) + ' ' + String(o.OpenHouseStartTime || '');
+  return out.filter(openUsable).sort((a, b) => time(a).localeCompare(time(b)))
+    .map(o => ({ ...o, Label: openHouseLabel(o) }));
+}
+
+// The open-house list changes a few times a day, so one isolate keeps it for 10 minutes.
+const openCache = new Map();
+async function cached(key, ms, make) {
+  const hit = openCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = await make();
+  openCache.set(key, { until: Date.now() + ms, value });
+  if (openCache.size > 50) openCache.delete(openCache.keys().next().value);
+  return value;
+}
 const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp,'
   + 'OccupantType,LeaseExpiration,LeaseTerm,TotalActualRent,LeaseAmount,LeaseAmountFrequency,ExistingLeaseType,TenantPays,LivingArea,BedroomsTotal,BathroomsTotalInteger,TaxAnnualAmount,AssociationFee,AssociationFeeFrequency';
 
@@ -1061,6 +1192,34 @@ export async function publicCatalog(env, url) {
     const skip = Math.max(0, Number(params.get('skip')) || 0);
     const status = params.get('status') || '';
     const pinOpts = pins ? { noMedia: true, fields: PIN_FIELDS } : {};
+    if (params.get('open') === '1' && !lookup) {
+      // Homes for sale with an upcoming open house, soonest first, paged like the rest of the catalog.
+      const houses = await cached('all', 600000, () => fetchOpenHouses(tok.access_token, null));
+      const soonest = new Map();
+      houses.forEach(o => { if (!soonest.has(o.ListingKey)) soonest.set(o.ListingKey, o); });
+      const filter = catalogFilter(params);
+      const matches = await cached('match:' + filter, 600000, async () => {
+        const keys = [...soonest.keys()], found = new Set();
+        for (let i = 0; i < keys.length; i += 40) {
+          const ors = keys.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+          const got = await pull(filter + ' and (' + ors + ')', 'ListingKey asc', 40, 0, false, { noMedia: true, fields: 'ListingKey' });
+          got.value.forEach(r => found.add(r.ListingKey));
+        }
+        return keys.filter(k => found.has(k));
+      });
+      const slice = matches.slice(skip, skip + top);
+      let rows = [];
+      const step = pins ? 40 : 20;
+      for (let i = 0; i < slice.length; i += step) {
+        const ors = slice.slice(i, i + step).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+        const got = await pull('(' + ors + ')', 'ListingKey asc', step, 0, false, pinOpts);
+        rows.push(...got.value.map(publicProperty));
+      }
+      const order = new Map(slice.map((k, i) => [k, i]));
+      rows.sort((a, b) => order.get(a.property.ListingKey) - order.get(b.property.ListingKey));
+      const keep = new Set(slice);
+      return { ...pack(rows), openHouses: houses.filter(o => keep.has(o.ListingKey)), total: matches.length, skip, top };
+    }
     let page;
     try {
       page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup, pinOpts);
@@ -1070,10 +1229,57 @@ export async function publicCatalog(env, url) {
     }
     if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true, pinOpts);
     const rows = page.value.map(publicProperty);
-    return { ...pack(rows), total: lookup ? rows.length : page.count, skip, top };
+    // Open houses for the homes on this page. A failure here never hides the listings.
+    let openHouses = [];
+    if (!pins && status !== 'Sold' && rows.length) {
+      try { openHouses = await fetchOpenHouses(tok.access_token, rows.map(r => r.property.ListingKey)); } catch { openHouses = []; }
+    }
+    return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top };
   } catch {
     return { live: false, properties: [], media: [] };
   }
+}
+
+/** Admin → Price changes: every active Las Vegas Valley listing whose price has changed, with the price-history
+ *  fields the public catalog does not carry (Original and Previous List Price, Price Change Date, listing agent).
+ *  Shown to admins only. Nothing is stored. */
+export async function priceChanges(env) {
+  if (!feedConfigured(env)) return { ok: true, live: false, rows: [] };
+  const tok = await fetch(TRESTLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
+  }).then(r => r.json()).catch(() => ({}));
+  if (!tok.access_token) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
+  const FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,PreviousListPrice,PriceChangeTimestamp,UnparsedAddress,City,DaysOnMarket,ListAgentFullName';
+  const ACTIVE_NOW = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract')";
+  const base = [ACTIVE_NOW, "PropertyType eq 'Residential'", VALLEY].join(' and ');
+  const get = async (filter, order, top, skip) => {
+    const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+    if (!res.ok) { const e = new Error('Trestle answered ' + res.status); e.status = res.status; throw e; }
+    const d = await res.json();
+    return { value: d.value || [], count: Number(d['@odata.count']) || 0 };
+  };
+  // Prefer only listings with a price change on record; if Trestle will not filter on that, take all active ones.
+  const plans = [[base + ' and PriceChangeTimestamp ne null', 'PriceChangeTimestamp desc'], [base, 'ModificationTimestamp desc']];
+  const PAGE = 1000, MAX = 6000;
+  for (const [filter, order] of plans) {
+    try {
+      const rows = []; let total = 0;
+      for (let skip = 0; skip < MAX; skip += PAGE) {
+        const page = await get(filter, order, PAGE, skip);
+        total = page.count; rows.push(...page.value);
+        if (page.value.length < PAGE || rows.length >= total) break;
+      }
+      const status = st => ({ ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[st] || st);
+      return { ok: true, live: true, total, capped: total > rows.length, onlyChanged: filter !== base,
+        rows: rows.map(r => ({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice,
+          PreviousListPrice: r.PreviousListPrice, PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName })) };
+    } catch (err) {
+      if (err.status !== 400) return { ok: false, error: 'Could not read price changes from Trestle (' + (err.message || err) + ').' };
+    }
+  }
+  return { ok: false, error: 'Trestle did not accept the price change request.' };
 }
 
 /** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */

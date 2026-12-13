@@ -4,9 +4,12 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
+import { submitInquiry } from './inquiries.js';
+import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropdowns.js';
+import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
@@ -19,7 +22,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
-import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth } from './auth.js';
+import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured } from './auth.js';
 import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
@@ -117,7 +120,7 @@ const LEADS = [
 const TASK_PRIORITIES = ['1', '2', '3', '4', '5'];
 const TASK_FREQUENCIES = ['One-time', 'Daily', 'Weekly', 'Semi-monthly', 'Monthly', 'Quarterly', 'Yearly'];
 const TASK_STATUSES = ['Not started', 'In progress', 'Waiting', 'Done'];
-const TASK_CATEGORIES = ['Personal Tasks', 'Loans', 'Homes', 'Both Home and Loan', 'Personal Finances', 'Other'];
+const TASK_CATEGORIES = ['Personal Tasks', 'Loans', 'Homes', 'Both Home and Loan', 'Personal Finances', 'Website Tasks', 'Other'];
 const TASKS = [
   ['T-1001','Call Priya about Saturday tour','Janardhan Vangala','','1','One-time','Not started','2026-11-28','Homes','Priya Natarajan'],
   ['T-1002','Request VA assumption package from servicer','Janardhan Vangala','Loan officer','1','One-time','In progress','2026-12-02','Both Home and Loan','Marcus Reed'],
@@ -166,7 +169,10 @@ function publicUser(row) {
     phone: row.phone || '',
     createdAt: row.created_at,
     emailVerified: !!row.email_verified,
-    emailVerifiedAt: row.email_verified_at || null
+    emailVerifiedAt: row.email_verified_at || null,
+    phoneVerified: !!row.phone_verified,
+    hasPassword: !!row.password_hash,
+    signInWith: [row.google_id ? 'Google' : '', row.facebook_id ? 'Facebook' : ''].filter(Boolean)
   };
 }
 // Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS does not add them to an existing table.
@@ -239,6 +245,10 @@ async function readState(env, request) {
   const closedHomes = await closedState(env, isAdmin);
   const realtorPartners = await partnersState(env, isAdmin);
   const closedLoans = await closedLoansState(env, isAdmin);
+  const dropdowns = isAdmin ? await dropdownsState(env) : null;
+  // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
+  let adminMenu = null;
+  if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_menu'").first(); adminMenu = r ? JSON.parse(r.value) : null; } catch { adminMenu = null; } }
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
@@ -261,6 +271,7 @@ async function readState(env, request) {
   return {
     mode: 'database',
     user: publicUser(user),
+    smsReady: smsConfigured(env),
     assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term) })),
     custom_categories: categories.results,
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
@@ -273,6 +284,8 @@ async function readState(env, request) {
     closedHomes,
     realtorPartners, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
     closedLoans,
+    dropdowns,
+    adminMenu,
     greetings,
     closedPayments,
     loanPayments,
@@ -293,7 +306,7 @@ async function readState(env, request) {
 function taskOut(r) {
   return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
 }
-function cleanTask(input) {
+function cleanTask(input, lists = {}, cur = {}) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
   const pick = (v, list, fallback) => list.includes(v) ? v : fallback;
   const due = text(input.dueDate);
@@ -302,13 +315,21 @@ function cleanTask(input) {
     description: String(input.description == null ? '' : input.description).replace(/\r\n?/g, '\n').trim().slice(0, 4000),
     owner: text(input.owner),
     subOwner: text(input.subOwner),
-    priority: pick(String(input.priority == null ? '' : input.priority), TASK_PRIORITIES, '3'),
+    // Priority, status and category come from Admin → Dropdowns; the value a task already has stays allowed.
+    priority: pickList(lists['task.priority'] || TASK_PRIORITIES, input.priority, cur.priority, '3'),
     frequency: pick(input.frequency, TASK_FREQUENCIES, 'One-time'),
-    status: pick(input.status, TASK_STATUSES, 'Not started'),
+    status: pickList(lists['task.status'] || TASK_STATUSES, input.status, cur.status, 'Not started'),
     dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : '',
-    category: text(input.category) ? pick(text(input.category), TASK_CATEGORIES, 'Other') : '',
+    category: text(input.category) ? pickList(lists['task.category'] || TASK_CATEGORIES, input.category, cur.category, 'Other') : '',
     client: text(input.client)
   };
+}
+/* A list value (any capitalization), else the current value, else the fallback if the list has it, else the first. */
+function pickList(list, raw, current, fallback) {
+  const v = listValue(list, String(raw == null ? '' : raw), current);
+  if (v) return v;
+  if (current && listValue(list, current, current)) return String(current);
+  return list.includes(fallback) ? fallback : (list[0] || fallback);
 }
 function owner(user, client) {
   return user ? { column: 'user_id', value: user.id } : { column: 'client_id', value: client };
@@ -415,8 +436,9 @@ async function mutate(env, request, body) {
     return json({ ok: true });
   }
   if (action === 'lead.add') {
-    const res = await captureLead(env, payload, user, client);
-    return json({ ok: true, ...res });
+    // A visitor's message: saved as a lead, then emailed to the agent with a confirmation to the visitor.
+    const res = await submitInquiry(env, request, payload, user, client);
+    return json(res, res.ok ? 200 : 400);
   }
   if (action === 'favorite.toggle') {
     const homeId = Number(payload.homeId);
@@ -444,6 +466,10 @@ async function mutate(env, request, body) {
     return json({ ok: true });
   }
   if (action === 'profile.phone') return user ? auth().savePhone(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
+  if (action === 'phone.start') return user ? auth().phoneStart(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
+  if (action === 'phone.verify') return user ? auth().phoneVerify(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
+  if (action === 'profile.save') return user ? auth().saveProfile(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
+  if (action === 'profile.password') return user ? auth().changePassword(env, user, payload, cookie(request, 'sos_session')) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'user.update') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     if (payload.role) await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(payload.role, Number(payload.id)).run();
@@ -457,13 +483,61 @@ async function mutate(env, request, body) {
   }
   if (action === 'task.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    const t = cleanTask(payload);
+    const cur = payload.id ? await env.DB.prepare('SELECT priority, status, category FROM tasks WHERE id = ?').bind(String(payload.id)).first() : null;
+    const t = cleanTask(payload, await getDropdowns(env), cur || {});
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
     await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     return json({ ok: true, task: taskOut(row) });
+  }
+  /* QA only: copy assumable-for-review and turnkey-rental rows (taken from Production) into this database, so QA
+     can be tested with realistic data. Refused on any other site, so it can never write into Production. */
+  if (action === 'qa.copy') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const host = new URL(request.url).hostname;
+    if (!/^qa\.|^sos-realty-qa\.|^(localhost|127\.0\.0\.1)$/.test(host)) return json({ ok: false, error: 'Copying rows in is only allowed on the QA site.' }, 403);
+    const COLS = {
+      assumable_review: ['listing_key', 'mls_number', 'address', 'city', 'list_price', 'mls_status', 'match_type', 'matched_field', 'matched_term', 'matched_snippet', 'remarks_hash',
+        'keyword_removed', 'review_status', 'reject_reason', 'reviewed_by', 'reviewed_at', 'verified', 'verified_by', 'verified_at', 'agent_name', 'agent_first_name', 'agent_email',
+        'email_status', 'email_sent_at', 'email_draft_id', 'email_error', 'first_detected_at', 'last_checked_at', 'loan_hints'],
+      rental_listings: ['listing_key', 'mls_number', 'address', 'city', 'mls_status', 'list_price', 'living_area', 'beds', 'baths', 'tax_annual', 'hoa_monthly', 'source', 'confidence',
+        'matched_snippet', 'rent_detected', 'rent_source', 'rent_override', 'lease_end', 'lease_end_override', 'lease_term', 'tenant_pays', 'occupant_type', 'ai_checked_hash', 'ai_result',
+        'ai_error', 'remarks_hash', 'review_status', 'reviewed_by', 'reviewed_at', 'notes', 'first_detected_at', 'last_checked_at']
+    };
+    const cols = COLS[payload.table];
+    if (!cols) return json({ ok: false, error: 'Unknown table.' }, 400);
+    const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 200) : [];
+    // remove: listing keys to delete first (QA only, like the rest of this action).
+    const remove = Array.isArray(payload.remove) ? payload.remove.slice(0, 500).map(String) : [];
+    if (remove.length) await env.DB.batch(remove.map(k => env.DB.prepare(`DELETE FROM ${payload.table} WHERE listing_key = ?`).bind(k)));
+    const now = new Date().toISOString(), need = { review_status: 'New', first_detected_at: now, last_checked_at: now, keyword_removed: 0, email_status: 'Not sent' };
+    const stmts = rows.filter(r => r && r.listing_key).map(r => {
+      const vals = cols.map(c => { const v = r[c] === undefined || r[c] === '' ? null : r[c]; return v == null && c in need ? need[c] : (v != null && typeof v === 'object' ? JSON.stringify(v) : v); });
+      return env.DB.prepare(`INSERT OR REPLACE INTO ${payload.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...vals);
+    });
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true, copied: stmts.length, removed: remove.length });
+  }
+  if (action === 'prices.pull') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const res = await priceChanges(env);
+    return json(res, res.ok ? 200 : 502);
+  }
+  if (action === 'adminmenu.save' || action === 'adminmenu.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (action === 'adminmenu.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_menu'").run(); return json({ ok: true }); }
+    // Items: a menu key (like "loans") or a section heading written "h:Heading".
+    const items = (Array.isArray(payload.items) ? payload.items : []).slice(0, 80).map(x => String(x || '').trim())
+      .filter(x => /^[a-z]{2,20}$/.test(x) || /^h:.{1,40}$/.test(x)).map(x => x.startsWith('h:') ? 'h:' + x.slice(2).replace(/\s+/g, ' ').trim() : x);
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('admin_menu', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+      .bind(JSON.stringify(items), user.name, new Date().toISOString()).run();
+    return json({ ok: true, items });
+  }
+  if (action === 'dropdown.save' || action === 'dropdown.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    return dropdownAction(env, user, action, payload, auditLog);
   }
   if (action === 'task.delete') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);

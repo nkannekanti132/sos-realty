@@ -664,6 +664,7 @@ body .site-header .main-nav .nav-dropdown.nav-hush .nav-pop{opacity:0!important;
 .hf-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.95);color:var(--hf-ink);font:700 11px/1 'DM Sans',sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .hf-chip.loan{background:var(--hf-ink);color:#fff;letter-spacing:.06em}
 .hf-chip.gold{background:var(--hf-gold);color:#0a1528;margin-left:auto}
+.hf-chip.open{background:#1f6f4a;color:#fff}
 .hf-chip.status i{width:7px;height:7px;border-radius:50%;background:#22a06b}
 .hf-chip.st-pending i{background:#e3a008}
 .hf-chip.st-sold i{background:#d64545}

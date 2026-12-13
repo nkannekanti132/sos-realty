@@ -69,6 +69,33 @@ export async function authMigrate(env) {
     await env.DB.prepare('UPDATE users SET email_verified_at = COALESCE(created_at, ?) WHERE email_verified = 1 AND email_verified_at IS NULL')
       .bind(new Date().toISOString()).run();
   }
+  // Phone numbers are confirmed with a texted code. Numbers saved before this are not marked verified.
+  if (!cols.includes('phone_verified')) await env.DB.prepare('ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0').run();
+  if (!cols.includes('phone_verified_at')) await env.DB.prepare('ALTER TABLE users ADD COLUMN phone_verified_at TEXT').run();
+}
+
+/* ---------- Phone verification by text message (Twilio Verify) ----------
+ * Needs three Worker secrets: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SID (a Verify Service).
+ * Twilio sends the code, checks it, and limits how often codes can be sent to one number. */
+export const smsConfigured = env => !!(env && env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SID);
+/* A US or international number as +15551234567, or null. 10 digits means a US number. */
+export function phoneE164(raw) {
+  const s = String(raw || '').trim(), d = s.replace(/\D/g, '');
+  if (!d) return null;
+  if (!s.startsWith('+') && d.length === 10) return '+1' + d;
+  if (!s.startsWith('+') && d.length === 11 && d[0] === '1') return '+' + d;
+  if (s.startsWith('+') && d.length >= 10 && d.length <= 15) return '+' + d;
+  return null;
+}
+export const phoneDisplay = e => /^\+1\d{10}$/.test(e) ? `(${e.slice(2, 5)}) ${e.slice(5, 8)}-${e.slice(8)}` : e;
+async function twilio(env, path, form) {
+  const res = await fetch(`https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SID}/${path}`, {
+    method: 'POST',
+    headers: { authorization: 'Basic ' + btoa(env.TWILIO_ACCOUNT_SID + ':' + env.TWILIO_AUTH_TOKEN), 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(form)
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
 }
 
 /* Which sign-in buttons the site shows: switched on in Configuration and keys present. */
@@ -776,14 +803,70 @@ export function makeAuth(h) {
     }
   }
 
-  /* Signed-in person adds or changes their own phone number. */
+  /* Signed-in person removes their phone number. Adding or changing one goes through phoneStart / phoneVerify. */
   async function savePhone(env, user, payload) {
-    const phone = String(payload.phone || '').trim();
-    const digits = phone.replace(/\D/g, '');
-    if (phone && (digits.length < 10 || digits.length > 15)) return json({ ok: false, error: 'Enter a phone number with area code, like (702) 555-0123.' }, 400);
-    await env.DB.prepare('UPDATE users SET phone = ? WHERE id = ?').bind(phone, user.id).run();
-    return json({ ok: true, phone });
+    if (String(payload.phone || '').trim()) return json({ ok: false, error: 'Confirm the number with the code we text you first.' }, 400);
+    await env.DB.prepare('UPDATE users SET phone = ?, phone_verified = 0, phone_verified_at = NULL WHERE id = ?').bind('', user.id).run();
+    return json({ ok: true, phone: '' });
   }
 
-  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone };
+  /* Step 1: text a 6-digit code to the number. */
+  async function phoneStart(env, user, payload) {
+    const e164 = phoneE164(payload.phone);
+    if (!e164) return json({ ok: false, error: 'Enter a mobile number with area code, like (702) 555-0123.' }, 400);
+    if (!smsConfigured(env)) return json({ ok: false, error: 'Text message codes are not set up on this site yet, so a phone number can’t be added right now.' }, 503);
+    const { status, data } = await twilio(env, 'Verifications', { To: e164, Channel: 'sms' });
+    if (status === 429 || data.code === 60203) return json({ ok: false, error: 'Too many codes were sent to this number. Wait 10 minutes and try again.' }, 429);
+    if (data.code === 60200 || data.code === 21614 || data.code === 60205) return json({ ok: false, error: 'That number can’t receive text messages. Enter a mobile number.' }, 400);
+    if (status >= 300 || !data.sid) return json({ ok: false, error: 'The code could not be sent. Check the number and try again.' }, 502);
+    return json({ ok: true, phone: e164, display: phoneDisplay(e164) });
+  }
+
+  /* Step 2: check the code; only then is the number saved, marked verified. */
+  async function phoneVerify(env, user, payload) {
+    const e164 = phoneE164(payload.phone), code = String(payload.code || '').replace(/\D/g, '');
+    if (!e164) return json({ ok: false, error: 'Enter the phone number again.' }, 400);
+    if (!/^\d{4,10}$/.test(code)) return json({ ok: false, error: 'Enter the code from the text message.' }, 400);
+    if (!smsConfigured(env)) return json({ ok: false, error: 'Text message codes are not set up on this site yet.' }, 503);
+    const { status, data } = await twilio(env, 'VerificationCheck', { To: e164, Code: code });
+    if (status === 404 || data.code === 20404) return json({ ok: false, error: 'That code has expired. Send a new code.' }, 400);
+    if (status === 429 || data.code === 60202) return json({ ok: false, error: 'Too many tries. Send a new code.' }, 429);
+    if (status >= 300) return json({ ok: false, error: 'The code could not be checked. Try again.' }, 502);
+    if (data.status !== 'approved') return json({ ok: false, error: 'That code is not right. Check the text message and try again.' }, 400);
+    const display = phoneDisplay(e164), now = new Date().toISOString();
+    await env.DB.prepare('UPDATE users SET phone = ?, phone_verified = 1, phone_verified_at = ? WHERE id = ?').bind(display, now, user.id).run();
+    return json({ ok: true, phone: display, phoneVerified: true });
+  }
+
+  /* Signed-in person changes their own name. */
+  async function saveProfile(env, user, payload) {
+    const name = String(payload.name || '').replace(/\s+/g, ' ').trim();
+    if (!name) return json({ ok: false, error: 'Enter your name.' }, 400);
+    if (name.length > 80) return json({ ok: false, error: 'That name is too long (80 characters at most).' }, 400);
+    // The phone number is changed only through the texted code (phoneStart / phoneVerify).
+    await env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(name, user.id).run();
+    return json({ ok: true, name });
+  }
+
+  /* Signed-in person changes their password. With a password already set, the current one is required;
+     an account that so far signs in only with Google or Facebook can set its first password.
+     Other signed-in devices are signed out; this one stays signed in. */
+  async function changePassword(env, user, payload, sessionId) {
+    const current = String(payload.current || ''), next = String(payload.password || '');
+    if (user.password_hash) {
+      if (!current) return json({ ok: false, error: 'Enter your current password.' }, 400);
+      if (!(await checkPassword(current, user.password_hash))) return json({ ok: false, error: 'Your current password is not right.' }, 400);
+      if (current === next) return json({ ok: false, error: 'Choose a new password that is different from the current one.' }, 400);
+    }
+    const bad = validatePassword(next);
+    if (bad) return json({ ok: false, error: bad }, 400);
+    const hash = await hashPassword(next);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').bind(user.id, String(sessionId || ''))
+    ]);
+    return json({ ok: true, firstPassword: !user.password_hash });
+  }
+
+  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone, phoneStart, phoneVerify, saveProfile, changePassword };
 }
