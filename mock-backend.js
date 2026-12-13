@@ -135,6 +135,8 @@
     async resendCode(ticket){if(!remote.on)return offline;return fetch('/api/auth/resend',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})}).then(r=>r.json()).catch(()=>offline);},
     async forgotPassword(email){if(!remote.on)return offline;return fetch('/api/auth/forgot-password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email})}).then(r=>r.json()).catch(()=>offline);},
     async resetPassword({email,code,password}){if(!remote.on)return offline;return fetch('/api/auth/reset-password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email,code,password})}).then(r=>r.json()).catch(()=>offline);},
+    async saveProfile(name,phone){if(!remote.on)return offline;const res=await mutate('profile.save',{name,phone});if(res.ok&&remote.session)remote.session={...remote.session,name:res.name,phone:res.phone};return res;},
+    async changePassword(current,password){if(!remote.on)return offline;const res=await mutate('profile.password',{current,password});if(res.ok&&remote.session)remote.session={...remote.session,hasPassword:true};return res;},
     async savePhone(phone){if(!remote.on)return offline;const res=await mutate('profile.phone',{phone});if(res.ok&&remote.session)remote.session={...remote.session,phone:res.phone};return res;},
     signOut(){if(!remote.on)return;remote.session=null;remote.tasks=[];fetch('/api/auth/sign-out',{method:'POST',credentials:'include'}).then(()=>location.reload());},
     getUsers(){return users().map(publicUser);},

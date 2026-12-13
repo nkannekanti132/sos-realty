@@ -363,3 +363,20 @@
 .adm-arr-item{box-sizing:border-box;width:100%;min-width:0;gap:6px}
 .adm-arr-item>svg{display:none}
 .adm-arr-btns button{width:20px;height:20px}
+/* Account settings (signed-in visitors and admins) */
+.acct-set{margin:0 0 28px;padding:22px 24px;background:#fff;border:1px solid #e7dfcf;border-radius:16px}
+.acct-set-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+.acct-set-head h2{margin:0;font-size:26px}
+.acct-set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.acct-card{display:flex;flex-direction:column;gap:12px;padding:18px;border:1px solid #eee6d6;border-radius:12px;background:#fcfaf5}
+.acct-card h3{margin:0;font-size:17px}
+.acct-card label{display:flex;flex-direction:column;gap:5px;font:600 13px 'DM Sans',sans-serif;color:#0a1830}
+.acct-card input{font:14px 'DM Sans',sans-serif;padding:10px 12px;border:1px solid #d9d1c0;border-radius:8px;background:#fff}
+.acct-card input:disabled{background:#f2efe7;color:#6b6457}
+.acct-card small{font-weight:400;color:#7a7365;font-size:12px}
+.acct-card .acct-show{flex-direction:row;align-items:center;gap:8px;font-weight:500}
+.acct-card .acct-show input{padding:0;width:auto}
+.acct-note{margin:0;font-size:12.5px;color:#6b6457}
+.acct-card-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.acct-ok{color:#0f5c4d;font-size:13px;font-weight:600;margin-right:auto}
+.acct-head-actions [data-action="acct-settings"] svg{width:16px;height:16px}

@@ -1240,10 +1240,37 @@
       <input name="phone" type="tel" autocomplete="tel" placeholder="(702) 555-0123" aria-label="Phone number"><button class="studio-btn" type="submit">Save phone</button><button type="button" class="acct-phone-later" data-action="phone-later">Not now</button><p class="auth-error" role="alert" hidden></p></form>`;}
 
   /* ---------- Buyer account ---------- */
+  /* Account settings: name and phone, and the password. Email is the sign-in ID and is shown, not edited. */
+  function acctSettings(u){const via=(u.signInWith||[]).join(' and ');
+    return `<section class="acct-set" aria-label="Account settings"><div class="acct-set-head"><h2>Account <em>settings.</em></h2><button type="button" class="adm-link" data-action="acct-settings">Close</button></div><div class="acct-set-grid">
+      <form class="acct-card" id="acctProfileForm" novalidate><h3>Your details</h3>
+        <label>Name<input name="name" value="${esc(u.name||'')}" maxlength="80" autocomplete="name" required></label>
+        <label>Email<input value="${esc(u.email)}" disabled><small>Your email is how you sign in, so it can’t be changed here.</small></label>
+        <label>Phone<input name="phone" type="tel" value="${esc(u.phone||'')}" autocomplete="tel" placeholder="(702) 555-0123"><small>Optional. Leave blank to remove it.</small></label>
+        <p class="auth-error" role="alert" hidden></p><div class="acct-card-foot"><span class="acct-ok" role="status"></span><button class="studio-btn" type="submit">Save details</button></div></form>
+      <form class="acct-card" id="acctPasswordForm" novalidate><h3>${u.hasPassword?'Change password':'Set a password'}</h3>
+        ${u.hasPassword?`<label>Current password<input name="current" type="password" autocomplete="current-password" required></label>`:`<p class="acct-note">You sign in with ${esc(via||'Google or Facebook')}. Set a password to also sign in with your email and password.</p>`}
+        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required><small>At least 8 characters.</small></label>
+        <label>Confirm new password<input name="confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="acct-show"><input type="checkbox" data-acct-show> Show passwords</label>
+        <p class="auth-error" role="alert" hidden></p><div class="acct-card-foot"><span class="acct-ok" role="status"></span><button class="studio-btn" type="submit">${u.hasPassword?'Change password':'Set password'}</button></div>
+        <p class="acct-note">${u.hasPassword?'Forgot your current password? Sign out and use “Forgot password?” on the sign-in page. ':''}Changing it signs you out on your other devices.</p></form>
+    </div></section>`;}
+  async function acctSubmit(f){const err=$('.auth-error',f),ok=$('.acct-ok',f),btn=$('button[type=submit]',f),label=btn.textContent;const fail=m=>{err.hidden=false;err.textContent=m;ok.textContent='';};err.hidden=true;ok.textContent='';
+    if(f.id==='acctProfileForm'){const name=f.elements.name.value.trim(),phone=f.elements.phone.value.trim();if(!name){fail('Enter your name.');f.elements.name.focus();return;}
+      btn.disabled=true;btn.textContent='Saving…';const res=await MockAPI.saveProfile(name,phone);btn.disabled=false;btn.textContent=label;
+      if(!res||res.ok===false){fail(res&&res.error||'Could not save your details.');return;}paint();const f2=$('#acctProfileForm');if(f2)$('.acct-ok',f2).textContent='Saved.';return;}
+    const cur=f.elements.current?f.elements.current.value:'',pw=f.elements.password.value,cf=f.elements.confirm.value;
+    if(f.elements.current&&!cur){fail('Enter your current password.');f.elements.current.focus();return;}
+    if(pw.length<8){fail('Use a new password with at least 8 characters.');f.elements.password.focus();return;}
+    if(pw!==cf){fail('The two new passwords don’t match.');f.elements.confirm.focus();return;}
+    btn.disabled=true;btn.textContent='Saving…';const res=await MockAPI.changePassword(cur,pw);btn.disabled=false;btn.textContent=label;
+    if(!res||res.ok===false){fail(res&&res.error||'Could not change your password.');return;}
+    paint();const f2=$('#acctPasswordForm');if(f2)$('.acct-ok',f2).textContent=res.firstPassword?'Password set.':'Password changed.';}
   function accountView(){const u=MockAPI.currentUser();if(!u)return authView();
     const favs=MockAPI.listings.filter(h=>fav().includes(h.id)),searches=MockAPI.getSavedSearches(),alerts=MockAPI.getAlerts(),mine=MockAPI.getLeads().filter(l=>String(l.email).toLowerCase()===u.email.toLowerCase());
     const picks=MockAPI.listings.filter(h=>h.assumable&&!fav().includes(h.id)).sort((a,b)=>a.assumableRate-b.assumableRate).slice(0,3);
-    return `<section class="acct"><header class="acct-head"><span class="hdr-avatar lg">${esc(initials(u.name))}</span><div><span class="studio-eyebrow">${u.role==='admin'?'ADMIN ACCOUNT':'YOUR ACCOUNT'}</span><h1>Hi, ${esc(u.name.split(' ')[0])}.</h1><p>${esc(u.email)} · member since ${esc(new Date(u.createdAt).toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</p></div><div class="acct-head-actions">${u.role==='admin'?'<button class="studio-btn" data-go="admin">Open admin dashboard ↗</button>':''}<button class="studio-btn secondary" data-action="sign-out">${ICON.out}Sign out</button></div></header>${phonePrompt(u)}
+    return `<section class="acct"><header class="acct-head"><span class="hdr-avatar lg">${esc(initials(u.name))}</span><div><span class="studio-eyebrow">${u.role==='admin'?'ADMIN ACCOUNT':'YOUR ACCOUNT'}</span><h1>Hi, ${esc(u.name.split(' ')[0])}.</h1><p>${esc(u.email)} · member since ${esc(new Date(u.createdAt).toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</p></div><div class="acct-head-actions">${u.role==='admin'?'<button class="studio-btn" data-go="admin">Open admin dashboard ↗</button>':''}<button class="studio-btn secondary" data-action="acct-settings" aria-expanded="${A.acctOpen?'true':'false'}">${ICON.gear}Account settings</button><button class="studio-btn secondary" data-action="sign-out">${ICON.out}Sign out</button></div></header>${A.acctOpen?acctSettings(u):phonePrompt(u)}
       <div class="acct-stats">${[[favs.length,'Saved homes','organizer'],[searches.length,'Saved searches','organizer'],[alerts.length,'Listing alerts','alerts'],[mine.length,'Tour & info requests','contact']].map(([n,l,go])=>`<button data-go="${go}"><strong>${n}</strong><span>${l}</span></button>`).join('')}</div>
       <div class="studio-section-title"><h2>Your saved <em>homes.</em></h2><button data-go="search">Find more ↗</button></div>
       ${favs.length?`<div class="hf-grid acct-grid">${cards(favs)}</div>`:'<p class="acct-empty">Tap the heart on any home to keep it here.</p>'}
@@ -1941,6 +1968,7 @@
     if(action==='nav-reset'){if(!confirm('Put the admin menu back in its original order and remove your headings?'))return true;clearTimeout(navSaveTimer);MockAPI.resetAdminMenu().then(()=>{A.navDraft=null;A.navMsg='Back to the original order.';paint();});return true;}
     return false;}
   // Drag and drop in Arrange menu, and renaming a heading.
+  document.addEventListener('change',e=>{const t=e.target;if(!t.matches||!t.matches('[data-acct-show]'))return;t.closest('form').querySelectorAll('input[type=password],input[data-was-pw]').forEach(i=>{i.dataset.wasPw='1';i.type=t.checked?'text':'password';});});
   let navDragFrom=null;
   document.addEventListener('dragstart',e=>{const it=e.target.closest&&e.target.closest('.adm-arr-item');if(!it)return;navDragFrom=+it.dataset.navI;it.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',String(navDragFrom));}catch{}});
   document.addEventListener('dragover',e=>{const it=e.target.closest&&e.target.closest('.adm-arr-item');if(!it||navDragFrom==null)return;e.preventDefault();const r=it.getBoundingClientRect(),after=e.clientY>r.top+r.height/2;$$('.adm-arr-item').forEach(x=>x.classList.remove('drop-before','drop-after'));it.classList.add(after?'drop-after':'drop-before');});
@@ -2185,7 +2213,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(t.dataset.fave){MockAPI.toggleFavorite(Number(t.dataset.fave));MockAPI.track('favorite',{id:Number(t.dataset.fave)});refreshBadge();paint();feedback(DataPorts.mode==='database'?'Saved homes updated.':'The database is not connected.');return;}
     if(action==='close'){close();return;}
     if(await admAction(action,t))return;
-    if(action==='sign-out'){MockAPI.signOut();refreshAuth();state.accountMode='in';open('account');feedback('You are signed out.');return;}
+    if(action==='acct-settings'){A.acctOpen=!A.acctOpen;paint();if(A.acctOpen)setTimeout(()=>$('.acct-set')?.scrollIntoView({block:'start',behavior:'smooth'}),0);return;}if(action==='sign-out'){A.acctOpen=false;MockAPI.signOut();refreshAuth();state.accountMode='in';open('account');feedback('You are signed out.');return;}
     if(action==='demo-login'){state.accountMode='in';paint();const f=$('#studioAuthForm');f.elements.email.value=t.dataset.email;f.elements.password.value=t.dataset.pw;f.querySelector('.auth-submit').focus();return;}
     if(action==='toggle-pw'){const i=t.previousElementSibling,show=i.type==='password';i.type=show?'text':'password';t.classList.toggle('on',show);t.setAttribute('aria-label',show?'Hide password':'Show password');return;}
     if(action==='clear-filters'){state.filters={};paint();return;}
@@ -2248,6 +2276,7 @@ if(f.id==='invAgreeForm'){e.preventDefault();await invSubmit(f);return;}if(f.id=
       btn.disabled=true;const old=btn.textContent;btn.textContent='Sending…';let res;try{res=await MockAPI.sendTestEmail(payload);}finally{btn.disabled=false;btn.textContent=old;}
       if(!res||res.ok===false){err.hidden=false;err.textContent=res&&res.error||'The test email was not sent.';return;}err.hidden=true;
       feedback(`Test email sent to ${res.to}${res.bcc&&res.bcc.length?' (BCC: '+res.bcc.join(', ')+')':''}. Check your inbox.`);return;}
+    if(f.id==='acctProfileForm'||f.id==='acctPasswordForm'){e.preventDefault();await acctSubmit(f);return;}
     if(f.id==='acctPhoneForm'){e.preventDefault();const err=$('.auth-error',f),v=f.elements.phone.value.trim();if(!v){err.hidden=false;err.textContent='Enter your phone number, or tap Not now.';return;}const res=await MockAPI.savePhone(v);if(!res.ok){err.hidden=false;err.textContent=res.error;return;}feedback('Phone number saved.');paint();return;}
     if(f.id==='studioAuthForm'){e.preventDefault();const err=$('.auth-error',f),bad=[...f.elements].find(x=>x.willValidate&&!x.checkValidity());if(bad){err.hidden=false;err.textContent=bad.name==='email'?'Enter a valid email address.':bad.name==='password'?(f.dataset.mode==='up'?'Use a password with at least 8 characters.':'Enter your password.'):'Enter your name.';bad.focus();return;}
       const d=Object.fromEntries(new FormData(f)),btn=$('.auth-submit',f);if(d.email)state.authEmail=String(d.email).trim();btn.disabled=true;let res;try{res=f.dataset.mode==='up'?await MockAPI.signUp(d):await MockAPI.signIn(d.email,d.password);}finally{btn.disabled=false;}

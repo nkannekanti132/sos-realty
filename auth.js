@@ -785,5 +785,37 @@ export function makeAuth(h) {
     return json({ ok: true, phone });
   }
 
-  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone };
+  /* Signed-in person changes their own name and phone number. */
+  async function saveProfile(env, user, payload) {
+    const name = String(payload.name || '').replace(/\s+/g, ' ').trim();
+    if (!name) return json({ ok: false, error: 'Enter your name.' }, 400);
+    if (name.length > 80) return json({ ok: false, error: 'That name is too long (80 characters at most).' }, 400);
+    const phone = String(payload.phone || '').trim();
+    const digits = phone.replace(/\D/g, '');
+    if (phone && (digits.length < 10 || digits.length > 15)) return json({ ok: false, error: 'Enter a phone number with area code, like (702) 555-0123.' }, 400);
+    await env.DB.prepare('UPDATE users SET name = ?, phone = ? WHERE id = ?').bind(name, phone, user.id).run();
+    return json({ ok: true, name, phone });
+  }
+
+  /* Signed-in person changes their password. With a password already set, the current one is required;
+     an account that so far signs in only with Google or Facebook can set its first password.
+     Other signed-in devices are signed out; this one stays signed in. */
+  async function changePassword(env, user, payload, sessionId) {
+    const current = String(payload.current || ''), next = String(payload.password || '');
+    if (user.password_hash) {
+      if (!current) return json({ ok: false, error: 'Enter your current password.' }, 400);
+      if (!(await checkPassword(current, user.password_hash))) return json({ ok: false, error: 'Your current password is not right.' }, 400);
+      if (current === next) return json({ ok: false, error: 'Choose a new password that is different from the current one.' }, 400);
+    }
+    const bad = validatePassword(next);
+    if (bad) return json({ ok: false, error: bad }, 400);
+    const hash = await hashPassword(next);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').bind(user.id, String(sessionId || ''))
+    ]);
+    return json({ ok: true, firstPassword: !user.password_hash });
+  }
+
+  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone, saveProfile, changePassword };
 }
