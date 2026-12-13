@@ -938,10 +938,66 @@
     catalog,
     homesFrom(properties, media, houses){
       const homes = join(properties || [], media || [], houses || []);
-      homes.forEach(home => { if (home && home.id != null) seenHomes.set(Number(home.id), home); });
+      homes.forEach(home => { if (home && home.id != null) seenHomes.set(String(home.id), home); });
       return homes;
     },
-    recallHome(id){ return seenHomes.get(Number(id)) || null; },
+    recallHome(id){ return seenHomes.get(String(id)) || null; },
+    /* Assumable properties and Turnkey rentals pages: one home per database record. Uses the live listing when
+       the browser has it (photos, details); otherwise builds the home from the record itself (address, MLS number,
+       price, beds, baths). Sample homes ("Illustrative location") are never used. */
+    recordHomes(rentals){
+      const db = readDb();
+      const sample = h => !h || /^Illustrative location/i.test(String(h.address || ''));
+      const real = new Map();
+      catalog().forEach(h => { if (h.listingKey && !sample(h)) real.set(h.listingKey, h); });
+      seenHomes.forEach(h => { if (h.listingKey && !sample(h) && !real.has(h.listingKey)) real.set(h.listingKey, h); });
+      const isSampleText = v => /^Illustrative location/i.test(String(v || ''));
+      const review = new Map((db.assumable_review || []).map(r => [r.listing_key, r]));
+      const posted = r => r && (r.review_status === 'Posted' || r.review_status === 'Posted automatically');
+      const build = (key, p) => {
+        if (!p.UnparsedAddress || isSampleText(p.UnparsedAddress)) return null;
+        const home = join([p], [], [])[0];
+        home.fromRecord = true;
+        seenHomes.set(String(home.id), home);
+        return home;
+      };
+      const assumable = [];
+      (db.assumable_data || []).forEach(d => {
+        const r = review.get(d.listing_key);
+        if (r && !posted(r)) return;
+        const hit = real.get(d.listing_key);
+        if (hit) { if (hit.assumable) assumable.push(hit); return; }
+        if (!r) return;
+        const h = build(d.listing_key, { ListingKey: d.listing_key, ListingId: r.mls_number, StandardStatus: r.mls_status || 'Active', ListPrice: r.list_price, UnparsedAddress: r.address, City: r.city, PropertySubType: '' });
+        if (h && h.assumable) assumable.push(h);
+      });
+      const rentalHomes = [];
+      (rentals || []).forEach(t => {
+        const hit = real.get(t.listingKey);
+        if (hit) { rentalHomes.push({ h: hit, r: t }); return; }
+        const p = { ListingKey: t.listingKey, ListingId: t.mls, StandardStatus: t.mlsStatus || 'Active', ListPrice: t.price, UnparsedAddress: t.address, City: t.city,
+          BedroomsTotal: t.beds, BathroomsTotalInteger: t.baths, LivingArea: t.sqft, PropertySubType: '' };
+        if (!p.UnparsedAddress || isSampleText(p.UnparsedAddress)) return;
+        const home = join([p], [], [])[0];
+        home.fromRecord = true;
+        seenHomes.set(String(home.id), home);
+        rentalHomes.push({ h: home, r: t });
+      });
+      return { assumable, rentals: rentalHomes };
+    },
+    /* Photos and full details for records the browser does not have yet (live feed only). */
+    async fetchListings(keys){
+      if (!liveOn || !keys || !keys.length) return 0;
+      let got = 0;
+      for (let i = 0; i < keys.length; i += 20) {
+        const res = await fetch('/api/listings?keys=' + encodeURIComponent(keys.slice(i, i + 20).join(','))).then(r => r.json()).catch(() => null);
+        if (!res || !res.live) continue;
+        const homes = join(res.properties || [], res.media || [], res.openHouses || []);
+        homes.forEach(home => { if (home && home.id != null) seenHomes.set(String(home.id), home); });
+        got += homes.length;
+      }
+      return got;
+    },
     loadCatalog,
     connect,
     liveFeed: false,

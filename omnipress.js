@@ -396,8 +396,15 @@
   const AS_COLS=[['name','Property'],['verified','Verified'],['price','List price'],['loanType','Loan program'],['assumableRate','Assumable int. rate'],['loanBalance','Remaining balance'],['downPayment','Down payment required'],['rentalRestrictions','Rental restrictions'],['loanTermMonths','Balance loan term']];
   const asTerm=m=>{if(m==null||m==='')return '—';m=Number(m);const y=Math.floor(m/12),mo=m%12;return `${y} yr${y===1?'':'s'}${mo?` ${mo} mo`:''}`;};
   const asDown=h=>h.downPayment!=null&&h.downPayment!==''?Number(h.downPayment):(h.loanBalance?Math.max(0,h.price-h.loanBalance):null);
+  /* Photo for a row on the Assumable / Turnkey rentals pages: the listing photo, or a plain tile until it loads. */
+  const aslImg=h=>h.image?`<img src="${esc(h.image)}" alt="" loading="lazy">`:`<span class="asl-noimg" aria-hidden="true">${ICON.home||'⌂'}</span>`;
+  const isAdm=()=>MockAPI.currentUser&&MockAPI.currentUser()?.role==='admin';
+  /* Live site: fetch photos for records the browser does not have yet, once, then repaint. */
+  function fillPhotos(homes){if(!DataPorts.liveFeed||!DataPorts.fetchListings)return;state.photoAsked=state.photoAsked||new Set();
+    const keys=homes.filter(h=>h.fromRecord&&h.listingKey&&!state.photoAsked.has(h.listingKey)).map(h=>h.listingKey).slice(0,200);if(!keys.length)return;
+    keys.forEach(k=>state.photoAsked.add(k));DataPorts.fetchListings(keys).then(n=>{if(n&&['assumable-loans','rentals'].includes(state.route))paint();}).catch(()=>{});}
   function assumableLoansView(){if(invLocked())return assumableTeaserView();
-    const all=MockAPI.listings.filter(h=>h.assumable),key=state.asSort||'assumableRate',dir=state.asDir||1,prog=state.asProgram||'';
+    const all=DataPorts.mode==='database'&&DataPorts.recordHomes?DataPorts.recordHomes([]).assumable:MockAPI.listings.filter(h=>h.assumable),key=state.asSort||'assumableRate',dir=state.asDir||1,prog=state.asProgram||'';
     const programs=[...new Set(all.map(h=>h.loanType||'Not set'))].sort();
     const val=(h,k)=>k==='verified'?(isLoanVerified(h)?0:1):k==='downPayment'?asDown(h):k==='loanType'?(h.loanType||'Not set'):h[k];
     const vOnly=!!state.asVerified,nVer=all.filter(isLoanVerified).length;
@@ -406,7 +413,7 @@
     const avg=rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:null;
     const head=AS_COLS.map(([k,l])=>`<th scope="col" aria-sort="${key===k?(dir>0?'ascending':'descending'):'none'}"><button type="button" data-action="as-sort" data-key="${k}" class="${key===k?'on':''}">${l}<span aria-hidden="true">${key===k?(dir>0?' ▲':' ▼'):''}</span></button></th>`).join('');
     const row=h=>{const d=asDown(h),est=!(h.downPayment!=null&&h.downPayment!=='');return `<tr>
-      <td><button type="button" class="asl-home" data-property="${h.id}"><img src="${esc(h.image)}" alt="" loading="lazy"><span><b>${esc(h.name)}</b><small>${esc(h.address||'')}${h.city?` · ${esc(h.city)}`:''}</small><small class="asl-status">${esc(h.status||'')}${h.reference?` · #${esc(h.reference)}`:''}</small></span></button></td>
+      <td><button type="button" class="asl-home" data-property="${h.id}">${aslImg(h)}<span><b>${esc(h.address||h.name)}</b><small>${h.city?esc(h.city):''}${h.name&&h.name!==h.address?` · ${esc(h.name)}`:''}</small><small class="asl-status">${esc(h.status||'')}${h.reference?` · MLS #${esc(h.reference)}`:''}</small></span></button></td>
       <td data-label="Verified">${verFlag(h)}</td>
       <td data-label="List price">${usd(h.price)}</td>
       <td data-label="Loan program"><span class="asl-prog">${esc(h.loanType||'Not set')}</span></td>
@@ -416,7 +423,9 @@
       <td data-label="Rental restrictions">${esc(h.rentalRestrictions||'Not known')}</td>
       <td data-label="Balance loan term">${asTerm(h.loanTermMonths)}${h.loanTermMonths?`<small>${Number(h.loanTermMonths)} months</small>`:''}</td></tr>`;};
     const empty=DataPorts.mode!=='database'?'The database is not connected, so assumable loan details cannot be loaded. Start the site with the local server and reload.':all.length?'No assumable properties match these filters.':'No assumable properties yet. Add loan details in Admin → Listings &amp; loans.';
-    return `${heading('assumable-loans')}
+    fillPhotos(all);
+    const waitingAs=isAdm()?(DataPorts.remoteState?.assumable_review||MockAPI.assumableReview?.()||[]).filter(r=>!r.review_status||r.review_status==='New').length:0;
+    return `${heading('assumable-loans')}${isAdm()?`<div class="asl-admin">Admin view · full addresses and MLS numbers. Visitors see this page only after signing the Investor Access Agreement.${waitingAs?` <b>${waitingAs.toLocaleString()}</b> found listings are waiting for your review.`:''} <button type="button" class="adm-link" data-go="admin">Open Admin ↗</button></div>`:''}
     <div class="asl-kpis"><div><span>ASSUMABLE PROPERTIES</span><b>${all.length}</b></div><div><span>LOWEST RATE</span><b>${rates.length?pct(Math.min(...rates)):'—'}</b></div><div><span>AVERAGE RATE</span><b>${avg!=null?pct(avg):'—'}</b></div><div><span>VERIFIED LOANS</span><b>${nVer}<small> of ${all.length}</small></b></div></div>
     <div class="asl-bar"><div class="asl-filter" role="group" aria-label="Loan program">${[['','All programs'],...programs.map(p=>[p,p])].map(([v,l])=>`<button type="button" data-action="as-program" data-program="${esc(v)}" class="${prog===v?'on':''}" aria-pressed="${prog===v}">${esc(l)}</button>`).join('')}<button type="button" data-action="as-verified" class="asl-vbtn ${vOnly?'on':''}" aria-pressed="${vOnly}">${ICON.check}Verified only</button></div><span>${ls.length} of ${all.length} shown</span></div>
     <div class="asl-wrap"><table class="asl-table"><caption class="sr-only">Assumable properties and loan details</caption><thead><tr>${head}</tr></thead><tbody>${ls.map(row).join('')||`<tr><td colspan="${AS_COLS.length}" class="asl-empty">${empty}</td></tr>`}</tbody></table></div>
@@ -1062,18 +1071,23 @@
   function trInput(e){const el=e.target;if(!el.closest('#admRentalFilters')||!(el.name in A))return false;A[el.name]=el.value;const r=$('#trResults');if(r)r.innerHTML=trRows();return true;}
   /* ---- Public: Investors → Turnkey rentals ---- */
   const TR_COLS=[['grossYield','Gross yield'],['price','List price'],['rent','Monthly rent'],['rentPerSqft','Rent per sq ft'],['rentToPrice','Rent-to-price'],['grm','GRM'],['netYield','Est. net yield'],['leaseEnd','Lease ends']];
-  function rentalsView(){if(invLocked())return rentalsTeaserView();const rs=MockAPI.getRentals(),byKey=new Map(rs.map(r=>[r.listingKey,r]));
-    const all=MockAPI.listings.filter(h=>byKey.has(h.listingKey)).map(h=>{const r=byKey.get(h.listingKey);return {h,r,...trCalc({rent:r.rent,price:h.price,sqft:h.sqft,taxAnnual:r.taxAnnual,hoaMonthly:r.hoaMonthly,leaseEnd:r.leaseEnd}),rent:r.rent,price:h.price,leaseEnd:r.leaseEnd||''};});
+  function rentalsView(){if(invLocked())return rentalsTeaserView();const allRs=MockAPI.getRentals()||[],adm=isAdm();
+    // Visitors get posted rentals only. An admin sees the posted ones, and can also look at the ones still waiting for review.
+    const POSTED_R=['Posted','Posted automatically'],waiting=allRs.filter(r=>r.status==='New'),showWaiting=adm&&state.trWaiting;
+    const rs=allRs.filter(r=>POSTED_R.includes(r.status)||(!adm&&!r.status)||(showWaiting&&r.status==='New'));
+    const pairs=DataPorts.mode==='database'&&DataPorts.recordHomes?DataPorts.recordHomes(rs).rentals:(()=>{const byKey=new Map(rs.map(r=>[r.listingKey,r]));return MockAPI.listings.filter(h=>byKey.has(h.listingKey)).map(h=>({h,r:byKey.get(h.listingKey)}));})();
+    const all=pairs.map(({h,r})=>{return {h,r,...trCalc({rent:r.rent,price:h.price,sqft:h.sqft,taxAnnual:r.taxAnnual,hoaMonthly:r.hoaMonthly,leaseEnd:r.leaseEnd}),rent:r.rent,price:h.price,leaseEnd:r.leaseEnd||''};});
     const key=state.trSort||'grossYield',dir=state.trDir||-1,city=state.trCity||'';
     const ls=all.filter(x=>!city||x.h.city===city).sort((a,b)=>{const x=a[key],y=b[key];if((x==null||x==='')&&(y==null||y===''))return 0;if(x==null||x==='')return 1;if(y==null||y==='')return -1;return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*dir;});
     const y=all.filter(x=>x.grossYield!=null),cities=[...new Set(all.map(x=>x.h.city))].sort();
     const head=TR_COLS.map(([k,l])=>`<th scope="col" aria-sort="${key===k?(dir>0?'ascending':'descending'):'none'}"><button type="button" data-action="tr-sort" data-key="${k}" class="${key===k?'on':''}">${l}<span aria-hidden="true">${key===k?(dir>0?' ▲':' ▼'):''}</span></button></th>`).join('');
-    const row=x=>`<tr><td><button type="button" class="asl-home" data-property="${x.h.id}"><img src="${esc(x.h.image)}" alt="" loading="lazy"><span><b>${esc(x.h.name)}</b><small>${esc(x.h.address||'')}</small><small class="asl-status">${x.h.beds||'?'} bd · ${x.h.baths||'?'} ba · ${x.h.sqft?Number(x.h.sqft).toLocaleString()+' sq ft':''}</small></span></button></td>
+    const row=x=>`<tr><td><button type="button" class="asl-home" data-property="${x.h.id}">${aslImg(x.h)}<span><b>${esc(x.h.address||x.h.name)}</b><small>${esc(x.h.city||'')}${x.h.reference?` · MLS #${esc(x.h.reference)}`:''}${showWaiting&&x.r.status==='New'?' · <em class="asl-wait">Not posted yet</em>':''}</small><small class="asl-status">${x.h.beds||'?'} bd · ${x.h.baths||'?'} ba${x.h.sqft?' · '+Number(x.h.sqft).toLocaleString()+' sq ft':''}</small></span></button></td>
       <td data-label="Gross yield"><b class="asl-rate">${trPct(x.grossYield)}</b></td><td data-label="List price">${usd(x.price)}</td><td data-label="Monthly rent">${x.rent?usd(x.rent):'Ask the agent'}</td><td data-label="Rent per sq ft">${trMoney2(x.rentPerSqft)}</td>
       <td data-label="Rent-to-price">${trPct(x.rentToPrice)}${x.rentToPrice!=null&&x.rentToPrice>=1?'<small>meets the 1% rule</small>':''}</td><td data-label="GRM">${x.grm??'—'}</td><td data-label="Est. net yield">${trPct(x.netYield)}<small>after taxes &amp; HOA</small></td>
       <td data-label="Lease ends">${trLease(x.leaseEnd,x.monthsLeft)}${x.r.tenantPays?`<small>Tenant pays: ${esc(x.r.tenantPays)}</small>`:''}</td></tr>`;
-    const empty=DataPorts.mode!=='database'?'The database is not connected, so turnkey rentals cannot be loaded.':all.length?'No turnkey rentals match this city.':'No turnkey rentals right now. New ones are checked every morning.';
-    return `${heading('rentals')}
+    const empty=DataPorts.mode!=='database'?'The database is not connected, so turnkey rentals cannot be loaded.':all.length?'No turnkey rentals match this city.':adm&&waiting.length&&!showWaiting?'No rentals are posted yet. Review the found ones in Admin, or show them here with the link above.':'No turnkey rentals right now. New ones are checked every morning.';
+    fillPhotos(all.map(x=>x.h));
+    return `${heading('rentals')}${adm?`<div class="asl-admin">Admin view · full addresses and MLS numbers. Visitors see posted rentals only, after signing the Investor Access Agreement.${waiting.length?` <b>${waiting.length.toLocaleString()}</b> found rentals are waiting for your review.`:''} ${waiting.length?`<button type="button" class="adm-link" data-action="tr-waiting">${showWaiting?'Hide':'Show'} the ones waiting for review</button> · `:''}<button type="button" class="adm-link" data-go="admin">Open Admin ↗</button></div>`:''}
     <div class="asl-kpis"><div><span>TURNKEY RENTALS</span><b>${all.length}</b></div><div><span>AVERAGE GROSS YIELD</span><b>${y.length?trPct(y.reduce((t,x)=>t+x.grossYield,0)/y.length):'—'}</b></div><div><span>BEST RENT-TO-PRICE</span><b>${y.length?trPct(Math.max(...y.map(x=>x.rentToPrice))):'—'}</b></div><div><span>AVERAGE RENT PER SQ FT</span><b>${all.filter(x=>x.rentPerSqft).length?trMoney2(all.filter(x=>x.rentPerSqft).reduce((t,x)=>t+x.rentPerSqft,0)/all.filter(x=>x.rentPerSqft).length):'—'}</b></div></div>
     <div class="asl-bar"><div class="asl-filter" role="group" aria-label="City">${[['','All cities'],...cities.map(c=>[c,c])].map(([v,l])=>`<button type="button" data-action="tr-city" data-city="${esc(v)}" class="${city===v?'on':''}" aria-pressed="${city===v}">${esc(l)}</button>`).join('')}</div></div>
     <div class="asl-wrap"><table class="asl-table tr-public"><thead><tr><th scope="col">Home</th>${head}</tr></thead><tbody>${ls.map(row).join('')||`<tr><td colspan="9" class="asl-empty">${empty}</td></tr>`}</tbody></table></div>
@@ -2234,7 +2248,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(t.dataset.studio){let filters=null;try{filters=t.dataset.filters?JSON.parse(t.dataset.filters):null;}catch{}open(t.dataset.studio,filters?{filters}:t.dataset.area?{city:t.dataset.area}:{});return;}
     if(t.dataset.go){open(t.dataset.go);return;}
     if(t.dataset.community){state.cdAssumable=false;state.cdPage=1;state.cityMarket=null;open('community-detail',{city:t.dataset.community});return;}
-    if(t.dataset.property){open('property-detail',{id:Number(t.dataset.property)});return;}
+    if(t.dataset.property){const v=t.dataset.property;open('property-detail',{id:/^\d+$/.test(v)?Number(v):v});return;}
     if(t.dataset.article!==undefined){open('article',{article:Number(t.dataset.article)});return;}
     if(t.dataset.region!==undefined){state.region=t.dataset.region;paint();return;}
     if(t.dataset.fave){MockAPI.toggleFavorite(Number(t.dataset.fave));MockAPI.track('favorite',{id:Number(t.dataset.fave)});refreshBadge();paint();feedback(DataPorts.mode==='database'?'Saved homes updated.':'The database is not connected.');return;}
@@ -2259,7 +2273,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(action==='inquiry'){const h=MockAPI.listings.find(x=>x.id===Number(t.dataset.id));open('contact');const f=$('#studioLeadForm');if(f&&h){f.elements.intent.value='tour';f.elements.message.value=`I would like to learn about homes similar to ${h.name} in ${h.city}.`;}return;}
     if(action.startsWith('inv-')&&await invDo(action,t))return;
     if(action==='tr-sort'){const k=t.dataset.key;state.trDir=state.trSort===k?-(state.trDir||-1):(k==='price'||k==='grm'||k==='leaseEnd'?1:-1);state.trSort=k;paint();return;}
-    if(action==='tr-city'){state.trCity=t.dataset.city||'';paint();return;}
+    if(action==='tr-city'){state.trCity=t.dataset.city||'';paint();return;}if(action==='tr-waiting'){state.trWaiting=!state.trWaiting;paint();return;}
     if(action==='as-sort'){const k=t.dataset.key;state.asDir=state.asSort===k?-(state.asDir||1):1;state.asSort=k;paint();return;}
     if(action==='as-verified'){state.asVerified=!state.asVerified;paint();return;}
     if(action==='as-program'){state.asProgram=t.dataset.program||'';paint();return;}
