@@ -975,7 +975,10 @@
   /* Trestle keeps OriginalListPrice, PreviousListPrice and PriceChangeTimestamp on each Property.
      Last change = List Price vs Previous List Price; total change = List Price vs Original List Price. */
   const PC_ACTIVE=new Set(['Active','Coming Soon','Active Under Contract']);
-  function pcData(){const P=(DataPorts.trestleRecords?DataPorts.trestleRecords().Property:[])||[];
+  // Live site: the server reads every active valley listing with its price history (A.pcFeed). Otherwise the sample Trestle data.
+  const pcLive=()=>DataPorts.mode==='database'&&MockAPI.getFeed&&MockAPI.getFeed()?.configured;
+  async function pcLoad(){if(A.pcLoading)return;A.pcLoading=true;const res=await MockAPI.pullPriceChanges();A.pcLoading=false;A.pcFeed=res&&res.ok&&res.live?res:{error:res&&res.error||'Could not read price changes from the feed.'};A.pcFeed.at=new Date();if(state.route==='admin'&&A.tab==='prices')paint();}
+  function pcData(){const P=pcLive()?(A.pcFeed&&A.pcFeed.rows||[]):((DataPorts.trestleRecords?DataPorts.trestleRecords().Property:[])||[]);
     return P.filter(p=>PC_ACTIVE.has(p.StandardStatus)).map(p=>{const cur=Number(p.ListPrice)||0,orig=Number(p.OriginalListPrice)||cur,prev=Number(p.PreviousListPrice)||orig;
       const pct=(a,b)=>b?Math.round((a-b)/b*10000)/100:null;
       return {key:p.ListingKey,mls:p.ListingId||p.ListingKey,address:p.UnparsedAddress||'',city:p.City||'',status:p.StandardStatus,orig,prev,cur,
@@ -994,8 +997,11 @@
         <td data-sort="${esc(r.changedAt)}">${r.changedAt?esc(chDate(r.changedAt.slice(0,10))):'—'}</td><td data-sort="${r.dom??''}">${r.dom??'—'}</td><td>${esc(r.agent||'—')}</td></tr>`).join('')||`<tr><td colspan="14" class="adm-empty">${ch.length?'No price changes match these filters.':'None of the active listings has changed price.'}</td></tr>`}
       </tbody></table></div>`;}
   function admPrices(){const cities=[...new Set(pcData().map(r=>r.city).filter(Boolean))].sort();
-    const live=DataPorts.mode==='database'&&MockAPI.getFeed&&MockAPI.getFeed()?.configured;
-    return `<p class="adm-muted pc-src">${live?'Compared from the Trestle feed.':'Compared from the sample Trestle data. Once the live Trestle feed is connected, the same report uses the real listings.'} Active, Coming Soon and Active Under Contract listings are included. Last change compares the current List Price with the Previous List Price; total change compares it with the Original List Price.</p>
+    const live=pcLive();
+    if(live&&!A.pcFeed){if(!A.pcLoading)setTimeout(pcLoad,0);return `<p class="crm-empty big">Reading price changes from the Trestle feed…</p>`;}
+    if(live&&A.pcFeed.error)return `<p class="crm-empty big">${esc(A.pcFeed.error)} <button type="button" class="adm-link" data-action="pc-refresh">Try again</button></p>`;
+    const F=A.pcFeed||{};
+    return `<p class="adm-muted pc-src">${live?`Compared from the Trestle feed: ${F.onlyChanged?`${F.total.toLocaleString()} active Las Vegas Valley listings with a price change on record`:`${F.total.toLocaleString()} active Las Vegas Valley listings`}${F.capped?` (the ${F.rows.length.toLocaleString()} most recent are shown)`:''}, read ${esc(F.at.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}))}. <button type="button" class="adm-link" data-action="pc-refresh">Refresh</button>`:'Compared from the sample Trestle data. Once the live Trestle feed is connected, the same report uses the real listings.'} Active, Coming Soon and Active Under Contract listings are included. Last change compares the current List Price with the Previous List Price; total change compares it with the Original List Price.</p>
       <div class="crm-top"><form class="adm-filters crm-filters" id="admPriceFilters" onsubmit="return false"><label class="adm-search"><input name="pcQ" value="${esc(A.pcQ)}" placeholder="Search MLS #, address, city, agent…" aria-label="Search price changes"></label>
         <select name="pcDir" aria-label="Direction"><option value="">Reductions and increases</option><option value="down" ${A.pcDir==='down'?'selected':''}>Reductions only</option><option value="up" ${A.pcDir==='up'?'selected':''}>Increases only</option></select>
         <select name="pcCity" aria-label="City"><option value="">Any city</option>${cities.map(c=>`<option ${A.pcCity===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
@@ -1003,7 +1009,7 @@
         <div class="crm-top-actions"><button type="button" class="adm-mini ghost" data-action="pc-export">Export CSV</button></div></div>
       <div id="pcResults">${pcRows()}</div>`;}
   function pcInput(e){const el=e.target;if(!el.closest('#admPriceFilters')||!(el.name in A))return false;A[el.name]=el.type==='checkbox'?el.checked:el.value;const r=$('#pcResults');if(r)r.innerHTML=pcRows();return true;}
-  async function pcDo(action){if(action!=='pc-export')return false;const rows=pcFiltered().map(r=>({'MLS #':r.mls,'Listing Key':r.key,'Address':r.address,'City':r.city,'Status':r.status,'Original List Price':r.orig,'Previous List Price':r.prev,'Current List Price':r.cur,'Last Change $':r.lastAmt,'Last Change %':r.lastPct,'Total Change $':r.totalAmt,'Total Change %':r.totalPct,'Price Change Date':r.changedAt.slice(0,10),'Days on Market':r.dom,'Listing Agent':r.agent}));
+  async function pcDo(action){if(action==='pc-refresh'){A.pcFeed=null;paint();return true;}if(action!=='pc-export')return false;const rows=pcFiltered().map(r=>({'MLS #':r.mls,'Listing Key':r.key,'Address':r.address,'City':r.city,'Status':r.status,'Original List Price':r.orig,'Previous List Price':r.prev,'Current List Price':r.cur,'Last Change $':r.lastAmt,'Last Change %':r.lastPct,'Total Change $':r.totalAmt,'Total Change %':r.totalPct,'Price Change Date':r.changedAt.slice(0,10),'Days on Market':r.dom,'Listing Agent':r.agent}));
     download('sos-price-changes.csv',toCSV(rows),'text/csv');feedback(`Exported ${rows.length} listings.`);return true;}
   /* ======================= Turnkey rentals (admin review + public Investors page) ======================= */
   /* Same maths as rentalMetrics in rentals.js. */

@@ -180,6 +180,7 @@
     getAudit(){return this.isAdminSession()?remote.audit:[];},
     getDoNotContact(){return remote.dnc;},
     getFeed(){return remote.feed;},
+    async pullPriceChanges(){if(!remote.on)return offline;return mutate('prices.pull',{});},
     /* Force a pull of the live Trestle feed. Until Trestle is connected, the mock feed is scanned instead. */
     async pullFeed(){if(!remote.on)return offline;const res=await mutate('feed.pull',{});if(res&&res.ok&&res.notConnected){const mock=await this.runDetection();return {...mock,mock:true};}await pull();return res;},
     refresh(){return pull();},

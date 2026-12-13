@@ -4,7 +4,7 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropdowns.js';
@@ -505,6 +505,11 @@ async function mutate(env, request, body) {
     });
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, copied: stmts.length, removed: remove.length });
+  }
+  if (action === 'prices.pull') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const res = await priceChanges(env);
+    return json(res, res.ok ? 200 : 502);
   }
   if (action === 'dropdown.save' || action === 'dropdown.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);

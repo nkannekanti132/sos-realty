@@ -1132,6 +1132,48 @@ export async function publicCatalog(env, url) {
   }
 }
 
+/** Admin → Price changes: every active Las Vegas Valley listing whose price has changed, with the price-history
+ *  fields the public catalog does not carry (Original and Previous List Price, Price Change Date, listing agent).
+ *  Shown to admins only. Nothing is stored. */
+export async function priceChanges(env) {
+  if (!feedConfigured(env)) return { ok: true, live: false, rows: [] };
+  const tok = await fetch(TRESTLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
+  }).then(r => r.json()).catch(() => ({}));
+  if (!tok.access_token) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
+  const FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,PreviousListPrice,PriceChangeTimestamp,UnparsedAddress,City,DaysOnMarket,ListAgentFullName';
+  const ACTIVE_NOW = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract')";
+  const base = [ACTIVE_NOW, "PropertyType eq 'Residential'", VALLEY].join(' and ');
+  const get = async (filter, order, top, skip) => {
+    const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+    if (!res.ok) { const e = new Error('Trestle answered ' + res.status); e.status = res.status; throw e; }
+    const d = await res.json();
+    return { value: d.value || [], count: Number(d['@odata.count']) || 0 };
+  };
+  // Prefer only listings with a price change on record; if Trestle will not filter on that, take all active ones.
+  const plans = [[base + ' and PriceChangeTimestamp ne null', 'PriceChangeTimestamp desc'], [base, 'ModificationTimestamp desc']];
+  const PAGE = 1000, MAX = 6000;
+  for (const [filter, order] of plans) {
+    try {
+      const rows = []; let total = 0;
+      for (let skip = 0; skip < MAX; skip += PAGE) {
+        const page = await get(filter, order, PAGE, skip);
+        total = page.count; rows.push(...page.value);
+        if (page.value.length < PAGE || rows.length >= total) break;
+      }
+      const status = st => ({ ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[st] || st);
+      return { ok: true, live: true, total, capped: total > rows.length, onlyChanged: filter !== base,
+        rows: rows.map(r => ({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice,
+          PreviousListPrice: r.PreviousListPrice, PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName })) };
+    } catch (err) {
+      if (err.status !== 400) return { ok: false, error: 'Could not read price changes from Trestle (' + (err.message || err) + ').' };
+    }
+  }
+  return { ok: false, error: 'Trestle did not accept the price change request.' };
+}
+
 /** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */
 export async function runScheduled(env, source = 'Daily feed pull') {
   if (!feedConfigured(env)) return { skipped: 'The live Trestle feed is not connected yet. Add the TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET secrets.' };
