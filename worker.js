@@ -478,6 +478,31 @@ async function mutate(env, request, body) {
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     return json({ ok: true, task: taskOut(row) });
   }
+  /* QA only: copy assumable-for-review and turnkey-rental rows (taken from Production) into this database, so QA
+     can be tested with realistic data. Refused on any other site, so it can never write into Production. */
+  if (action === 'qa.copy') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const host = new URL(request.url).hostname;
+    if (!/^qa\.|^sos-realty-qa\.|^(localhost|127\.0\.0\.1)$/.test(host)) return json({ ok: false, error: 'Copying rows in is only allowed on the QA site.' }, 403);
+    const COLS = {
+      assumable_review: ['listing_key', 'mls_number', 'address', 'city', 'list_price', 'mls_status', 'match_type', 'matched_field', 'matched_term', 'matched_snippet', 'remarks_hash',
+        'keyword_removed', 'review_status', 'reject_reason', 'reviewed_by', 'reviewed_at', 'verified', 'verified_by', 'verified_at', 'agent_name', 'agent_first_name', 'agent_email',
+        'email_status', 'email_sent_at', 'email_draft_id', 'email_error', 'first_detected_at', 'last_checked_at', 'loan_hints'],
+      rental_listings: ['listing_key', 'mls_number', 'address', 'city', 'mls_status', 'list_price', 'living_area', 'beds', 'baths', 'tax_annual', 'hoa_monthly', 'source', 'confidence',
+        'matched_snippet', 'rent_detected', 'rent_source', 'rent_override', 'lease_end', 'lease_end_override', 'lease_term', 'tenant_pays', 'occupant_type', 'ai_checked_hash', 'ai_result',
+        'ai_error', 'remarks_hash', 'review_status', 'reviewed_by', 'reviewed_at', 'notes', 'first_detected_at', 'last_checked_at']
+    };
+    const cols = COLS[payload.table];
+    if (!cols) return json({ ok: false, error: 'Unknown table.' }, 400);
+    const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 200) : [];
+    const now = new Date().toISOString(), need = { review_status: 'New', first_detected_at: now, last_checked_at: now, keyword_removed: 0, email_status: 'Not sent' };
+    const stmts = rows.filter(r => r && r.listing_key).map(r => {
+      const vals = cols.map(c => { const v = r[c] === undefined || r[c] === '' ? null : r[c]; return v == null && c in need ? need[c] : (v != null && typeof v === 'object' ? JSON.stringify(v) : v); });
+      return env.DB.prepare(`INSERT OR REPLACE INTO ${payload.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...vals);
+    });
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true, copied: stmts.length });
+  }
   if (action === 'dropdown.save' || action === 'dropdown.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     return dropdownAction(env, user, action, payload, auditLog);
