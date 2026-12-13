@@ -495,6 +495,40 @@ export function extractLoanHints(...texts) {
   return out;
 }
 
+/* Loan details a listing needs before it can be marked Verified and posted. */
+export const LOAN_PROGRAMS = ['FHA', 'VA', 'USDA'];
+async function loanProgramField(env) {
+  return env.DB.prepare("SELECT id FROM custom_fields WHERE lower(name) = 'loan program'").first().then(r => r && r.id).catch(() => null);
+}
+function cleanLoan(l) {
+  l = l || {};
+  const num = v => { const t = String(v == null ? '' : v).replace(/[$,%\s]/g, ''); return t === '' || Number.isNaN(Number(t)) ? null : Number(t); };
+  const program = String(l.program || '').trim().slice(0, 40);
+  const rate = num(l.rate), balance = num(l.balance), down = num(l.down), term = num(l.term);
+  const rental = ['Yes', 'No', 'Not known'].includes(l.rental) ? l.rental : '';
+  if (!program) return { error: 'Choose the loan program.' };
+  if (rate == null || rate <= 0 || rate > 20) return { error: 'Enter the assumable interest rate, a percent like 2.875.' };
+  if (balance == null || balance <= 0) return { error: 'Enter the remaining balance in dollars.' };
+  if (down == null || down < 0) return { error: 'Enter the down payment required in dollars (0 if none).' };
+  if (!rental) return { error: 'Choose the rental restrictions (Yes, No or Not known).' };
+  if (term == null || !Number.isInteger(term) || term < 1 || term > 480) return { error: 'Enter the balance loan term in whole months, 1 to 480.' };
+  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term };
+}
+/* What a listing is still missing before it can be posted, or [] when it is ready. */
+async function postingGaps(env, row) {
+  const gaps = [];
+  if (!row.verified) gaps.push('Verified');
+  const d = await env.DB.prepare('SELECT * FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first();
+  const fid = await loanProgramField(env);
+  const prog = fid ? await env.DB.prepare('SELECT value FROM custom_values WHERE listing_key = ? AND field_id = ?').bind(row.listing_key, fid).first() : null;
+  if (!prog || !String(prog.value || '').trim()) gaps.push('loan program');
+  if (!d || d.interest_rate == null) gaps.push('interest rate');
+  if (!d || d.remaining_balance == null) gaps.push('remaining balance');
+  if (!d || d.down_payment_required == null) gaps.push('down payment');
+  if (!d || !d.rental_restrictions) gaps.push('rental restrictions');
+  if (!d || d.balance_loan_term == null) gaps.push('balance loan term');
+  return gaps;
+}
 async function ensureLoanRow(env, key) {
   await env.DB.prepare("INSERT OR IGNORE INTO assumable_data (unique_id, listing_key, rental_restrictions) VALUES (?, ?, 'Not known')").bind('AD-' + key, key).run();
 }
@@ -710,6 +744,17 @@ export async function reviewAction(env, user, payload) {
   const op = payload.op;
   const flags = await readFlags(env);
   const errors = [];
+  // Posting needs Verified and the full loan details. Check every listing first, so a bulk post is all or nothing.
+  if (op === 'approve') {
+    const missing = [];
+    for (const key of keys) {
+      const row = await env.DB.prepare('SELECT * FROM assumable_review WHERE listing_key = ?').bind(key).first();
+      if (!row) return { ok: false, error: key + ' is not in the review list.' };
+      const gaps = await postingGaps(env, row);
+      if (gaps.length) missing.push(`${row.address || key} (needs ${gaps.join(', ')})`);
+    }
+    if (missing.length) return { ok: false, error: `Turn on Verified and fill in the loan details before posting. Not ready: ${missing.slice(0, 5).join('; ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.` };
+  }
   for (const key of keys) {
     const row = await env.DB.prepare('SELECT * FROM assumable_review WHERE listing_key = ?').bind(key).first();
     if (!row) return { ok: false, error: key + ' is not in the review list.' };
@@ -728,6 +773,17 @@ export async function reviewAction(env, user, payload) {
         await audit(env, user.name, 'assumable.unpublish', key, row.review_status, 'Unpublished');
       } else if (op === 'verify') {
         const on = !!payload.on;
+        // Turning Verified on saves the loan details with it; they are all required.
+        if (on) {
+          const loan = cleanLoan(payload.loan);
+          if (loan.error) return { ok: false, error: loan.error };
+          await ensureLoanRow(env, key);
+          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ? WHERE listing_key = ?')
+            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, key).run();
+          const fid = await loanProgramField(env);
+          if (fid) await env.DB.prepare('INSERT INTO custom_values (listing_key, field_id, value) VALUES (?, ?, ?) ON CONFLICT(listing_key, field_id) DO UPDATE SET value = excluded.value').bind(key, fid, loan.program).run();
+          await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · ${loan.term} mo`);
+        }
         await env.DB.prepare('UPDATE assumable_review SET verified = ?, verified_by = ?, verified_at = ? WHERE listing_key = ?').bind(on ? 1 : null, user.name, now, key).run();
         await audit(env, user.name, 'assumable.verified', key, row.verified ? 'On' : 'Off', on ? 'On' : 'Off');
       } else if (op === 'email') {
