@@ -118,7 +118,7 @@
   function applyDropdowns(s){const A=window.MockAPI;if(!A)return;if(!DD_DEF){DD_DEF={};for(const p of Object.values(DD_PROPS))DD_DEF[p]=A[p];}
     remote.dropdowns=s&&s.dropdowns||null;const L=remote.dropdowns&&remote.dropdowns.lists||{};
     for(const [k,p] of Object.entries(DD_PROPS))A[p]=L[k]||DD_DEF[p];}
-  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
+  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
   const localDay=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   const clientId=()=>{const m=document.cookie.match(/(?:^|; )sos_client=([^;]+)/);return m?decodeURIComponent(m[1]):'';};
   Object.assign(window.MockAPI,{
@@ -180,6 +180,9 @@
     getAudit(){return this.isAdminSession()?remote.audit:[];},
     getDoNotContact(){return remote.dnc;},
     getFeed(){return remote.feed;},
+    getAdminMenu(){return remote.adminMenu||null;},
+    async saveAdminMenu(items){if(!remote.on)return offline;const res=await mutate('adminmenu.save',{items});if(res&&res.ok)remote.adminMenu=res.items;return res;},
+    async resetAdminMenu(){if(!remote.on)return offline;const res=await mutate('adminmenu.reset',{});if(res&&res.ok)remote.adminMenu=null;return res;},
     async pullPriceChanges(){if(!remote.on)return offline;return mutate('prices.pull',{});},
     /* Force a pull of the live Trestle feed. Until Trestle is connected, the mock feed is scanned instead. */
     async pullFeed(){if(!remote.on)return offline;const res=await mutate('feed.pull',{});if(res&&res.ok&&res.notConnected){const mock=await this.runDetection();return {...mock,mock:true};}await pull();return res;},
@@ -281,7 +284,7 @@
   DataPorts.ready.then(connected=>{
     if(!connected||!DataPorts.remoteState)return;
     const s=DataPorts.remoteState;
-    remote.on=true;applyDropdowns(s);remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.session=s.user||null;takeAutomation(s);
+    remote.on=true;applyDropdowns(s);remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.session=s.user||null;takeAutomation(s);
     rebuild();
   });
 })();

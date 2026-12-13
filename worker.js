@@ -242,6 +242,9 @@ async function readState(env, request) {
   const realtorPartners = await partnersState(env, isAdmin);
   const closedLoans = await closedLoansState(env, isAdmin);
   const dropdowns = isAdmin ? await dropdownsState(env) : null;
+  // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
+  let adminMenu = null;
+  if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_menu'").first(); adminMenu = r ? JSON.parse(r.value) : null; } catch { adminMenu = null; } }
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
@@ -277,6 +280,7 @@ async function readState(env, request) {
     realtorPartners, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
     closedLoans,
     dropdowns,
+    adminMenu,
     greetings,
     closedPayments,
     loanPayments,
@@ -510,6 +514,16 @@ async function mutate(env, request, body) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const res = await priceChanges(env);
     return json(res, res.ok ? 200 : 502);
+  }
+  if (action === 'adminmenu.save' || action === 'adminmenu.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (action === 'adminmenu.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_menu'").run(); return json({ ok: true }); }
+    // Items: a menu key (like "loans") or a section heading written "h:Heading".
+    const items = (Array.isArray(payload.items) ? payload.items : []).slice(0, 80).map(x => String(x || '').trim())
+      .filter(x => /^[a-z]{2,20}$/.test(x) || /^h:.{1,40}$/.test(x)).map(x => x.startsWith('h:') ? 'h:' + x.slice(2).replace(/\s+/g, ' ').trim() : x);
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('admin_menu', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+      .bind(JSON.stringify(items), user.name, new Date().toISOString()).run();
+    return json({ ok: true, items });
   }
   if (action === 'dropdown.save' || action === 'dropdown.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
