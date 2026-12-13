@@ -987,6 +987,77 @@ export async function deliver(env, flags, { to, subject, body, html, draft, bcc 
 /* ---------- Live Trestle feed (runs on the schedule once credentials are added) ---------- */
 const TRESTLE_TOKEN = 'https://api-trestle.corelogic.com/trestle/oidc/connect/token';
 const TRESTLE_PROPERTY = 'https://api-trestle.corelogic.com/trestle/odata/Property';
+const TRESTLE_OPEN_HOUSE = 'https://api-trestle.corelogic.com/trestle/odata/OpenHouse';
+const OPEN_FIELDS = 'OpenHouseKey,ListingKey,OpenHouseDate,OpenHouseStartTime,OpenHouseEndTime,OpenHouseRemarks,OpenHouseType,OpenHouseStatus';
+const VEGAS_TZ = 'America/Los_Angeles';
+const vegasDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: VEGAS_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+/** "Sat, Dec 13 · 11 AM–2 PM" in Las Vegas time. Start and end may be full timestamps or plain HH:MM:SS. */
+function openHouseLabel(o) {
+  const date = String(o.OpenHouseDate || '').slice(0, 10);
+  const at = t => {
+    if (!t) return null;
+    const s = String(t);
+    if (/^\d{1,2}:\d{2}/.test(s)) { const [h, m] = s.split(':').map(Number); return { h, m }; }
+    const d = new Date(s); if (isNaN(d)) return null;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: VEGAS_TZ, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+    return { h: Number(parts.hour), m: Number(parts.minute) };
+  };
+  const fmt = (t, withAmPm) => { const h12 = t.h % 12 || 12; return h12 + (t.m ? ':' + String(t.m).padStart(2, '0') : '') + (withAmPm ? (t.h < 12 ? ' AM' : ' PM') : ''); };
+  const a = at(o.OpenHouseStartTime), b = at(o.OpenHouseEndTime);
+  let day = '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) day = new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  let time = '';
+  if (a && b) time = (a.h < 12) === (b.h < 12) ? fmt(a, false) + '–' + fmt(b, true) : fmt(a, true) + '–' + fmt(b, true);
+  else if (a) time = fmt(a, true);
+  const virtual = /virtual|live/i.test(o.OpenHouseType || '') ? ' (virtual)' : '';
+  return [day, time].filter(Boolean).join(' · ') + virtual || 'Open house';
+}
+// Skip cancelled ones, and ones that already ended (the end time is a full timestamp in the RESO feed).
+const openUsable = o => {
+  if (!o || !o.ListingKey || /cancel|ended/i.test(o.OpenHouseStatus || '')) return false;
+  const end = o.OpenHouseEndTime && /T/.test(String(o.OpenHouseEndTime)) ? new Date(o.OpenHouseEndTime) : null;
+  return !(end && !isNaN(end) && end.getTime() < Date.now());
+};
+
+/** Upcoming open houses (today on, Las Vegas time). With keys, only for those listings; without, every one in the feed. */
+async function fetchOpenHouses(token, keys) {
+  const today = vegasDay(new Date());
+  const get = async (filter, skip) => {
+    const q = TRESTLE_OPEN_HOUSE + '?$select=' + encodeURIComponent(OPEN_FIELDS) + '&$filter=' + encodeURIComponent(filter)
+      + '&$orderby=' + encodeURIComponent('OpenHouseDate asc') + '&$top=1000' + (skip ? '&$skip=' + skip : '');
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + token, accept: 'application/json' } });
+    if (!res.ok) { const e = new Error('Trestle answered ' + res.status + ' for open houses.'); e.status = res.status; throw e; }
+    return (await res.json()).value || [];
+  };
+  const out = [];
+  if (keys) {
+    for (let i = 0; i < keys.length; i += 40) {
+      const ors = keys.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+      out.push(...await get('OpenHouseDate ge ' + today + ' and (' + ors + ')', 0));
+    }
+  } else {
+    for (let skip = 0; skip < 6000; skip += 1000) {
+      const rows = await get('OpenHouseDate ge ' + today, skip);
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+  }
+  const time = o => String(o.OpenHouseDate || '').slice(0, 10) + ' ' + String(o.OpenHouseStartTime || '');
+  return out.filter(openUsable).sort((a, b) => time(a).localeCompare(time(b)))
+    .map(o => ({ ...o, Label: openHouseLabel(o) }));
+}
+
+// The open-house list changes a few times a day, so one isolate keeps it for 10 minutes.
+const openCache = new Map();
+async function cached(key, ms, make) {
+  const hit = openCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = await make();
+  openCache.set(key, { until: Date.now() + ms, value });
+  if (openCache.size > 50) openCache.delete(openCache.keys().next().value);
+  return value;
+}
 const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp,'
   + 'OccupantType,LeaseExpiration,LeaseTerm,TotalActualRent,LeaseAmount,LeaseAmountFrequency,ExistingLeaseType,TenantPays,LivingArea,BedroomsTotal,BathroomsTotalInteger,TaxAnnualAmount,AssociationFee,AssociationFeeFrequency';
 
@@ -1121,6 +1192,34 @@ export async function publicCatalog(env, url) {
     const skip = Math.max(0, Number(params.get('skip')) || 0);
     const status = params.get('status') || '';
     const pinOpts = pins ? { noMedia: true, fields: PIN_FIELDS } : {};
+    if (params.get('open') === '1' && !lookup) {
+      // Homes for sale with an upcoming open house, soonest first, paged like the rest of the catalog.
+      const houses = await cached('all', 600000, () => fetchOpenHouses(tok.access_token, null));
+      const soonest = new Map();
+      houses.forEach(o => { if (!soonest.has(o.ListingKey)) soonest.set(o.ListingKey, o); });
+      const filter = catalogFilter(params);
+      const matches = await cached('match:' + filter, 600000, async () => {
+        const keys = [...soonest.keys()], found = new Set();
+        for (let i = 0; i < keys.length; i += 40) {
+          const ors = keys.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+          const got = await pull(filter + ' and (' + ors + ')', 'ListingKey asc', 40, 0, false, { noMedia: true, fields: 'ListingKey' });
+          got.value.forEach(r => found.add(r.ListingKey));
+        }
+        return keys.filter(k => found.has(k));
+      });
+      const slice = matches.slice(skip, skip + top);
+      let rows = [];
+      const step = pins ? 40 : 20;
+      for (let i = 0; i < slice.length; i += step) {
+        const ors = slice.slice(i, i + step).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+        const got = await pull('(' + ors + ')', 'ListingKey asc', step, 0, false, pinOpts);
+        rows.push(...got.value.map(publicProperty));
+      }
+      const order = new Map(slice.map((k, i) => [k, i]));
+      rows.sort((a, b) => order.get(a.property.ListingKey) - order.get(b.property.ListingKey));
+      const keep = new Set(slice);
+      return { ...pack(rows), openHouses: houses.filter(o => keep.has(o.ListingKey)), total: matches.length, skip, top };
+    }
     let page;
     try {
       page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup, pinOpts);
@@ -1130,7 +1229,12 @@ export async function publicCatalog(env, url) {
     }
     if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true, pinOpts);
     const rows = page.value.map(publicProperty);
-    return { ...pack(rows), total: lookup ? rows.length : page.count, skip, top };
+    // Open houses for the homes on this page. A failure here never hides the listings.
+    let openHouses = [];
+    if (!pins && status !== 'Sold' && rows.length) {
+      try { openHouses = await fetchOpenHouses(tok.access_token, rows.map(r => r.property.ListingKey)); } catch { openHouses = []; }
+    }
+    return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top };
   } catch {
     return { live: false, properties: [], media: [] };
   }

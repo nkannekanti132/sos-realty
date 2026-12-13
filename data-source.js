@@ -757,7 +757,7 @@
     const byMedia = {};
     media.forEach(m => { (byMedia[m.ResourceRecordKey] = byMedia[m.ResourceRecordKey] || []).push(m); });
     const byOpen = {};
-    houses.forEach(o => { byOpen[o.ListingKey] = o; });
+    houses.forEach(o => { if (!byOpen[o.ListingKey]) byOpen[o.ListingKey] = o; }); // soonest first
     return properties.map(p => {
       const photos = (byMedia[p.ListingKey] || []).slice().sort((a,b) => a.Order - b.Order).map(m => m.MediaURL);
       const face = SAMPLE_PRESENTATION[p.ListingKey] || {};
@@ -796,7 +796,7 @@
         tag: face.tag || p.PropertySubType,
         featured: !!face.featured,
         newListing: face.newListing != null ? !!face.newListing : p.DaysOnMarket != null && p.DaysOnMarket <= 7,
-        openHouse: open ? open.OpenHouseRemarks : null,
+        openHouse: open ? (open.Label || open.OpenHouseRemarks || 'Open house') : null,
         description: p.PublicRemarks,
         type: typeLabel(p.PropertySubType),
         status,
@@ -936,8 +936,8 @@
     siteFlags(){ return readDb().site_flags || {}; },
     verifiedDefinition(){ return (readDb().site_flags || {}).verified_definition || 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.'; },
     catalog,
-    homesFrom(properties, media){
-      const homes = join(properties || [], media || [], []);
+    homesFrom(properties, media, houses){
+      const homes = join(properties || [], media || [], houses || []);
       homes.forEach(home => { if (home && home.id != null) seenHomes.set(Number(home.id), home); });
       return homes;
     },

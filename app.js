@@ -143,7 +143,7 @@
       if (currentCity) params.set('city', currentCity);
       const data = await fetch('/api/listings?' + params).then(r => r.json()).catch(() => null);
       if (seq !== homeSeq) return;
-      const homes = data && data.live ? DataPorts.homesFrom(data.properties, data.media) : [];
+      const homes = data && data.live ? DataPorts.homesFrom(data.properties, data.media, data.openHouses) : [];
       const total = data && data.live ? Number(data.total) || homes.length : 0;
       shownHomes = homes;
       results = currentCategory === 'all' ? homes : homes.filter(h => (h.category || []).includes(currentCategory));
