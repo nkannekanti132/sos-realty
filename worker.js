@@ -7,6 +7,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
   gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
+import { submitInquiry } from './inquiries.js';
 import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropdowns.js';
 import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
@@ -435,8 +436,9 @@ async function mutate(env, request, body) {
     return json({ ok: true });
   }
   if (action === 'lead.add') {
-    const res = await captureLead(env, payload, user, client);
-    return json({ ok: true, ...res });
+    // A visitor's message: saved as a lead, then emailed to the agent with a confirmation to the visitor.
+    const res = await submitInquiry(env, request, payload, user, client);
+    return json(res, res.ok ? 200 : 400);
   }
   if (action === 'favorite.toggle') {
     const homeId = Number(payload.homeId);

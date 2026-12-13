@@ -200,15 +200,16 @@
     $('#askArea').addEventListener('click',()=>{closeModal();$('#contactForm [name=message]').value=`I'd love to learn more about the ${area} real estate market.`;$('#contact').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
   }
   function valuationModal() {
-    openModal(`<div class="modal-simple"><span class="mini-label">START WITH A CONVERSATION</span><h2 id="modalTitle">Curious what your home could be worth?</h2><p>Tell us a little about your property. Your request is saved to the database.</p>
+    openModal(`<div class="modal-simple"><span class="mini-label">START WITH A CONVERSATION</span><h2 id="modalTitle">Curious what your home could be worth?</h2><p>Tell us a little about your property, and Janardhan will follow up by email.</p>
       <form class="modal-form" id="valuationForm"><label>PROPERTY ADDRESS<input type="text" name="address" required placeholder="Street address, city, ZIP" /></label><div class="input-row"><label>YOUR NAME<input type="text" name="name" required placeholder="Full name" /></label><label>EMAIL ADDRESS<input type="email" name="email" required placeholder="you@example.com" /></label></div><button type="submit" class="btn btn-dark">Save valuation request <span>↗</span></button><p class="modal-status" id="valuationStatus" role="status"></p></form></div>`);
+    window.prefillVisitorForms?.();
     $('#valuationForm').addEventListener('submit', async e => {
       e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;
       const data=Object.fromEntries(new FormData(form));
-      const status=$('#valuationStatus');status.textContent='Saving your request...';
+      const status=$('#valuationStatus');status.textContent='Sending your request...';
       const res=await MockAPI.saveInquiry({...data,intent:'valuation',source:'valuation',home:data.address||'—'});
-      status.textContent=res&&res.success?'Saved to the database.':(res&&res.error)||'The database is not connected.';
-      if(res&&res.success){form.reset();toast('Valuation request saved.');}
+      status.textContent=res&&res.success?'Sent to Janardhan.'+(res.confirmed?' We emailed you a confirmation.':' He will follow up soon.'):(res&&res.error)||'Your request could not be sent. Please try again.';
+      if(res&&res.success){form.reset();window.prefillVisitorForms?.();toast('Request sent.');}
     });
   }
   function guideModal(key) {
@@ -259,8 +260,8 @@
     $('#contactForm').addEventListener('submit',async e=>{
       e.preventDefault();const form=e.currentTarget;const status=$('#formStatus');
       if(!form.reportValidity()){status.textContent='Please complete your name, email, and the type of move.';status.classList.add('error');return;}
-      const button=$('button[type=submit]',form);button.disabled=true;button.querySelector('span').textContent='Saving...';status.textContent='';status.classList.remove('error');
-      try{const res=await MockAPI.saveInquiry({...Object.fromEntries(new FormData(form)),source:'contact',intent:form.intent?.value||'info'});status.textContent=res&&res.success?'Your message was saved to the database.':(res&&res.error)||'The database is not connected.';if(res&&res.success){form.reset();toast('Message saved.');}}
+      const button=$('button[type=submit]',form);button.disabled=true;button.querySelector('span').textContent='Sending...';status.textContent='';status.classList.remove('error');
+      try{const res=await MockAPI.saveInquiry({...Object.fromEntries(new FormData(form)),source:'contact',intent:form.intent?.value||'info'});status.textContent=res&&res.success?'Your message was sent to Janardhan.'+(res.confirmed?' We emailed you a confirmation.':' He will get back to you soon.'):(res&&res.error)||'Your message could not be sent. Please try again, or call (702) 215-1838.';status.classList.toggle('error',!(res&&res.success));if(res&&res.success){form.reset();window.prefillVisitorForms?.();toast('Message sent.');}}
       catch{status.textContent='Could not save the message. Please try again.';status.classList.add('error');}
       finally{button.disabled=false;button.querySelector('span').textContent='Send your message';}
     });

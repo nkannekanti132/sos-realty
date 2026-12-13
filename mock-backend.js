@@ -65,7 +65,8 @@
     async getListings(filters={}){await pause(50);return listings.filter(h=>(!filters.category||filters.category==='all'||h.category.includes(filters.category))&&(!filters.city||h.city.toLowerCase().includes(filters.city.toLowerCase())));},
     async getListing(id){await pause(45);return homeById(id);},
     async getTestimonials(){return testimonials;},
-    async saveInquiry(data){await pause(150);if(!remote.on)return offline;const row={...data,id:'L-'+Date.now(),submittedAt:new Date().toISOString(),status:'New',home:data.home||data.property||'—',sample:false};remote.leads=[row,...remote.leads];mutate('lead.add',row);return{success:true};},
+    /* A visitor's message (contact, home value, tour or question). Waits for the server: saved as a lead and emailed to the agent. */
+    async saveInquiry(data){if(!remote.on)return offline;const res=await mutate('lead.add',data);if(!res||res.ok===false)return {success:false,error:res&&res.error||'Your message could not be sent. Please try again, or call (702) 215-1838.'};if(remote.session?.role==='admin')await pull();return {success:true,...res};},
     getFavorites(){return remote.on?remote.favorites:[];},
     toggleFavorite(id){const homeId=Number(id);if(!remote.on)return [];remote.favorites=remote.favorites.includes(homeId)?remote.favorites.filter(x=>x!==homeId):[...remote.favorites,homeId];mutate('favorite.toggle',{homeId});return remote.favorites;},
     async getAdvancedListings(filters={}){await pause(50);return listings.filter(h=>
