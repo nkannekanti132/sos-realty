@@ -495,13 +495,16 @@ async function mutate(env, request, body) {
     const cols = COLS[payload.table];
     if (!cols) return json({ ok: false, error: 'Unknown table.' }, 400);
     const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 200) : [];
+    // remove: listing keys to delete first (QA only, like the rest of this action).
+    const remove = Array.isArray(payload.remove) ? payload.remove.slice(0, 500).map(String) : [];
+    if (remove.length) await env.DB.batch(remove.map(k => env.DB.prepare(`DELETE FROM ${payload.table} WHERE listing_key = ?`).bind(k)));
     const now = new Date().toISOString(), need = { review_status: 'New', first_detected_at: now, last_checked_at: now, keyword_removed: 0, email_status: 'Not sent' };
     const stmts = rows.filter(r => r && r.listing_key).map(r => {
       const vals = cols.map(c => { const v = r[c] === undefined || r[c] === '' ? null : r[c]; return v == null && c in need ? need[c] : (v != null && typeof v === 'object' ? JSON.stringify(v) : v); });
       return env.DB.prepare(`INSERT OR REPLACE INTO ${payload.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...vals);
     });
     if (stmts.length) await env.DB.batch(stmts);
-    return json({ ok: true, copied: stmts.length });
+    return json({ ok: true, copied: stmts.length, removed: remove.length });
   }
   if (action === 'dropdown.save' || action === 'dropdown.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
