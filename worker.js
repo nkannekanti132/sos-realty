@@ -117,7 +117,7 @@ const LEADS = [
 const TASK_PRIORITIES = ['1', '2', '3', '4', '5'];
 const TASK_FREQUENCIES = ['One-time', 'Daily', 'Weekly', 'Semi-monthly', 'Monthly', 'Quarterly', 'Yearly'];
 const TASK_STATUSES = ['Not started', 'In progress', 'Waiting', 'Done'];
-const TASK_CATEGORIES = ['Personal Tasks', 'Loans', 'Homes', 'Both Home and Loan', 'Personal Finances', 'Other'];
+const TASK_CATEGORIES = ['Personal Tasks', 'Loans', 'Homes', 'Both Home and Loan', 'Personal Finances', 'Website Tasks', 'Other'];
 const TASKS = [
   ['T-1001','Call Priya about Saturday tour','Janardhan Vangala','','1','One-time','Not started','2026-11-28','Homes','Priya Natarajan'],
   ['T-1002','Request VA assumption package from servicer','Janardhan Vangala','Loan officer','1','One-time','In progress','2026-12-02','Both Home and Loan','Marcus Reed'],

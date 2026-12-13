@@ -101,7 +101,7 @@
   const TASK_PRIORITIES=['1','2','3','4','5'];
   const TASK_FREQUENCIES=['One-time','Daily','Weekly','Semi-monthly','Monthly','Quarterly','Yearly'];
   const TASK_STATUSES=['Not started','In progress','Waiting','Done'];
-  const TASK_CATEGORIES=['Personal Tasks','Loans','Homes','Both Home and Loan','Personal Finances','Other'];
+  const TASK_CATEGORIES=['Personal Tasks','Loans','Homes','Both Home and Loan','Personal Finances','Website Tasks','Other'];
   const TASK_OWNERS=['Janardhan Vangala','Neetha Vangala'];
   const remote={on:false,users:null,leads:null,favorites:null,searches:null,alerts:null,events:null,tasks:[],session:null,review:[],flags:[],gmail:null,autoErrors:[],audit:[],dnc:[]};
   /* Assumable review, feature flags, Gmail status and automation errors. The Worker sends the full set only to an admin session. */
