@@ -380,3 +380,13 @@
 .acct-card-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 .acct-ok{color:#0f5c4d;font-size:13px;font-weight:600;margin-right:auto}
 .acct-head-actions [data-action="acct-settings"] svg{width:16px;height:16px}
+/* Phone confirmation by texted code */
+.phone-step{display:flex;flex-direction:column;gap:10px}
+.phone-step label{display:flex;flex-direction:column;gap:5px;font:600 13px 'DM Sans',sans-serif;color:#0a1830}
+.phone-step input{font:14px 'DM Sans',sans-serif;padding:10px 12px;border:1px solid #d9d1c0;border-radius:8px;background:#fff;max-width:280px}
+.phone-step input[name=code]{letter-spacing:.3em;font-size:18px;max-width:180px}
+.phone-btns{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.phone-cur{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.phone-ok{color:#0f5c4d;font-weight:700;font-size:12.5px}
+.phone-no{color:#a06a12;font-weight:700;font-size:12.5px}
+.acct-phone .phone-step{margin-top:8px}

@@ -1235,9 +1235,27 @@
       <p class="auth-switch"><button type="button" data-action="auth-reset-resend">Send a new code</button> · <button type="button" data-action="auth-forgot">Use a different email</button> · <button type="button" data-action="auth-back">Back to sign in</button></p>
       <p class="auth-hint">Can’t find it? Check your spam or promotions folder.</p></form>`;}
   /* Optional phone prompt on the account page, for people who signed in without one. */
-  function phonePrompt(u){if(u.phone)return '';try{if(sessionStorage.getItem('sosPhoneLater'))return '';}catch{}
-    return `<form id="acctPhoneForm" class="acct-phone" novalidate><div><strong>Add your phone number</strong><span>Optional, but recommended, so Janardhan can reach you quickly about tours and new homes.</span></div>
-      <input name="phone" type="tel" autocomplete="tel" placeholder="(702) 555-0123" aria-label="Phone number"><button class="studio-btn" type="submit">Save phone</button><button type="button" class="acct-phone-later" data-action="phone-later">Not now</button><p class="auth-error" role="alert" hidden></p></form>`;}
+  function phonePrompt(u){if(u.phone&&u.phoneVerified)return '';try{if(!A.phoneSent&&sessionStorage.getItem('sosPhoneLater'))return '';}catch{}
+    return `<div class="acct-phone"><div><strong>${u.phone?'Confirm your phone number':'Add your phone number'}</strong><span>Optional, but recommended, so Janardhan can reach you quickly about tours and new homes. We text you a code to confirm it.</span></div>${phoneBlock(u,true)}</div>`;}
+  /* Adding or changing a phone number: text a code, then enter it. The number is saved only once confirmed. */
+  function phoneBlock(u,prompt){const ready=MockAPI.smsReady(),sent=A.phoneSent;
+    const off=ready?'':`<p class="acct-note">Text message codes are not set up on this site yet, so a phone number can’t be added right now.</p>`;
+    if(sent)return `<form class="phone-step" id="phoneCodeForm" novalidate><p class="acct-note">We texted a 6-digit code to <b>${esc(sent.display)}</b>. It expires in 10 minutes.</p>
+      <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456" required></label>
+      <p class="auth-error" role="alert" hidden></p><div class="phone-btns"><button class="studio-btn" type="submit">Confirm number</button><button type="button" class="adm-link" data-action="phone-resend">Send a new code</button><button type="button" class="adm-link" data-action="phone-change">Use a different number</button></div></form>`;
+    const cur=u.phone?`<p class="phone-cur"><b>${esc(u.phone)}</b> ${u.phoneVerified?'<span class="phone-ok">✓ Confirmed</span>':'<span class="phone-no">Not confirmed</span>'}${!u.phoneVerified&&ready?` <button type="button" class="adm-link" data-action="phone-confirm-current">Text me a code</button>`:''}${prompt?'':` <button type="button" class="adm-link danger" data-action="phone-remove">Remove</button>`}</p>`:'';
+    return `${prompt?'':cur}${off}<form class="phone-step" id="phoneStartForm" novalidate><label>${u.phone?'New mobile number':'Mobile number'}<input name="phone" type="tel" autocomplete="tel" placeholder="(702) 555-0123" ${ready?'':'disabled'} required></label>
+      <p class="auth-error" role="alert" hidden></p><div class="phone-btns"><button class="studio-btn" type="submit" ${ready?'':'disabled'}>Text me a code</button>${prompt?'<button type="button" class="acct-phone-later" data-action="phone-later">Not now</button>':''}</div></form>`;}
+  async function phoneSend(phone,form){const err=form&&$('.auth-error',form),btn=form&&$('button[type=submit]',form);if(btn){btn.disabled=true;btn.textContent='Sending…';}
+    const res=await MockAPI.phoneStart(phone);if(btn){btn.disabled=false;btn.textContent='Text me a code';}
+    if(!res||res.ok===false){if(err){err.hidden=false;err.textContent=res&&res.error||'The code could not be sent.';}else feedback(res&&res.error||'The code could not be sent.');return false;}
+    A.phoneSent={phone:res.phone,display:res.display};paint();setTimeout(()=>$('#phoneCodeForm [name=code]')?.focus(),0);return true;}
+  async function phoneSubmit(f){const err=$('.auth-error',f);err.hidden=true;
+    if(f.id==='phoneStartForm'){const v=f.elements.phone.value.trim();if(!v){err.hidden=false;err.textContent='Enter your mobile number.';f.elements.phone.focus();return;}await phoneSend(v,f);return;}
+    const code=f.elements.code.value.replace(/\D/g,'');if(code.length<4){err.hidden=false;err.textContent='Enter the code from the text message.';f.elements.code.focus();return;}
+    const btn=$('button[type=submit]',f);btn.disabled=true;btn.textContent='Checking…';const res=await MockAPI.phoneVerify(A.phoneSent.phone,code);btn.disabled=false;btn.textContent='Confirm number';
+    if(!res||res.ok===false){err.hidden=false;err.textContent=res&&res.error||'That code is not right.';return;}
+    A.phoneSent=null;paint();feedback('Phone number confirmed.');}
 
   /* ---------- Buyer account ---------- */
   /* Account settings: name and phone, and the password. Email is the sign-in ID and is shown, not edited. */
@@ -1246,8 +1264,8 @@
       <form class="acct-card" id="acctProfileForm" novalidate><h3>Your details</h3>
         <label>Name<input name="name" value="${esc(u.name||'')}" maxlength="80" autocomplete="name" required></label>
         <label>Email<input value="${esc(u.email)}" disabled><small>Your email is how you sign in, so it can’t be changed here.</small></label>
-        <label>Phone<input name="phone" type="tel" value="${esc(u.phone||'')}" autocomplete="tel" placeholder="(702) 555-0123"><small>Optional. Leave blank to remove it.</small></label>
         <p class="auth-error" role="alert" hidden></p><div class="acct-card-foot"><span class="acct-ok" role="status"></span><button class="studio-btn" type="submit">Save details</button></div></form>
+      <div class="acct-card"><h3>Phone number</h3>${phoneBlock(u)}</div>
       <form class="acct-card" id="acctPasswordForm" novalidate><h3>${u.hasPassword?'Change password':'Set a password'}</h3>
         ${u.hasPassword?`<label>Current password<input name="current" type="password" autocomplete="current-password" required></label>`:`<p class="acct-note">You sign in with ${esc(via||'Google or Facebook')}. Set a password to also sign in with your email and password.</p>`}
         <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required><small>At least 8 characters.</small></label>
@@ -1257,8 +1275,8 @@
         <p class="acct-note">${u.hasPassword?'Forgot your current password? Sign out and use “Forgot password?” on the sign-in page. ':''}Changing it signs you out on your other devices.</p></form>
     </div></section>`;}
   async function acctSubmit(f){const err=$('.auth-error',f),ok=$('.acct-ok',f),btn=$('button[type=submit]',f),label=btn.textContent;const fail=m=>{err.hidden=false;err.textContent=m;ok.textContent='';};err.hidden=true;ok.textContent='';
-    if(f.id==='acctProfileForm'){const name=f.elements.name.value.trim(),phone=f.elements.phone.value.trim();if(!name){fail('Enter your name.');f.elements.name.focus();return;}
-      btn.disabled=true;btn.textContent='Saving…';const res=await MockAPI.saveProfile(name,phone);btn.disabled=false;btn.textContent=label;
+    if(f.id==='acctProfileForm'){const name=f.elements.name.value.trim();if(!name){fail('Enter your name.');f.elements.name.focus();return;}
+      btn.disabled=true;btn.textContent='Saving…';const res=await MockAPI.saveProfile(name);btn.disabled=false;btn.textContent=label;
       if(!res||res.ok===false){fail(res&&res.error||'Could not save your details.');return;}paint();const f2=$('#acctProfileForm');if(f2)$('.acct-ok',f2).textContent='Saved.';return;}
     const cur=f.elements.current?f.elements.current.value:'',pw=f.elements.password.value,cf=f.elements.confirm.value;
     if(f.elements.current&&!cur){fail('Enter your current password.');f.elements.current.focus();return;}
@@ -2213,7 +2231,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(t.dataset.fave){MockAPI.toggleFavorite(Number(t.dataset.fave));MockAPI.track('favorite',{id:Number(t.dataset.fave)});refreshBadge();paint();feedback(DataPorts.mode==='database'?'Saved homes updated.':'The database is not connected.');return;}
     if(action==='close'){close();return;}
     if(await admAction(action,t))return;
-    if(action==='acct-settings'){A.acctOpen=!A.acctOpen;paint();if(A.acctOpen)setTimeout(()=>$('.acct-set')?.scrollIntoView({block:'start',behavior:'smooth'}),0);return;}if(action==='sign-out'){A.acctOpen=false;MockAPI.signOut();refreshAuth();state.accountMode='in';open('account');feedback('You are signed out.');return;}
+    if(action==='phone-resend'){if(A.phoneSent)phoneSend(A.phoneSent.phone,null).then(ok=>{if(ok)feedback('A new code is on its way.');});return;}if(action==='phone-change'){A.phoneSent=null;paint();setTimeout(()=>$('#phoneStartForm [name=phone]')?.focus(),0);return;}if(action==='phone-confirm-current'){const u=MockAPI.currentUser();if(u&&u.phone)phoneSend(u.phone,null);return;}if(action==='phone-remove'){if(!confirm('Remove your phone number?'))return;MockAPI.removePhone().then(res=>{paint();feedback(res&&res.ok?'Phone number removed.':(res&&res.error)||'Could not remove it.');});return;}if(action==='acct-settings'){A.acctOpen=!A.acctOpen;paint();if(A.acctOpen)setTimeout(()=>$('.acct-set')?.scrollIntoView({block:'start',behavior:'smooth'}),0);return;}if(action==='sign-out'){A.acctOpen=false;MockAPI.signOut();refreshAuth();state.accountMode='in';open('account');feedback('You are signed out.');return;}
     if(action==='demo-login'){state.accountMode='in';paint();const f=$('#studioAuthForm');f.elements.email.value=t.dataset.email;f.elements.password.value=t.dataset.pw;f.querySelector('.auth-submit').focus();return;}
     if(action==='toggle-pw'){const i=t.previousElementSibling,show=i.type==='password';i.type=show?'text':'password';t.classList.toggle('on',show);t.setAttribute('aria-label',show?'Hide password':'Show password');return;}
     if(action==='clear-filters'){state.filters={};paint();return;}
@@ -2244,7 +2262,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(action==='auth-forgot'){const pre=($('#studioAuthForm [name=email]')?.value||state.authStep?.email||state.authEmail||'').trim();if(pre)state.authEmail=pre;state.authStep={kind:'forgot',email:pre};state.authMsg='';paint();$('#studioForgotForm [name=email]')?.focus();return;}
     if(action==='auth-reset-resend'){const st=state.authStep;if(!st||!st.email)return;t.disabled=true;const res=await MockAPI.forgotPassword(st.email);t.disabled=false;const err=$('#authResetErr');if(err){err.hidden=!!res.ok;err.textContent=res.ok?'':res.error;}feedback(res.ok?'A new reset code is on its way to '+res.sentTo+'.':res.error);return;}
     if(action==='auth-resend'){const st=state.authStep;if(!st)return;t.disabled=true;const res=await MockAPI.resendCode(st.ticket);t.disabled=false;if(res.ok&&res.ticket)st.ticket=res.ticket;if(res.expired){state.authStep=null;paint();}const err=$('#authCodeErr');if(err){err.hidden=!!res.ok;err.textContent=res.ok?'':res.error;}feedback(res.ok?'A new code is on its way to '+res.sentTo+'.':res.error);return;}
-    if(action==='phone-later'){try{sessionStorage.setItem('sosPhoneLater','1');}catch{}$('#acctPhoneForm')?.remove();return;}
+    if(action==='phone-later'){try{sessionStorage.setItem('sosPhoneLater','1');}catch{}A.phoneSent=null;$('.acct-phone')?.remove();return;}
     if(action==='pd-mode'){const f=$('#studioTourForm');if(!f)return;f.dataset.mode=t.dataset.mode;$$('.pd-mode button',f).forEach(b=>b.classList.toggle('active',b.dataset.mode===t.dataset.mode));if(!t.closest('#studioTourForm')){f.scrollIntoView({block:'center',behavior:'smooth'});f.elements.name?.focus({preventScroll:true});}return;}
     if(action==='gallery'||action==='gallery-go'){const g=$('.pd-gallery'),thumbs=$$('.pd-thumbs button',g),n=thumbs.length;let i=action==='gallery'?(Number(g.dataset.index)+Number(t.dataset.step)+n)%n:Number(t.dataset.index);g.dataset.index=i;const img=$('#pdMainPhoto');img.classList.remove('swap');void img.offsetWidth;img.src=$('img',thumbs[i]).src;img.alt=`Photo ${i+1} of ${n}`;img.classList.add('swap');$('#pdCount').textContent=`${i+1} / ${n}`;thumbs.forEach((b,j)=>b.classList.toggle('active',j===i));return;}
     if(action==='share'){const url=location.href,title=$('.studio-property-intro h1')?.textContent||document.title;try{if(navigator.share){await navigator.share({title,url});}else{await navigator.clipboard.writeText(url);feedback('Listing link copied to your clipboard.');}}catch(err){if(err?.name!=='AbortError')feedback('Copy this link: '+url);}return;}
@@ -2277,7 +2295,7 @@ if(f.id==='invAgreeForm'){e.preventDefault();await invSubmit(f);return;}if(f.id=
       if(!res||res.ok===false){err.hidden=false;err.textContent=res&&res.error||'The test email was not sent.';return;}err.hidden=true;
       feedback(`Test email sent to ${res.to}${res.bcc&&res.bcc.length?' (BCC: '+res.bcc.join(', ')+')':''}. Check your inbox.`);return;}
     if(f.id==='acctProfileForm'||f.id==='acctPasswordForm'){e.preventDefault();await acctSubmit(f);return;}
-    if(f.id==='acctPhoneForm'){e.preventDefault();const err=$('.auth-error',f),v=f.elements.phone.value.trim();if(!v){err.hidden=false;err.textContent='Enter your phone number, or tap Not now.';return;}const res=await MockAPI.savePhone(v);if(!res.ok){err.hidden=false;err.textContent=res.error;return;}feedback('Phone number saved.');paint();return;}
+    if(f.id==='phoneStartForm'||f.id==='phoneCodeForm'){e.preventDefault();await phoneSubmit(f);return;}
     if(f.id==='studioAuthForm'){e.preventDefault();const err=$('.auth-error',f),bad=[...f.elements].find(x=>x.willValidate&&!x.checkValidity());if(bad){err.hidden=false;err.textContent=bad.name==='email'?'Enter a valid email address.':bad.name==='password'?(f.dataset.mode==='up'?'Use a password with at least 8 characters.':'Enter your password.'):'Enter your name.';bad.focus();return;}
       const d=Object.fromEntries(new FormData(f)),btn=$('.auth-submit',f);if(d.email)state.authEmail=String(d.email).trim();btn.disabled=true;let res;try{res=f.dataset.mode==='up'?await MockAPI.signUp(d):await MockAPI.signIn(d.email,d.password);}finally{btn.disabled=false;}
       if(res.needCode&&res.ticket){state.authStep={ticket:res.ticket,sentTo:res.sentTo,minutes:res.minutes,mode:res.needsVerification?'verify':f.dataset.mode,note:res.ok?'':res.error};state.authMsg='';paint();$('#studioCodeForm [name=code]')?.focus();return;}

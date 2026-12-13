@@ -21,7 +21,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
-import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth } from './auth.js';
+import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured } from './auth.js';
 import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
@@ -169,6 +169,7 @@ function publicUser(row) {
     createdAt: row.created_at,
     emailVerified: !!row.email_verified,
     emailVerifiedAt: row.email_verified_at || null,
+    phoneVerified: !!row.phone_verified,
     hasPassword: !!row.password_hash,
     signInWith: [row.google_id ? 'Google' : '', row.facebook_id ? 'Facebook' : ''].filter(Boolean)
   };
@@ -269,6 +270,7 @@ async function readState(env, request) {
   return {
     mode: 'database',
     user: publicUser(user),
+    smsReady: smsConfigured(env),
     assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term) })),
     custom_categories: categories.results,
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
@@ -462,6 +464,8 @@ async function mutate(env, request, body) {
     return json({ ok: true });
   }
   if (action === 'profile.phone') return user ? auth().savePhone(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
+  if (action === 'phone.start') return user ? auth().phoneStart(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
+  if (action === 'phone.verify') return user ? auth().phoneVerify(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'profile.save') return user ? auth().saveProfile(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'profile.password') return user ? auth().changePassword(env, user, payload, cookie(request, 'sos_session')) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'user.update') {

@@ -118,7 +118,7 @@
   function applyDropdowns(s){const A=window.MockAPI;if(!A)return;if(!DD_DEF){DD_DEF={};for(const p of Object.values(DD_PROPS))DD_DEF[p]=A[p];}
     remote.dropdowns=s&&s.dropdowns||null;const L=remote.dropdowns&&remote.dropdowns.lists||{};
     for(const [k,p] of Object.entries(DD_PROPS))A[p]=L[k]||DD_DEF[p];}
-  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
+  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
   const localDay=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   const clientId=()=>{const m=document.cookie.match(/(?:^|; )sos_client=([^;]+)/);return m?decodeURIComponent(m[1]):'';};
   Object.assign(window.MockAPI,{
@@ -135,8 +135,12 @@
     async resendCode(ticket){if(!remote.on)return offline;return fetch('/api/auth/resend',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})}).then(r=>r.json()).catch(()=>offline);},
     async forgotPassword(email){if(!remote.on)return offline;return fetch('/api/auth/forgot-password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email})}).then(r=>r.json()).catch(()=>offline);},
     async resetPassword({email,code,password}){if(!remote.on)return offline;return fetch('/api/auth/reset-password',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email,code,password})}).then(r=>r.json()).catch(()=>offline);},
-    async saveProfile(name,phone){if(!remote.on)return offline;const res=await mutate('profile.save',{name,phone});if(res.ok&&remote.session)remote.session={...remote.session,name:res.name,phone:res.phone};return res;},
+    async saveProfile(name){if(!remote.on)return offline;const res=await mutate('profile.save',{name});if(res.ok&&remote.session)remote.session={...remote.session,name:res.name};return res;},
     async changePassword(current,password){if(!remote.on)return offline;const res=await mutate('profile.password',{current,password});if(res.ok&&remote.session)remote.session={...remote.session,hasPassword:true};return res;},
+    smsReady(){return !!remote.smsReady;},
+    async phoneStart(phone){if(!remote.on)return offline;return mutate('phone.start',{phone});},
+    async phoneVerify(phone,code){if(!remote.on)return offline;const res=await mutate('phone.verify',{phone,code});if(res.ok&&remote.session)remote.session={...remote.session,phone:res.phone,phoneVerified:true};return res;},
+    async removePhone(){if(!remote.on)return offline;const res=await mutate('profile.phone',{phone:''});if(res.ok&&remote.session)remote.session={...remote.session,phone:'',phoneVerified:false};return res;},
     async savePhone(phone){if(!remote.on)return offline;const res=await mutate('profile.phone',{phone});if(res.ok&&remote.session)remote.session={...remote.session,phone:res.phone};return res;},
     signOut(){if(!remote.on)return;remote.session=null;remote.tasks=[];fetch('/api/auth/sign-out',{method:'POST',credentials:'include'}).then(()=>location.reload());},
     getUsers(){return users().map(publicUser);},
@@ -286,7 +290,7 @@
   DataPorts.ready.then(connected=>{
     if(!connected||!DataPorts.remoteState)return;
     const s=DataPorts.remoteState;
-    remote.on=true;applyDropdowns(s);remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.session=s.user||null;takeAutomation(s);
+    remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.session=s.user||null;takeAutomation(s);
     rebuild();
   });
 })();
