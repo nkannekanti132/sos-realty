@@ -194,6 +194,7 @@
     /* Force a pull of the live Trestle feed. Until Trestle is connected, the mock feed is scanned instead. */
     async pullFeed(){if(!remote.on)return offline;const res=await mutate('feed.pull',{});if(res&&res.ok&&res.notConnected){const mock=await this.runDetection();return {...mock,mock:true};}await pull();return res;},
     refresh(){return pull();},
+    mutateRaw(action,payload){return remote.on?mutate(action,payload):Promise.resolve({ok:false,error:'The database is not connected.'});},
     async runDetection(){if(!remote.on)return offline;let listings;try{listings=await DataPorts.feedForScan();}catch(err){return {ok:false,error:'The listing feed could not be read: '+(err.message||err)};}
       const res=await mutate('assumable.scan',{listings});await pull();return res;},
     async reviewAction(op,keys,extra={}){if(!remote.on)return offline;const res=await mutate('assumable.review',{op,keys:[].concat(keys),...extra});await pull();return res;},

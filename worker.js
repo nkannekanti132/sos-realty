@@ -400,6 +400,23 @@ async function mutate(env, request, body) {
     await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term').bind(row.unique_id, key, row.interest_rate, row.remaining_balance, row.down_payment_required, row.rental_restrictions || 'Not known', row.balance_loan_term).run();
     return json({ ok: true });
   }
+  /* Admin → Configuration → Remove demo records: deletes rows tied to the built-in sample homes (listing keys
+     GLVAR + digits, which never exist in the MLS) from loans, loan details, assumable review and turnkey rentals.
+     With dryRun it only counts. Nothing else is touched; the result is written to the audit log. */
+  if (action === 'demo.purge') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const TABLES = ['assumable_data', 'custom_values', 'assumable_review', 'rental_listings'];
+    const counts = {};
+    for (const t of TABLES) {
+      const r = await env.DB.prepare(`SELECT listing_key FROM ${t} WHERE listing_key LIKE 'GLVAR%'`).all().catch(() => ({ results: [] }));
+      counts[t] = (r.results || []).filter(x => /^GLVAR\d+$/.test(x.listing_key)).length;
+    }
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (payload.dryRun || !total) return json({ ok: true, dryRun: !!payload.dryRun, counts, total });
+    for (const t of TABLES) await env.DB.prepare(`DELETE FROM ${t} WHERE listing_key GLOB 'GLVAR[0-9]*' AND listing_key NOT GLOB 'GLVAR*[^0-9]*'`).run();
+    await auditLog(env, user ? user.name : 'Admin', 'demo.purge', 'sample listing keys', JSON.stringify(counts), 'deleted');
+    return json({ ok: true, counts, total });
+  }
   if (action === 'assumable.remove') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     await env.DB.prepare('DELETE FROM assumable_data WHERE listing_key = ?').bind(payload.listingKey).run();

@@ -1941,7 +1941,10 @@
   function admConfig(){const flags=MockAPI.getFlags(),q=A.cfgQ.toLowerCase(),groups=[...new Set(flags.map(f=>f.group))],shown=flags.filter(f=>!q||(f.name+' '+f.info+' '+f.group).toLowerCase().includes(q));
     return `${gmailCard()}<form class="adm-filters" id="admCfgFilters"><label class="adm-search"><input name="cfgQ" value="${esc(A.cfgQ)}" placeholder="Search settings…" aria-label="Search settings"></label><div class="cfg-fold"><button type="button" class="adm-mini" data-action="cfg-fold" data-open="1">Expand all</button><button type="button" class="adm-mini" data-action="cfg-fold" data-open="0">Collapse all</button></div></form>
       ${groups.map(g=>{const fs=shown.filter(f=>f.group===g);const closed=!q&&(A.cfgClosed||new Set()).has(g);return fs.length?`<details class="cfg-group" data-cfg-group="${esc(g)}" ${closed?'':'open'}><summary><h3>${esc(g)}</h3><small class="adm-muted">${fs.length} setting${fs.length===1?'':'s'}</small></summary>${fs.map(flagRow).join('')}</details>`:'';}).join('')||'<p class="adm-empty">No settings match.</p>'}
-      ${testMailPanel()}${errorsPanel()}${auditPanel()}`;}
+      ${testMailPanel()}${demoPanel()}${errorsPanel()}${auditPanel()}`;}
+  /* Remove the leftover demo records tied to the built-in sample homes (GLVAR… keys). Counts first, then asks. */
+  function demoPanel(){const d=A.demo;return `<section class="adm-panel cfg-demo"><div class="cfg-tm-head"><h3>Remove demo records</h3><small class="adm-muted">Deletes loans, loan details, assumable review rows and turnkey rentals that belong to the built-in sample homes (listing keys GLVAR…). Real MLS listings are not touched.</small></div>
+      <p>${d&&d.result?esc(d.result):''}</p><button type="button" class="adm-mini" data-action="demo-purge">${d&&d.busy?'Working…':'Check and remove demo records'}</button></section>`;}
   /* Send one email of a chosen kind, exactly as configured, to check it before it goes to clients or agents. */
   function testMailPanel(){const t=A.testMail||(A.testMail={kind:'Agent email',to:'',mls:'',bcc:false}),to=t.to||MockAPI.flag('to_email')||'',g=MockAPI.getGmail(),bcc=String(MockAPI.flag('bcc_emails')||'');
     const kinds=[['Agent email','Assumable loan email to the listing agent'],['Birthday','Birthday wish'],['Loan anniversary','Loan closing anniversary'],['Home anniversary','Home closing anniversary']];
@@ -2273,6 +2276,14 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(action==='inquiry'){const h=MockAPI.listings.find(x=>x.id===Number(t.dataset.id));open('contact');const f=$('#studioLeadForm');if(f&&h){f.elements.intent.value='tour';f.elements.message.value=`I would like to learn about homes similar to ${h.name} in ${h.city}.`;}return;}
     if(action.startsWith('inv-')&&await invDo(action,t))return;
     if(action==='tr-sort'){const k=t.dataset.key;state.trDir=state.trSort===k?-(state.trDir||-1):(k==='price'||k==='grm'||k==='leaseEnd'?1:-1);state.trSort=k;paint();return;}
+    if(action==='demo-purge'){if(A.demo&&A.demo.busy)return;A.demo={busy:true};paint();
+      const label={assumable_data:'loans',custom_values:'loan details',assumable_review:'review rows',rental_listings:'turnkey rentals'};
+      const list=c=>Object.entries(c||{}).filter(([,n])=>n).map(([k,n])=>`${n} ${label[k]}`).join(', ');
+      MockAPI.mutateRaw('demo.purge',{dryRun:true}).then(async r=>{
+        if(!r||r.ok===false){A.demo={result:(r&&r.error)||'Could not check for demo records.'};paint();return;}
+        if(!r.total){A.demo={result:'No demo records left.'};paint();return;}
+        if(!confirm(`Delete ${list(r.counts)}? This cannot be undone.`)){A.demo={result:`Found ${list(r.counts)}. Nothing was deleted.`};paint();return;}
+        const x=await MockAPI.mutateRaw('demo.purge',{});A.demo={result:x&&x.ok?`Deleted ${list(x.counts)}.`:(x&&x.error)||'Could not delete.'};await MockAPI.refresh?.();paint();});return;}
     if(action==='tr-city'){state.trCity=t.dataset.city||'';paint();return;}if(action==='tr-waiting'){state.trWaiting=!state.trWaiting;paint();return;}
     if(action==='as-sort'){const k=t.dataset.key;state.asDir=state.asSort===k?-(state.asDir||1):1;state.asSort=k;paint();return;}
     if(action==='as-verified'){state.asVerified=!state.asVerified;paint();return;}
