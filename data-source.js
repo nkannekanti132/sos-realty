@@ -822,7 +822,8 @@
         assumable: !!row,
         assumableRate: row && row.interest_rate != null ? row.interest_rate : null,
         loanBalance: row && row.remaining_balance != null ? row.remaining_balance : null,
-        downPayment: row ? row.down_payment_required : null,
+        // Down payment required is calculated: list price minus remaining balance (the stored figure is used only without a balance).
+        downPayment: row ? (row.remaining_balance != null && row.remaining_balance !== '' && Number(p.ListPrice) > 0 ? Math.max(0, Math.round(Number(p.ListPrice) - Number(row.remaining_balance))) : row.down_payment_required) : null,
         rentalRestrictions: row ? (row.rental_restrictions || 'Not known') : null,
         loanTermMonths: row && row.balance_loan_term != null ? row.balance_loan_term : null,
         yearsLeft: row && row.balance_loan_term != null ? row.balance_loan_term / 12 : null,
