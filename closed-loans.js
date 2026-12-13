@@ -66,6 +66,18 @@ export async function closedLoansMigrate(env) {
  * every year (a permanent buydown is already in the note rate). Returns [null, null, null] when the buydown
  * cannot be read, so nothing wrong is shown.
  */
+/* Excel turns a buydown typed as "2-1" into a date shown as "1-Feb", "1-0" into "Jan-00" and "3-2" into
+   "2-Mar". Turn those back: "D-Mon" -> "M-D", "Mon-YY" -> "M-Y". Anything else is kept as typed. */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export function fixBuydown(v) {
+  const s = String(v || '').trim();
+  let m = s.match(/^(\d{1,2})-([a-z]{3})$/i);
+  if (m && MONTHS.includes(m[2].toLowerCase())) return `${MONTHS.indexOf(m[2].toLowerCase()) + 1}-${Number(m[1])}`;
+  m = s.match(/^([a-z]{3})-(\d{1,2})$/i);
+  if (m && MONTHS.includes(m[1].toLowerCase())) return `${MONTHS.indexOf(m[1].toLowerCase()) + 1}-${Number(m[2])}`;
+  return s;
+}
+
 export function buydownRates(noteRate, buydown) {
   if (noteRate == null || noteRate === '') return [null, null, null];
   const r = Number(noteRate), b = String(buydown || '').trim().toLowerCase();
@@ -145,7 +157,7 @@ function clean(d) {
 /* One field: { v } or { error }. Money may be typed with $, commas and cents (rounded to whole dollars). */
 function check(kind, key, raw, name, extra, maxDate) {
     let v = null;
-    if (kind === 'text') v = text(raw, extra);
+    if (kind === 'text') v = key === 'buydown' ? fixBuydown(text(raw, extra)) : text(raw, extra);
     else if (!raw) v = NUMERIC.has(kind) ? null : '';
     else if (kind === 'money') {
       const n = raw.replace(/[$,\s]/g, '');
