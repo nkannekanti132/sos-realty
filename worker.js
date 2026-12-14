@@ -12,6 +12,7 @@ import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropd
 import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
+import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction } from './vendors.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
 import { importRows } from './importer.js';
 import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
@@ -72,6 +73,7 @@ const SCHEMA = [
   ...AUTOMATION_SCHEMA,
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
+  ...VENDORS_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -244,6 +246,7 @@ async function readState(env, request) {
   const deals = await dealsState(env, isAdmin);
   const closedHomes = await closedState(env, isAdmin);
   const realtorPartners = await partnersState(env, isAdmin);
+  const vendors = await vendorsState(env, isAdmin).catch(() => []);
   const closedLoans = await closedLoansState(env, isAdmin);
   const dropdowns = isAdmin ? await dropdownsState(env) : null;
   // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
@@ -282,7 +285,7 @@ async function readState(env, request) {
     crm: crm.crm,
     builderDeals: deals.deals,
     closedHomes,
-    realtorPartners, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
+    realtorPartners, vendors, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
     closedLoans,
     dropdowns,
     adminMenu,
@@ -348,6 +351,8 @@ async function mutate(env, request, body) {
   if (dealResult) return dealResult;
   const partnerResult = await partnersAction(env, { user, client, admin }, action, payload);
   if (partnerResult) return partnerResult;
+  const vendorResult = await vendorsAction(env, { user, client, admin }, action, payload);
+  if (vendorResult) return vendorResult;
   const closedResult = await closedAction(env, { user, client, admin }, action, payload);
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
@@ -547,7 +552,7 @@ async function mutate(env, request, body) {
     if (action === 'adminmenu.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_menu'").run(); return json({ ok: true }); }
     // Items: a menu key (like "loans") or a section heading written "h:Heading".
     const items = (Array.isArray(payload.items) ? payload.items : []).slice(0, 80).map(x => String(x || '').trim())
-      .filter(x => /^[a-z]{2,20}$/.test(x) || /^h:.{1,40}$/.test(x)).map(x => x.startsWith('h:') ? 'h:' + x.slice(2).replace(/\s+/g, ' ').trim() : x);
+      .filter(x => /^\^?[a-z]{2,20}(-[a-z]{2,20})?$/.test(x) || /^h:.{1,40}$/.test(x)).map(x => x.startsWith('h:') ? 'h:' + x.slice(2).replace(/\s+/g, ' ').trim() : x);
     await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('admin_menu', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
       .bind(JSON.stringify(items), user.name, new Date().toISOString()).run();
     return json({ ok: true, items });
@@ -615,7 +620,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

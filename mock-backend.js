@@ -119,7 +119,7 @@
   function applyDropdowns(s){const A=window.MockAPI;if(!A)return;if(!DD_DEF){DD_DEF={};for(const p of Object.values(DD_PROPS))DD_DEF[p]=A[p];}
     remote.dropdowns=s&&s.dropdowns||null;const L=remote.dropdowns&&remote.dropdowns.lists||{};
     for(const [k,p] of Object.entries(DD_PROPS))A[p]=L[k]||DD_DEF[p];}
-  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
+  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.vendors=s.vendors||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
   const localDay=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   const clientId=()=>{const m=document.cookie.match(/(?:^|; )sos_client=([^;]+)/);return m?decodeURIComponent(m[1]):'';};
   Object.assign(window.MockAPI,{
@@ -249,6 +249,11 @@
     async saveClosedLoan(row){if(!remote.on)return offline;const res=await mutate('closedloan.save',row);await pull();return res;},
     async deleteAllClosedLoans(confirm){if(!remote.on)return offline;const res=await mutate('closedloan.deleteAll',confirm?{confirm}:{});if(res&&res.ok&&!res.preview)await pull();return res;},
     async deleteClosedLoan(id){if(!remote.on)return offline;remote.loans=(remote.loans||[]).filter(c=>c.id!==id);const res=await mutate('closedloan.delete',{id});await pull();return res;},
+    /* CPAs and Attorneys (kind 'cpa' or 'attorney'). */
+    getVendors(kind){const all=remote.on&&remote.session?.role==='admin'?(remote.vendors||[]):[];return kind?all.filter(v=>v.kind===kind):all;},
+    async saveVendor(row){if(!remote.on)return offline;const res=await mutate('vendor.save',row);await pull();return res;},
+    async deleteVendor(id){if(!remote.on)return offline;remote.vendors=(remote.vendors||[]).filter(v=>v.id!==id);const res=await mutate('vendor.delete',{id});await pull();return res;},
+    async vendorContacted(id){if(!remote.on)return offline;const res=await mutate('vendor.contacted',{id});await pull();return res;},
     getPartners(){return remote.on&&remote.session?.role==='admin'?(remote.partners||[]):[];},
     partnerChoices(){return remote.partnerChoices||{states:['NV','CA','AZ','UT','TX','FL'],listReports:['Yes','No','Not asked']};},
     async savePartner(row){if(!remote.on)return offline;const res=await mutate('partner.save',row);await pull();return res;},
@@ -292,7 +297,7 @@
   DataPorts.ready.then(connected=>{
     if(!connected||!DataPorts.remoteState)return;
     const s=DataPorts.remoteState;
-    remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.session=s.user||null;takeAutomation(s);
+    remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.vendors=s.vendors||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.session=s.user||null;takeAutomation(s);
     rebuild();
   });
 })();

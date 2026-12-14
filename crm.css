@@ -391,3 +391,16 @@
 .phone-no{color:#a06a12;font-weight:700;font-size:12.5px}
 .acct-phone .phone-step{margin-top:8px}
 .studio-error{margin-top:10px;padding:10px 12px;border-radius:8px;background:#fdecea;color:#8a1c12;border:1px solid #f3c6c0;font-size:14px}
+/* Admin menu: menus with sub-menus */
+.adm-grp{display:grid;gap:2px}
+.adm-side button.adm-grp-h{font-weight:600}
+.adm-grp.has-on>.adm-grp-h{color:#e8cf8f}
+.adm-grp-caret{margin-left:auto;font-style:normal;font-size:12px;opacity:.75}
+.adm-grp-h b{margin-left:auto}
+.adm-grp-h b+.adm-grp-caret{margin-left:6px}
+.adm-grp-items{display:grid;gap:2px;margin:0 0 4px 14px;padding-left:8px;border-left:1px solid rgba(201,162,78,.35)}
+.adm-side button.adm-sub{padding:6px 10px;font-size:13px}
+.adm-side button.adm-sub svg{width:16px;height:16px}
+.adm-arr-item.is-sub{margin-left:18px}
+.adm-arr-item.is-top{margin-left:0}
+@media(max-width:1100px){.adm-grp{display:contents}.adm-grp-items{display:contents}}
