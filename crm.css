@@ -404,3 +404,8 @@
 .adm-arr-item.is-sub{margin-left:18px}
 .adm-arr-item.is-top{margin-left:0}
 @media(max-width:1100px){.adm-grp{display:contents}.adm-grp-items{display:contents}}
+/* Price changes: listing count above/below the table and a filter box under each column */
+.pc-count{margin:8px 0;font-size:14px;color:#4a4334}
+.pc-count b{color:#0a1830}
+.pc-table thead tr.pc-frow td{padding:4px 6px;background:#faf7f0;border-bottom:1px solid #e6dcc4;position:static}
+.pc-table thead tr.pc-frow input,.pc-table thead tr.pc-frow select{width:100%;min-width:70px;box-sizing:border-box;padding:4px 6px;font-size:12.5px;border:1px solid #d9cfb8;border-radius:6px;background:#fff}

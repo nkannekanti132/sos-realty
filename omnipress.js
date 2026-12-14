@@ -1050,18 +1050,37 @@
       return {key:p.ListingKey,mls:p.ListingId||p.ListingKey,address:p.UnparsedAddress||'',city:p.City||'',status:p.StandardStatus,orig,prev,cur,
         lastAmt:cur-prev,lastPct:pct(cur,prev),totalAmt:cur-orig,totalPct:pct(cur,orig),changedAt:p.PriceChangeTimestamp||'',dom:p.DaysOnMarket,agent:p.ListAgentFullName||'',
         changed:cur!==orig||cur!==prev};});}
-  function pcFiltered(){const q=A.pcQ.toLowerCase();return pcData().filter(r=>(A.pcAll||r.changed)&&(!A.pcDir||(A.pcDir==='down'?r.totalAmt<0:r.totalAmt>0))&&(!A.pcCity||r.city===A.pcCity)&&(!q||[r.mls,r.key,r.address,r.city,r.agent].join(' ').toLowerCase().includes(q)));}
+  /* One filter box per column. Text columns: contains. Number, money, % and date columns also take
+     >500000, <=-5, =0, 300000-400000 (or "to"), 2026-12-01..2026-12-10; anything else is a "contains" match. */
+  const PC_COLS=[['mls','MLS #','text'],['address','Address','text'],['city','City','text'],['status','Status','pick'],['orig','Original List Price','num'],['prev','Previous List Price','num'],['cur','Current List Price','num'],['lastAmt','Last Change $','num'],['lastPct','Last Change %','num'],['totalAmt','Total Change $','num'],['totalPct','Total Change %','num'],['changedAt','Price Change Date','date'],['dom','Days on Market','num'],['agent','Listing Agent','text']];
+  function pcMatch(type,val,f){f=String(f||'').trim();if(!f)return true;
+    if(type==='pick')return String(val||'')===f;
+    if(type==='date'){const v=String(val||'').slice(0,10),d='(\\d{4}-\\d{2}(?:-\\d{2})?)';let m;
+      if((m=f.match(new RegExp('^'+d+'\\s*(?:\\.\\.|to)\\s*'+d+'$','i'))))return v&&v>=m[1]&&v.slice(0,m[2].length)<=m[2];
+      if((m=f.match(new RegExp('^(>=|<=|>|<|=)\\s*'+d+'$')))){const x=m[2],w=v.slice(0,x.length);return v&&(m[1]==='>'?w>x:m[1]==='<'?w<x:m[1]==='>='?w>=x:m[1]==='<='?w<=x:w===x);}
+      return v.includes(f);}
+    if(type==='num'){const clean=x=>x.replace(/[$,%\s]/g,''),g=clean(f),n='(-?\\d+(?:\\.\\d+)?)';let m;const x=val==null||val===''?null:Number(val);
+      if((m=g.match(new RegExp('^'+n+'(?:-|to|\\.\\.)'+n+'$','i'))))return x!=null&&x>=Math.min(+m[1],+m[2])&&x<=Math.max(+m[1],+m[2]);
+      if((m=g.match(new RegExp('^(>=|<=|>|<|=)'+n+'$')))){if(x==null)return false;const y=+m[2];return m[1]==='>'?x>y:m[1]==='<'?x<y:m[1]==='>='?x>=y:m[1]==='<='?x<=y:x===y;}
+      return x!=null&&String(x).includes(g);}
+    return String(val||'').toLowerCase().includes(f.toLowerCase());}
+  const pcColOn=()=>Object.values(A.pcCol||{}).filter(v=>String(v).trim()).length;
+  function pcFiltered(){const q=A.pcQ.toLowerCase(),cf=A.pcCol||{};return pcData().filter(r=>(A.pcAll||r.changed)&&(!A.pcDir||(A.pcDir==='down'?r.totalAmt<0:r.totalAmt>0))&&(!A.pcCity||r.city===A.pcCity)&&(!q||[r.mls,r.key,r.address,r.city,r.agent].join(' ').toLowerCase().includes(q))
+      &&PC_COLS.every(([k,,t])=>pcMatch(t,r[k],cf[k])));}
   const pcAmt=n=>n===0?'<span class="adm-muted">$0</span>':`<span class="${n<0?'pc-down':'pc-up'}">${n<0?'−':'+'}${usd(Math.abs(n))}</span>`;
   const pcPct=n=>n==null?'—':n===0?'<span class="adm-muted">0%</span>':`<span class="${n<0?'pc-down':'pc-up'}">${n<0?'−':'+'}${Math.abs(n).toFixed(2)}%</span>`;
-  function pcRows(){const all=pcData(),ls=pcFiltered(),ch=all.filter(r=>r.changed),down=ch.filter(r=>r.totalAmt<0),up=ch.filter(r=>r.totalAmt>0);
+  function pcRows(){const all=pcData(),ls=pcFiltered(),cf=A.pcCol||{},base=all.filter(r=>A.pcAll||r.changed).length,ch=all.filter(r=>r.changed),down=ch.filter(r=>r.totalAmt<0),up=ch.filter(r=>r.totalAmt>0);
     const avg=down.length?down.reduce((t,r)=>t+r.totalPct,0)/down.length:null;
     return `<div class="ch-kpis"><div><span>ACTIVE LISTINGS COMPARED</span><b>${all.length}</b></div><div><span>WITH A PRICE CHANGE</span><b>${ch.length}</b></div><div><span>REDUCED / INCREASED</span><b>${down.length} / ${up.length}</b></div><div><span>AVERAGE REDUCTION</span><b>${avg==null?'—':Math.abs(avg).toFixed(2)+'%'}</b></div></div>
-      <div class="adm-table-wrap"><table class="adm-table cl-table pc-table"><thead><tr><th>MLS #</th><th>Address</th><th>City</th><th>Status</th><th>Original List Price</th><th>Previous List Price</th><th>Current List Price</th><th>Last Change $</th><th>Last Change %</th><th>Total Change $</th><th>Total Change %</th><th>Price Change Date</th><th>Days on Market</th><th>Listing Agent</th></tr></thead><tbody>
+      ${pcCount(ls.length,base)}
+      <div class="adm-table-wrap"><table class="adm-table cl-table pc-table"><thead><tr>${PC_COLS.map(c=>`<th>${c[1]}</th>`).join('')}</tr>
+      <tr class="pc-frow">${PC_COLS.map(([k,l,t])=>`<td>${t==='pick'?`<select data-pcf="${k}" aria-label="Filter ${l}"><option value="">All</option>${[...new Set(all.map(r=>r.status).filter(Boolean))].sort().map(v=>`<option ${cf[k]===v?'selected':''}>${esc(v)}</option>`).join('')}</select>`:`<input data-pcf="${k}" value="${esc(cf[k]||'')}" placeholder="${t==='num'?'e.g. >500000':t==='date'?'e.g. >2026-12-01':'Filter'}" aria-label="Filter ${l}" autocomplete="off">`}</td>`).join('')}</tr></thead><tbody>
       ${ls.map(r=>`<tr><td>${esc(r.mls)}</td><td class="cl-wide">${esc(r.address)}</td><td>${esc(r.city)}</td><td>${esc(r.status)}</td>
         <td data-sort="${r.orig}" class="cl-num">${usd(r.orig)}</td><td data-sort="${r.prev}" class="cl-num">${usd(r.prev)}</td><td data-sort="${r.cur}" class="cl-num"><b>${usd(r.cur)}</b></td>
         <td data-sort="${r.lastAmt}" class="cl-num">${pcAmt(r.lastAmt)}</td><td data-sort="${r.lastPct??''}" class="cl-num">${pcPct(r.lastPct)}</td><td data-sort="${r.totalAmt}" class="cl-num">${pcAmt(r.totalAmt)}</td><td data-sort="${r.totalPct??''}" class="cl-num">${pcPct(r.totalPct)}</td>
         <td data-sort="${esc(r.changedAt)}">${r.changedAt?esc(chDate(r.changedAt.slice(0,10))):'—'}</td><td data-sort="${r.dom??''}">${r.dom??'—'}</td><td>${esc(r.agent||'—')}</td></tr>`).join('')||`<tr><td colspan="14" class="adm-empty">${ch.length?'No price changes match these filters.':'None of the active listings has changed price.'}</td></tr>`}
-      </tbody></table></div>`;}
+      </tbody></table></div>${pcCount(ls.length,base)}`;}
+  function pcCount(n,base){const f=pcColOn();return `<div class="pc-count"><b>${n.toLocaleString()}</b> of ${base.toLocaleString()} listings shown${f?` · ${f} column filter${f===1?'':'s'} on <button type="button" class="adm-link" data-action="pc-clear-cols">Clear column filters</button>`:''}</div>`;}
   function admPrices(){const cities=[...new Set(pcData().map(r=>r.city).filter(Boolean))].sort();
     const live=pcLive();
     if(live&&!A.pcFeed){if(!A.pcLoading)setTimeout(pcLoad,0);return `<p class="crm-empty big">Reading price changes from the Trestle feed…</p>`;}
@@ -1074,8 +1093,13 @@
         <label class="pc-all"><input type="checkbox" name="pcAll" ${A.pcAll?'checked':''}> Show unchanged listings too</label></form>
         <div class="crm-top-actions"><button type="button" class="adm-mini ghost" data-action="pc-export">Export CSV</button></div></div>
       <div id="pcResults">${pcRows()}</div>`;}
-  function pcInput(e){const el=e.target;if(!el.closest('#admPriceFilters')||!(el.name in A))return false;A[el.name]=el.type==='checkbox'?el.checked:el.value;const r=$('#pcResults');if(r)r.innerHTML=pcRows();return true;}
-  async function pcDo(action){if(action==='pc-refresh'){A.pcFeed=null;paint();return true;}if(action!=='pc-export')return false;const rows=pcFiltered().map(r=>({'MLS #':r.mls,'Listing Key':r.key,'Address':r.address,'City':r.city,'Status':r.status,'Original List Price':r.orig,'Previous List Price':r.prev,'Current List Price':r.cur,'Last Change $':r.lastAmt,'Last Change %':r.lastPct,'Total Change $':r.totalAmt,'Total Change %':r.totalPct,'Price Change Date':r.changedAt.slice(0,10),'Days on Market':r.dom,'Listing Agent':r.agent}));
+  function pcInput(e){const el=e.target;
+    if(el.dataset&&el.dataset.pcf&&el.closest('#pcResults')){const k=el.dataset.pcf;A.pcCol=A.pcCol||{};if((A.pcCol[k]||'')===el.value)return true;A.pcCol[k]=el.value;
+      const pos=el.selectionStart,r=$('#pcResults');if(!r)return true;r.innerHTML=pcRows();
+      const back=()=>{const box=r.querySelector(`[data-pcf="${k}"]`);if(box&&document.activeElement!==box){box.focus();if(pos!=null&&box.setSelectionRange)try{box.setSelectionRange(pos,pos);}catch{}}};
+      back();requestAnimationFrame(()=>requestAnimationFrame(back));return true;}
+    if(!el.closest('#admPriceFilters')||!(el.name in A))return false;A[el.name]=el.type==='checkbox'?el.checked:el.value;const r=$('#pcResults');if(r)r.innerHTML=pcRows();return true;}
+  async function pcDo(action){if(action==='pc-clear-cols'){A.pcCol={};const r=$('#pcResults');if(r)r.innerHTML=pcRows();return true;}if(action==='pc-refresh'){A.pcFeed=null;paint();return true;}if(action!=='pc-export')return false;const rows=pcFiltered().map(r=>({'MLS #':r.mls,'Listing Key':r.key,'Address':r.address,'City':r.city,'Status':r.status,'Original List Price':r.orig,'Previous List Price':r.prev,'Current List Price':r.cur,'Last Change $':r.lastAmt,'Last Change %':r.lastPct,'Total Change $':r.totalAmt,'Total Change %':r.totalPct,'Price Change Date':r.changedAt.slice(0,10),'Days on Market':r.dom,'Listing Agent':r.agent}));
     download('sos-price-changes.csv',toCSV(rows),'text/csv');feedback(`Exported ${rows.length} listings.`);return true;}
   /* ======================= Turnkey rentals (admin review + public Investors page) ======================= */
   /* Same maths as rentalMetrics in rentals.js. */
