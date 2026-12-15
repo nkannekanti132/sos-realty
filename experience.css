@@ -1170,3 +1170,11 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .tk-note-edit{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 .tk-note-edit span{font-size:12px;color:#6b7280}
 .tk-note-edit textarea{width:100%;padding:8px 10px;border:1px solid #e0dacd;border-radius:8px;font:inherit;font-size:13.5px;resize:vertical}
+/* Task editor: pinned to the visible part of the table (see taskFormFit) */
+.tk-table .adm-edit-row>td>.adm-edit{position:sticky;left:16px;box-sizing:border-box;max-width:100%}
+/* Running notes in the task editor: compact boxes in a grid that grow only as tall as their text */
+.tk-notes-edit{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px 14px;align-items:start}
+.tk-notes-edit legend{grid-column:1/-1}
+.tk-notes-edit>p,.tk-notes-edit>small{grid-column:1/-1;margin:0}
+.tk-note-edit{margin:0;min-width:0}
+.studio-overlay .adm-edit .tk-note-edit textarea{min-height:0;height:auto;padding:8px 10px;font-size:14px;line-height:1.45;resize:vertical}
