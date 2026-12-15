@@ -125,14 +125,14 @@ export async function closedAction(env, ctx, action, payload) {
   let leadId = text(d.leadId, 60);
   if (leadId) {
     const lead = await env.DB.prepare('SELECT id, status FROM leads WHERE id = ?').bind(leadId).first();
-    if (!lead) return json({ ok: false, error: 'That lead no longer exists. Pick another lead.' }, 400);
+    if (!lead) return json({ ok: false, error: 'That contact no longer exists. Pick another contact.' }, 400);
     if (lead.status !== 'Closed') {
       stmts.push(env.DB.prepare("UPDATE leads SET status = 'Closed', updated_at = ? WHERE id = ?").bind(now, leadId));
       stmts.push(note(leadId, 'status', `Stage changed from ${lead.status} to Closed after a closed home was recorded.`, 'Closed'));
     }
   } else {
     const first = text(d.firstName, 60), last = text(d.lastName, 80);
-    if (!first && !last) return json({ ok: false, error: 'Pick a lead, or enter a first and last name to create one.' }, 400);
+    if (!first && !last) return json({ ok: false, error: 'Pick a contact, or enter a first and last name to create one.' }, 400);
     leadId = await nextLeadId(env);
     stmts.push(env.DB.prepare(`INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, profile, updated_at)
       VALUES (?, ?, ?, ?, '', '', 'info', 'closed-homes', ?, '', 'Closed', ?, 0, ?, '[]', '{}', ?)`)

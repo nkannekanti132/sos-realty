@@ -404,7 +404,7 @@ async function leadDetail(env, id) {
  */
 async function setSpouse(env, id, spouseId, now) {
   const row = await env.DB.prepare('SELECT spouse_id FROM leads WHERE id = ?').bind(id).first();
-  if (!row) return 'That lead no longer exists.';
+  if (!row) return 'That contact no longer exists.';
   if (spouseId === id) return 'A lead cannot be their own spouse.';
   if ((row.spouse_id || '') === spouseId) return null;
   const clear = sid => sid ? env.DB.prepare('UPDATE leads SET spouse_id = NULL, updated_at = ? WHERE id = ? AND spouse_id = ?').bind(now, sid, id).run() : null;
@@ -463,7 +463,7 @@ export async function crmAction(env, ctx, action, payload) {
 
   if (action === 'lead.detail') {
     const d = await leadDetail(env, String(payload.id));
-    return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That contact no longer exists.' }, 404);
   }
   if (action === 'lead.create') {
     const np = nameParts(payload);
@@ -479,7 +479,7 @@ export async function crmAction(env, ctx, action, payload) {
     if (email) {
       const dupe = await env.DB.prepare("SELECT id FROM leads WHERE lower(email) = ? AND lower(TRIM(COALESCE(first_name, ''))) = ? AND lower(TRIM(COALESCE(last_name, ''))) = ?")
         .bind(email, String(np.first || '').trim().toLowerCase(), String(np.last || '').trim().toLowerCase()).first();
-      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with this name and email already exists.', duplicateId: dupe.id }, 409);
+      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A contact with this name and email already exists.', duplicateId: dupe.id }, 409);
     }
     const id = await nextLeadId(env);
     await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, date_of_birth, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
@@ -495,7 +495,7 @@ export async function crmAction(env, ctx, action, payload) {
   if (action === 'lead.update' || action === 'lead.status') {
     const id = String(payload.id);
     const before = await env.DB.prepare('SELECT status, archived FROM leads WHERE id = ?').bind(id).first();
-    if (!before) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    if (!before) return json({ ok: false, error: 'That contact no longer exists.' }, 404);
     const { sets, vals, changes } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
     if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
     if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
@@ -509,12 +509,12 @@ export async function crmAction(env, ctx, action, payload) {
     if (changes.includes('name')) await env.DB.prepare(`UPDATE leads SET ${NAME_FROM_PARTS_SQL} WHERE id = ?`).bind(id).run();
     const status = action === 'lead.status' ? payload.status : payload.status;
     if (status && LEAD_STAGES.includes(status) && status !== before.status) await addNote(env, id, 'status', `Stage changed from ${before.status} to ${status}.`, status, by, now);
-    if ('archived' in payload && !!payload.archived !== !!before.archived) await addNote(env, id, 'status', payload.archived ? 'Lead archived.' : 'Lead restored.', '', by, now);
+    if ('archived' in payload && !!payload.archived !== !!before.archived) await addNote(env, id, 'status', payload.archived ? 'Contact archived.' : 'Contact restored.', '', by, now);
     return json({ ok: true });
   }
   if (action === 'lead.bulk') {
     const ids = (Array.isArray(payload.ids) ? payload.ids : []).map(String).slice(0, 500);
-    if (!ids.length) return json({ ok: false, error: 'Select at least one lead.' }, 400);
+    if (!ids.length) return json({ ok: false, error: 'Select at least one contact.' }, 400);
     const stmts = [];
     for (const id of ids) {
       const row = await env.DB.prepare('SELECT status, tags FROM leads WHERE id = ?').bind(id).first();
@@ -556,9 +556,9 @@ export async function crmAction(env, ctx, action, payload) {
     const id = String(payload.id);
     // Closed homes take their names from the lead, so a lead with closings is archived, not deleted.
     const closings = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_homes WHERE lead_id = ?').bind(id).first().catch(() => null);
-    if (closings && closings.n) return json({ ok: false, error: `This lead has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the lead instead, so the closings keep their name.` }, 400);
+    if (closings && closings.n) return json({ ok: false, error: `This contact has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the contact instead, so the closings keep their name.` }, 400);
     const loans = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
-    if (loans && loans.n) return json({ ok: false, error: `This lead has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the lead instead, so the loans keep their name.` }, 400);
+    if (loans && loans.n) return json({ ok: false, error: `This contact has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the contact instead, so the loans keep their name.` }, 400);
     // Their spouse no longer points at a deleted lead.
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.batch([
@@ -573,7 +573,7 @@ export async function crmAction(env, ctx, action, payload) {
     const kind = NOTE_KINDS.includes(payload.kind) ? payload.kind : 'note';
     if (!text(payload.body)) return json({ ok: false, error: 'Write something to log.' }, 400);
     const exists = await env.DB.prepare('SELECT id FROM leads WHERE id = ?').bind(leadId).first();
-    if (!exists) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    if (!exists) return json({ ok: false, error: 'That contact no longer exists.' }, 404);
     const id = await addNote(env, leadId, kind, payload.body, payload.outcome, by, now);
     const contact = ['call', 'email', 'text', 'meeting'].includes(kind);
     await env.DB.prepare(`UPDATE leads SET updated_at = ?${contact ? ', last_contacted_at = ?' : ''}${isDate(payload.nextFollowUp) ? ', next_follow_up = ?' : ''} WHERE id = ?`)
