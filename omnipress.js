@@ -1903,7 +1903,7 @@
   function taskForm(t){const isNew=!t.id,L=taskLists(),opt=(list,v)=>list.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('');
     return `<tr class="adm-edit-row"><td colspan="11"><form class="adm-edit" id="admTaskForm" data-id="${esc(t.id||'')}"><fieldset><legend>${isNew?'New task':'Edit task'}</legend>
       <div class="adm-edit-grid tk-grid">${field('task','Task',`<input required maxlength="500" value="${esc(t.task||'')}" placeholder="What needs to be done?">`)}
-        ${field('description','Task Description',`<textarea rows="3" maxlength="4000" placeholder="Details, steps, links or notes (optional)">${esc(t.description||'')}</textarea>`)}
+        ${field('description','Task Description',`<textarea rows="3" maxlength="4000" data-autogrow placeholder="Details, steps, links or notes (optional)">${esc(t.description||'')}</textarea>`)}
         ${field('owner','Owner',`<select><option value="">—</option>${opt(MockAPI.dd('task.owner',t.owner),t.owner||'')}</select>`)}
         ${field('subOwner','Sub-Owner',`<select><option value="">—</option>${opt(MockAPI.dd('task.subOwner',t.subOwner),t.subOwner||'')}</select>`)}
         ${field('priority','Priority (1 = most urgent)',`<select>${opt(MockAPI.dd('task.priority',t.priority),t.priority||(MockAPI.TASK_PRIORITIES.includes('3')?'3':MockAPI.TASK_PRIORITIES[0]))}</select>`)}
@@ -2295,7 +2295,10 @@
     tblDrag(table,key);
     const st=TBL.sort[key];if(st){const i=tblSortIndex(table,st);if(i>=0)tblSort(table,i,st.dir);}
     tfApply(table,key);}
-  const tblScan=()=>document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);
+  /* Text boxes marked data-autogrow grow to show all their text (on open and while typing). */
+  const autoGrow=el=>{if(!el||!el.isConnected||!el.offsetParent)return;el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';};
+  document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('textarea[data-autogrow]'))autoGrow(e.target);},true);
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
