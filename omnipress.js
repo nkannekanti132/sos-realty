@@ -2298,9 +2298,26 @@
     const st=TBL.sort[key];if(st){const i=tblSortIndex(table,st);if(i>=0)tblSort(table,i,st.dir);}
     tfApply(table,key);}
   /* Text boxes marked data-autogrow grow to show all their text (on open and while typing). */
+  /* Lead drop-downs (task, closed loan and closed home forms; the task Lead filter): a search box above the list.
+     Typing narrows it by name, email or lead ID; with one match that lead is picked. The first option
+     (no lead / any lead) and the current choice always stay in the list. */
+  function leadSearch(sel){sel.dataset.ls='1';const all=[...sel.options].map(o=>({v:o.value,t:o.textContent,hay:(o.textContent+' '+o.value).toLowerCase()}));if(all.length<6)return;
+    const box=document.createElement('input');box.type='search';box.className='lead-search';box.placeholder=`Search ${all.length-1} leads by name, email or ID…`;box.setAttribute('aria-label','Search leads');box.autocomplete='off';
+    const note=document.createElement('small');note.className='adm-muted lead-search-n';
+    sel.parentNode.insertBefore(box,sel);sel.parentNode.insertBefore(note,sel.nextSibling);
+    const keep=new Set(all.filter(o=>!o.v||['linked','none'].includes(o.v)).map(o=>o.v));
+    const draw=()=>{const words=box.value.toLowerCase().split(/\s+/).filter(Boolean),cur=sel.value;
+      const hit=all.filter(o=>keep.has(o.v)||o.v===cur||words.every(w=>o.hay.includes(w)));
+      sel.innerHTML=hit.map(o=>`<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');sel.value=cur;
+      const found=hit.filter(o=>o.v&&!keep.has(o.v)&&words.every(w=>o.hay.includes(w)));
+      note.textContent=words.length?(found.length?`${found.length} lead${found.length===1?'':'s'} match`:'No lead matches'):'';
+      if(words.length&&found.length===1&&sel.value!==found[0].v){sel.value=found[0].v;sel.dispatchEvent(new Event('change',{bubbles:true}));sel.dispatchEvent(new Event('input',{bubbles:true}));}};
+    box.addEventListener('input',e=>{e.stopPropagation();draw();});
+    box.addEventListener('change',e=>e.stopPropagation());
+    box.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const first=[...sel.options].find(o=>o.value&&!keep.has(o.value));if(first&&sel.value!==first.value){sel.value=first.value;sel.dispatchEvent(new Event('change',{bubbles:true}));}}});}
   const autoGrow=el=>{if(!el||!el.isConnected||!el.offsetParent)return;el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';};
   document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('textarea[data-autogrow]'))autoGrow(e.target);},true);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
