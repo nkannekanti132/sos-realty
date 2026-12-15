@@ -30,6 +30,7 @@
 .crm-heat.h-hot{background:#fde8e4;color:#b23a1f}
 .crm-heat.h-warm{background:#fff2d9;color:#8a5a00}
 .crm-heat.h-cold{background:#eef1f6;color:#41506a}
+.crm-reg.crm-client{background:#e2f1ef;color:#1d5c63}
 .crm-tag{display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#f3ead8;color:#7a5a1e;font:600 11px 'DM Sans',sans-serif}
 .crm-due{font-size:13px;white-space:nowrap}
 .crm-due.today{color:#8a5a00;font-weight:700}
@@ -94,7 +95,7 @@
 .crm-card.dragging{opacity:.5}
 .crm-card-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .crm-card .adm-lead-st{justify-self:start;font-size:11px;padding:3px 8px}
-.crm-col[data-crm-col="New"] .crm-card{--st:#3a6ea5}.crm-col[data-crm-col="Contacted"] .crm-card{--st:#6b5bd2}.crm-col[data-crm-col="Nurturing"] .crm-card{--st:#c9a24e}.crm-col[data-crm-col="Touring"] .crm-card{--st:#d0782a}.crm-col[data-crm-col="Under contract"] .crm-card{--st:#1f7a52}.crm-col[data-crm-col="Closed"] .crm-card{--st:#0a1830}.crm-col[data-crm-col="Lost"] .crm-card{--st:#9aa1ad}
+.crm-col[data-crm-col="New"] .crm-card{--st:#3a6ea5}.crm-col[data-crm-col="Contacted"] .crm-card{--st:#6b5bd2}.crm-col[data-crm-col="Nurturing"] .crm-card{--st:#c9a24e}.crm-col[data-crm-col="Touring"] .crm-card{--st:#d0782a}.crm-col[data-crm-col="Under contract"] .crm-card{--st:#1f7a52}.crm-col[data-crm-col="Closed"] .crm-card{--st:#0a1830}.crm-col[data-crm-col="Past client"] .crm-card{--st:#2f7d86}.crm-col[data-crm-col="Lost"] .crm-card{--st:#9aa1ad}
 /* Lead page */
 .crm-back{margin-bottom:8px}
 .crm-loading{padding:30px;text-align:center;color:#6b6457}

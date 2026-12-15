@@ -94,7 +94,7 @@
     {email:'admin@sosrealty.demo',password:'Admin@2026',role:'admin',name:'Janardhan Vangala'},
     {email:'buyer@sosrealty.demo',password:'Buyer@2026',role:'user',name:'Alex Morgan'}
   ];
-  const LEAD_STATUSES=['New','Contacted','Nurturing','Touring','Under contract','Closed','Lost'];
+  const LEAD_STATUSES=['New','Contacted','Nurturing','Touring','Under contract','Closed','Past client','Lost'];
   const homeById=id=>listings.find(h=>h.id===Number(id))||soldListings.find(h=>h.id===Number(id))||(window.DataPorts&&DataPorts.recallHome&&DataPorts.recallHome(id))||null;
   const users=()=>remote.users||[];
   const publicUser=u=>u?(({password,...rest})=>rest)(u):null;

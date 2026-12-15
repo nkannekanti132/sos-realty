@@ -1,4 +1,4 @@
-import { nextLeadId } from './crm.js';
+import { nextLeadId, syncClients } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -108,6 +108,7 @@ export async function closedAction(env, ctx, action, payload) {
     const pay = await env.DB.prepare('SELECT id FROM closed_home_payments WHERE closed_home_id = ?').bind(String(payload.id || '')).first().catch(() => null);
     if (pay) return json({ ok: false, error: 'This closed home has a payment record. Delete the payment in Closed home payments first.' }, 400);
     await env.DB.prepare('DELETE FROM closed_homes WHERE id = ?').bind(String(payload.id || '')).run();
+    await syncClients(env);
     return json({ ok: true });
   }
   if (action !== 'closed.save') return json({ ok: false, error: 'Unknown action.' }, 400);
@@ -148,5 +149,6 @@ export async function closedAction(env, ctx, action, payload) {
     .bind(id, leadId, r.side, r.newConstruction, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${[r.address || 'address not given', r.salePrice != null ? '$' + r.salePrice.toLocaleString('en-US') : '', r.close ? 'closed ' + r.close : ''].filter(Boolean).join(', ')}.`, 'Closed'));
   await env.DB.batch(stmts);
+  await syncClients(env);
   return json({ ok: true, id, leadId });
 }
