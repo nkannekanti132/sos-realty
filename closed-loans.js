@@ -1,4 +1,4 @@
-import { nextLeadId } from './crm.js';
+import { nextLeadId, syncClients } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -243,12 +243,14 @@ export async function closedLoansAction(env, ctx, action, payload) {
     const counts = { total, deleting: total - kept, kept };
     if (payload.confirm !== 'DELETE') return json({ ok: true, preview: true, ...counts });
     await env.DB.prepare(`DELETE FROM closed_loans WHERE id NOT IN (${paid})`).run();
+    await syncClients(env);
     return json({ ok: true, deleted: counts.deleting, ...counts });
   }
   if (action === 'closedloan.delete') {
     const pay = await env.DB.prepare('SELECT id FROM closed_loan_payments WHERE closed_loan_id = ?').bind(String(payload.id || '')).first().catch(() => null);
     if (pay) return json({ ok: false, error: 'This closed loan has a payment record. Delete the payment in Loan payments first.' }, 400);
     await env.DB.prepare('DELETE FROM closed_loans WHERE id = ?').bind(String(payload.id || '')).run();
+    await syncClients(env);
     return json({ ok: true });
   }
   if (action !== 'closedloan.save') return json({ ok: false, error: 'Unknown action.' }, 400);
@@ -270,7 +272,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
   let leadId = text(d.leadId, 60);
   if (leadId) {
     const lead = await env.DB.prepare('SELECT id, status, transaction_type FROM leads WHERE id = ?').bind(leadId).first();
-    if (!lead) return json({ ok: false, error: 'That lead no longer exists. Pick another lead.' }, 400);
+    if (!lead) return json({ ok: false, error: 'That contact no longer exists. Pick another contact.' }, 400);
     if (lead.status !== 'Closed') {
       stmts.push(env.DB.prepare("UPDATE leads SET status = 'Closed', updated_at = ? WHERE id = ?").bind(now, leadId));
       stmts.push(note(leadId, 'status', `Stage changed from ${lead.status} to Closed after a closed loan was recorded.`, 'Closed'));
@@ -279,7 +281,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
     if (tt) stmts.push(env.DB.prepare('UPDATE leads SET transaction_type = ?, updated_at = ? WHERE id = ?').bind(tt, now, leadId));
   } else {
     const first = text(d.firstName, 60), last = text(d.lastName, 80);
-    if (!first && !last) return json({ ok: false, error: 'Pick a lead, or enter a first and last name to create one.' }, 400);
+    if (!first && !last) return json({ ok: false, error: 'Pick a contact, or enter a first and last name to create one.' }, 400);
     leadId = await nextLeadId(env);
     stmts.push(env.DB.prepare(`INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, transaction_type, tags, profile, updated_at)
       VALUES (?, ?, ?, ?, '', '', 'info', 'closed-loans', ?, '', 'Closed', ?, 0, 'Buyer', 'Loan', '[]', '{}', ?)`)
@@ -293,6 +295,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
     .bind(id, leadId, ...FIELDS.map(([key]) => r[key]), by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed loan recorded: ${r.address}, $${r.loanAmount.toLocaleString('en-US')} loan, signed ${r.closingDate}.`, 'Closed'));
   await env.DB.batch(stmts);
+  await syncClients(env);
   // IDs are fixed once given: a new loan gets the next number, and nothing is renumbered.
   return json({ ok: true, id, leadId });
 }

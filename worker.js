@@ -12,6 +12,7 @@ import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropd
 import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
+import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction } from './vendors.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
 import { importRows } from './importer.js';
 import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
@@ -68,10 +69,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
-    category TEXT, client TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    category TEXT, lead_id TEXT, running_notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
+  ...VENDORS_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -122,10 +124,10 @@ const TASK_FREQUENCIES = ['One-time', 'Daily', 'Weekly', 'Semi-monthly', 'Monthl
 const TASK_STATUSES = ['Not started', 'In progress', 'Waiting', 'Done'];
 const TASK_CATEGORIES = ['Personal Tasks', 'Loans', 'Homes', 'Both Home and Loan', 'Personal Finances', 'Website Tasks', 'Other'];
 const TASKS = [
-  ['T-1001','Call Priya about Saturday tour','Janardhan Vangala','','1','One-time','Not started','2026-11-28','Homes','Priya Natarajan'],
-  ['T-1002','Request VA assumption package from servicer','Janardhan Vangala','Loan officer','1','One-time','In progress','2026-12-02','Both Home and Loan','Marcus Reed'],
-  ['T-1003','Review monthly budget','Neetha Vangala','Janardhan Vangala','3','Monthly','Not started','2026-12-01','Personal Finances',''],
-  ['T-1004','Check new assumable loans in the feed','Janardhan Vangala','','2','Weekly','Not started','2026-11-30','Loans','']
+  ['T-1001','Call Priya about Saturday tour','Janardhan Vangala','','1','One-time','Not started','2026-11-28','Homes'],
+  ['T-1002','Request VA assumption package from servicer','Janardhan Vangala','Loan officer','1','One-time','In progress','2026-12-02','Both Home and Loan'],
+  ['T-1003','Review monthly budget','Neetha Vangala','Janardhan Vangala','3','Monthly','Not started','2026-12-01','Personal Finances'],
+  ['T-1004','Check new assumable loans in the feed','Janardhan Vangala','','2','Weekly','Not started','2026-11-30','Loans']
 ];
 
 function json(data, status = 200, cookies = []) {
@@ -182,7 +184,10 @@ async function migrate(env) {
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
+  // Running notes: a JSON list of { id, text, at, by, editedAt, editedBy }, oldest first.
+  if (!cols.results.some(c => c.name === 'running_notes')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN running_notes TEXT').run();
   await crmMigrate(env);
+  await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await closedMigrate(env);
   await recordIdsMigrate(env);
@@ -205,7 +210,7 @@ async function ensure(env) {
     stmts.push(env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, phone, created_at, email_verified, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)').bind(row[0], row[1], row[2], hash, row[4], row[5], row[6], row[6]));
   }
   const seeded = new Date().toISOString();
-  for (const row of TASKS) stmts.push(env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...row, seeded, seeded));
+  for (const row of TASKS) stmts.push(env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...row, seeded, seeded));
   for (const row of LEADS) stmts.push(env.DB.prepare("INSERT INTO leads (id, name, email, phone, intent, source, home, message, status, submitted_at, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, 1)").bind(...row));
   stmts.push(...crmSeed(env, seeded));
   stmts.push(...dealsSeed(env, seeded));
@@ -244,6 +249,7 @@ async function readState(env, request) {
   const deals = await dealsState(env, isAdmin);
   const closedHomes = await closedState(env, isAdmin);
   const realtorPartners = await partnersState(env, isAdmin);
+  const vendors = await vendorsState(env, isAdmin).catch(() => []);
   const closedLoans = await closedLoansState(env, isAdmin);
   const dropdowns = isAdmin ? await dropdownsState(env) : null;
   // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
@@ -282,7 +288,7 @@ async function readState(env, request) {
     crm: crm.crm,
     builderDeals: deals.deals,
     closedHomes,
-    realtorPartners, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
+    realtorPartners, vendors, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
     closedLoans,
     dropdowns,
     adminMenu,
@@ -303,8 +309,32 @@ async function readState(env, request) {
     ...automation
   };
 }
+/* Leads and clients are one Contacts list, so a task links to one contact (lead_id) and the old free-text
+   Client column goes. Runs once, only while that column still exists. Before it is dropped:
+   1. a task with a Client name but no linked contact is linked to the one contact with that exact name;
+   2. a Client name that matches no contact (or several) is kept at the top of the task's description
+      as "Contact: <name>", so no text is lost.
+   The counts are kept in settings under once_tasks_contact_2026_12_15. */
+async function tasksContactMigrate(env) {
+  const cols = (await env.DB.prepare('PRAGMA table_info(tasks)').all()).results.map(c => c.name);
+  if (!cols.includes('client')) return;
+  const now = new Date().toISOString();
+  const nameSql = "lower(trim(COALESCE(NULLIF(trim(l.name), ''), trim(COALESCE(l.first_name, '') || ' ' || COALESCE(l.last_name, '')))))";
+  const loose = "TRIM(COALESCE(client, '')) != '' AND (lead_id IS NULL OR lead_id = '')";
+  const linked = await env.DB.prepare(`UPDATE tasks SET lead_id = (SELECT l.id FROM leads l WHERE ${nameSql} = lower(trim(tasks.client))), updated_at = ?
+    WHERE ${loose} AND (SELECT COUNT(*) FROM leads l WHERE ${nameSql} = lower(trim(tasks.client))) = 1`).bind(now).run();
+  const kept = await env.DB.prepare(`UPDATE tasks SET description = 'Contact: ' || TRIM(client) || CASE WHEN TRIM(COALESCE(description, '')) != '' THEN char(10) || char(10) || description ELSE '' END, updated_at = ?
+    WHERE ${loose}`).bind(now).run();
+  await env.DB.prepare('ALTER TABLE tasks DROP COLUMN client').run();
+  const n = r => (r && r.meta && Number(r.meta.changes)) || 0;
+  await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+    .bind('once_tasks_contact_2026_12_15', JSON.stringify({ linkedByName: n(linked), keptInDescription: n(kept) }), 'One-time update: task Client column removed', now).run();
+}
 function taskOut(r) {
-  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', client: r.client || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), createdAt: r.created_at, updatedAt: r.updated_at };
+}
+function taskNotes(r) {
+  try { const a = JSON.parse(r && r.running_notes || '[]'); return Array.isArray(a) ? a.filter(n => n && n.id && n.text) : []; } catch { return []; }
 }
 function cleanTask(input, lists = {}, cur = {}) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
@@ -320,8 +350,7 @@ function cleanTask(input, lists = {}, cur = {}) {
     frequency: pick(input.frequency, TASK_FREQUENCIES, 'One-time'),
     status: pickList(lists['task.status'] || TASK_STATUSES, input.status, cur.status, 'Not started'),
     dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : '',
-    category: text(input.category) ? pickList(lists['task.category'] || TASK_CATEGORIES, input.category, cur.category, 'Other') : '',
-    client: text(input.client)
+    category: text(input.category) ? pickList(lists['task.category'] || TASK_CATEGORIES, input.category, cur.category, 'Other') : ''
   };
 }
 /* A list value (any capitalization), else the current value, else the fallback if the list has it, else the first. */
@@ -348,6 +377,8 @@ async function mutate(env, request, body) {
   if (dealResult) return dealResult;
   const partnerResult = await partnersAction(env, { user, client, admin }, action, payload);
   if (partnerResult) return partnerResult;
+  const vendorResult = await vendorsAction(env, { user, client, admin }, action, payload);
+  if (vendorResult) return vendorResult;
   const closedResult = await closedAction(env, { user, client, admin }, action, payload);
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
@@ -399,6 +430,23 @@ async function mutate(env, request, body) {
     });
     await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term').bind(row.unique_id, key, row.interest_rate, row.remaining_balance, row.down_payment_required, row.rental_restrictions || 'Not known', row.balance_loan_term).run();
     return json({ ok: true });
+  }
+  /* Admin → Configuration → Remove demo records: deletes rows tied to the built-in sample homes (listing keys
+     GLVAR + digits, which never exist in the MLS) from loans, loan details, assumable review and turnkey rentals.
+     With dryRun it only counts. Nothing else is touched; the result is written to the audit log. */
+  if (action === 'demo.purge') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const TABLES = ['assumable_data', 'custom_values', 'assumable_review', 'rental_listings'];
+    const counts = {};
+    for (const t of TABLES) {
+      const r = await env.DB.prepare(`SELECT listing_key FROM ${t} WHERE listing_key LIKE 'GLVAR%'`).all().catch(() => ({ results: [] }));
+      counts[t] = (r.results || []).filter(x => /^GLVAR\d+$/.test(x.listing_key)).length;
+    }
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (payload.dryRun || !total) return json({ ok: true, dryRun: !!payload.dryRun, counts, total });
+    for (const t of TABLES) await env.DB.prepare(`DELETE FROM ${t} WHERE listing_key GLOB 'GLVAR[0-9]*' AND listing_key NOT GLOB 'GLVAR*[^0-9]*'`).run();
+    await auditLog(env, user ? user.name : 'Admin', 'demo.purge', 'sample listing keys', JSON.stringify(counts), 'deleted');
+    return json({ ok: true, counts, total });
   }
   if (action === 'assumable.remove') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
@@ -488,7 +536,7 @@ async function mutate(env, request, body) {
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, client, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, client = excluded.client, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, t.client, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
+    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     return json({ ok: true, task: taskOut(row) });
   }
@@ -530,7 +578,7 @@ async function mutate(env, request, body) {
     if (action === 'adminmenu.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'admin_menu'").run(); return json({ ok: true }); }
     // Items: a menu key (like "loans") or a section heading written "h:Heading".
     const items = (Array.isArray(payload.items) ? payload.items : []).slice(0, 80).map(x => String(x || '').trim())
-      .filter(x => /^[a-z]{2,20}$/.test(x) || /^h:.{1,40}$/.test(x)).map(x => x.startsWith('h:') ? 'h:' + x.slice(2).replace(/\s+/g, ' ').trim() : x);
+      .filter(x => /^\^?[a-z]{2,20}(-[a-z]{2,20})?$/.test(x) || /^h:.{1,40}$/.test(x)).map(x => x.startsWith('h:') ? 'h:' + x.slice(2).replace(/\s+/g, ' ').trim() : x);
     await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('admin_menu', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
       .bind(JSON.stringify(items), user.name, new Date().toISOString()).run();
     return json({ ok: true, items });
@@ -538,6 +586,27 @@ async function mutate(env, request, body) {
   if (action === 'dropdown.save' || action === 'dropdown.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     return dropdownAction(env, user, action, payload, auditLog);
+  }
+  /* Running notes on a task. Each note keeps the date and time it was entered (and who entered it);
+     an edit keeps that date and adds editedAt / editedBy. Saving the task itself never touches them. */
+  if (action === 'task.note.add' || action === 'task.note.edit' || action === 'task.note.delete') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(String(payload.id || '')).first();
+    if (!row) return json({ ok: false, error: 'That task no longer exists.' }, 404);
+    const notes = taskNotes(row), now = new Date().toISOString(), by = user.name || user.email || 'Admin';
+    const body = String(payload.text == null ? '' : payload.text).replace(/\r\n?/g, '\n').trim().slice(0, 2000);
+    if (action === 'task.note.add') {
+      if (!body) return json({ ok: false, error: 'Type a note first.' }, 400);
+      notes.push({ id: 'TN-' + crypto.randomUUID(), text: body, at: now, by });
+    } else {
+      const i = notes.findIndex(n => n.id === String(payload.noteId || ''));
+      if (i < 0) return json({ ok: false, error: 'That note no longer exists.' }, 404);
+      if (action === 'task.note.delete') notes.splice(i, 1);
+      else if (!body) return json({ ok: false, error: 'A note can’t be empty. Delete it instead.' }, 400);
+      else if (notes[i].text !== body) notes[i] = { ...notes[i], text: body, editedAt: now, editedBy: by };
+    }
+    await env.DB.prepare('UPDATE tasks SET running_notes = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(notes), now, row.id).run();
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(row.id).first()) });
   }
   if (action === 'task.delete') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
@@ -598,7 +667,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

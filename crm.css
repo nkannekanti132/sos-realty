@@ -30,6 +30,7 @@
 .crm-heat.h-hot{background:#fde8e4;color:#b23a1f}
 .crm-heat.h-warm{background:#fff2d9;color:#8a5a00}
 .crm-heat.h-cold{background:#eef1f6;color:#41506a}
+.crm-reg.crm-client{background:#e2f1ef;color:#1d5c63}
 .crm-tag{display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#f3ead8;color:#7a5a1e;font:600 11px 'DM Sans',sans-serif}
 .crm-due{font-size:13px;white-space:nowrap}
 .crm-due.today{color:#8a5a00;font-weight:700}
@@ -94,7 +95,7 @@
 .crm-card.dragging{opacity:.5}
 .crm-card-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .crm-card .adm-lead-st{justify-self:start;font-size:11px;padding:3px 8px}
-.crm-col[data-crm-col="New"] .crm-card{--st:#3a6ea5}.crm-col[data-crm-col="Contacted"] .crm-card{--st:#6b5bd2}.crm-col[data-crm-col="Nurturing"] .crm-card{--st:#c9a24e}.crm-col[data-crm-col="Touring"] .crm-card{--st:#d0782a}.crm-col[data-crm-col="Under contract"] .crm-card{--st:#1f7a52}.crm-col[data-crm-col="Closed"] .crm-card{--st:#0a1830}.crm-col[data-crm-col="Lost"] .crm-card{--st:#9aa1ad}
+.crm-col[data-crm-col="New"] .crm-card{--st:#3a6ea5}.crm-col[data-crm-col="Contacted"] .crm-card{--st:#6b5bd2}.crm-col[data-crm-col="Nurturing"] .crm-card{--st:#c9a24e}.crm-col[data-crm-col="Touring"] .crm-card{--st:#d0782a}.crm-col[data-crm-col="Under contract"] .crm-card{--st:#1f7a52}.crm-col[data-crm-col="Closed"] .crm-card{--st:#0a1830}.crm-col[data-crm-col="Past client"] .crm-card{--st:#2f7d86}.crm-col[data-crm-col="Lost"] .crm-card{--st:#9aa1ad}
 /* Lead page */
 .crm-back{margin-bottom:8px}
 .crm-loading{padding:30px;text-align:center;color:#6b6457}
@@ -391,3 +392,33 @@
 .phone-no{color:#a06a12;font-weight:700;font-size:12.5px}
 .acct-phone .phone-step{margin-top:8px}
 .studio-error{margin-top:10px;padding:10px 12px;border-radius:8px;background:#fdecea;color:#8a1c12;border:1px solid #f3c6c0;font-size:14px}
+/* Admin menu: menus with sub-menus */
+.adm-grp{display:grid;gap:2px}
+.adm-side button.adm-grp-h{font-weight:600}
+.adm-grp.has-on>.adm-grp-h{color:#e8cf8f}
+.adm-grp-caret{margin-left:auto;font-style:normal;font-size:12px;opacity:.75}
+.adm-grp-h b{margin-left:auto}
+.adm-grp-h b+.adm-grp-caret{margin-left:6px}
+.adm-grp-items{display:grid;gap:2px;margin:0 0 4px 14px;padding-left:8px;border-left:1px solid rgba(201,162,78,.35)}
+.adm-side button.adm-sub{padding:6px 10px;font-size:13px}
+.adm-side button.adm-sub svg{width:16px;height:16px}
+.adm-arr-item.is-sub{margin-left:18px}
+.adm-arr-item.is-top{margin-left:0}
+@media(max-width:1100px){.adm-grp{display:contents}.adm-grp-items{display:contents}}
+/* Price changes: listing count above/below the table and a filter box under each column */
+.pc-count{margin:8px 0;font-size:14px;color:#4a4334}
+.pc-count b{color:#0a1830}
+.pc-table thead tr.pc-frow td{padding:4px 6px;background:#faf7f0;border-bottom:1px solid #e6dcc4;position:static}
+.pc-table thead tr.pc-frow input,.pc-table thead tr.pc-frow select{width:100%;min-width:70px;box-sizing:border-box;padding:4px 6px;font-size:12.5px;border:1px solid #d9cfb8;border-radius:6px;background:#fff}
+/* Column filters on admin tables */
+.adm-table thead tr.tbl-frow td{padding:4px 6px;background:#faf7f0;border-bottom:1px solid #e6dcc4}
+.adm-table thead tr.tbl-frow input{width:100%;min-width:60px;box-sizing:border-box;padding:4px 6px;font:400 12.5px 'DM Sans',sans-serif;border:1px solid #d9cfb8;border-radius:6px;background:#fff;color:#0a1830}
+.adm-table thead tr.tbl-frow input:not(:placeholder-shown){border-color:#c9a557;background:#fffaf0}
+.adm-table tr.tf-hide{display:none}
+.tf-note{margin:0 0 8px;font-size:13.5px;color:#4a4334}
+.tf-note b{color:#0a1830}
+/* Search box above lead drop-downs */
+.lead-search{display:block;width:100%;box-sizing:border-box;margin:4px 0 4px;padding:7px 10px;font:400 13.5px 'DM Sans',sans-serif;border:1px solid #d9cfb8;border-radius:8px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8473' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center;padding-left:30px}
+.adm-filters .lead-search{display:inline-block;width:auto;min-width:200px;margin:0 4px 0 0}
+.lead-search-n{display:block;margin-top:2px}
+.adm-filters .lead-search-n{display:inline;margin:0 6px}

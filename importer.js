@@ -21,20 +21,20 @@ import { partnerState } from './partners.js';
 function findLead(leads, r) {
   if (str(r.leadId)) {
     const l = leads.find(x => x.id === str(r.leadId));
-    return l ? { lead: l } : { error: `Lead ID ${str(r.leadId)} was not found.` };
+    return l ? { lead: l } : { error: `Contact ID ${str(r.leadId)} was not found.` };
   }
   if (str(r.email)) {
     const hits = leads.filter(x => low(x.email) === low(r.email));
     const live = hits.filter(x => !x.archived);
     if (live.length === 1 || hits.length === 1) return { lead: live[0] || hits[0] };
-    if (hits.length > 1) return { error: `More than one lead has the email ${str(r.email)}. Add a Lead ID column.` };
+    if (hits.length > 1) return { error: `More than one contact has the email ${str(r.email)}. Add a Contact ID column.` };
   }
   const f = low(r.firstName), l = low(r.lastName);
-  if (!f && !l) return { error: 'Each row needs a Lead ID, or a First Name and Last Name.' };
+  if (!f && !l) return { error: 'Each row needs a Contact ID, or a First Name and Last Name.' };
   const hits = leads.filter(x => low(x.first_name) === f && low(x.last_name) === l);
   const live = hits.filter(x => !x.archived);
   if (live.length === 1) return { lead: live[0] };
-  if (live.length > 1 || (!live.length && hits.length > 1)) return { error: `More than one lead is named ${str(r.firstName)} ${str(r.lastName)}. Add a Lead ID column to say which one.` };
+  if (live.length > 1 || (!live.length && hits.length > 1)) return { error: `More than one contact is named ${str(r.firstName)} ${str(r.lastName)}. Add a Contact ID column to say which one.` };
   if (hits.length === 1) return { lead: hits[0] };
   return { lead: null };
 }
@@ -127,8 +127,17 @@ export async function importRows(env, ctx, payload, run) {
         action = 'task.save';
         body = { ...r };
         if (str(body.id) && taskIds.has(str(body.id))) updating = true; else delete body.id;
+        // One contact per task: a Contact ID, else a Contact name that matches exactly one contact.
+        const name = low(body.contact);
+        delete body.contact;
         if (str(body.leadId)) {
-          if (!leads.some(l => l.id === str(body.leadId))) { done(false, { error: `Lead ID ${str(body.leadId)} was not found.` }); continue; }
+          if (!leads.some(l => l.id === str(body.leadId))) { done(false, { error: `Contact ID ${str(body.leadId)} was not found.` }); continue; }
+        } else if (name) {
+          const full = l => low(str(l.name) || [l.first_name, l.last_name].filter(Boolean).join(' '));
+          const hits = leads.filter(l => full(l) === name), live = hits.filter(l => !l.archived);
+          const pick = live.length === 1 ? live[0] : (!live.length && hits.length === 1 ? hits[0] : null);
+          if (!pick) { done(false, { error: hits.length ? `More than one contact is named ${str(r.contact)}. Add a Contact ID column to say which one.` : `No contact is named ${str(r.contact)}. Add them in the CRM first, use a Contact ID, or leave Contact blank.` }); continue; }
+          body.leadId = pick.id;
         } else delete body.leadId;
       }
       const res = await run(action, body);

@@ -1,4 +1,4 @@
-import { nextLeadId } from './crm.js';
+import { nextLeadId, syncClients } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -108,6 +108,7 @@ export async function closedAction(env, ctx, action, payload) {
     const pay = await env.DB.prepare('SELECT id FROM closed_home_payments WHERE closed_home_id = ?').bind(String(payload.id || '')).first().catch(() => null);
     if (pay) return json({ ok: false, error: 'This closed home has a payment record. Delete the payment in Closed home payments first.' }, 400);
     await env.DB.prepare('DELETE FROM closed_homes WHERE id = ?').bind(String(payload.id || '')).run();
+    await syncClients(env);
     return json({ ok: true });
   }
   if (action !== 'closed.save') return json({ ok: false, error: 'Unknown action.' }, 400);
@@ -124,14 +125,14 @@ export async function closedAction(env, ctx, action, payload) {
   let leadId = text(d.leadId, 60);
   if (leadId) {
     const lead = await env.DB.prepare('SELECT id, status FROM leads WHERE id = ?').bind(leadId).first();
-    if (!lead) return json({ ok: false, error: 'That lead no longer exists. Pick another lead.' }, 400);
+    if (!lead) return json({ ok: false, error: 'That contact no longer exists. Pick another contact.' }, 400);
     if (lead.status !== 'Closed') {
       stmts.push(env.DB.prepare("UPDATE leads SET status = 'Closed', updated_at = ? WHERE id = ?").bind(now, leadId));
       stmts.push(note(leadId, 'status', `Stage changed from ${lead.status} to Closed after a closed home was recorded.`, 'Closed'));
     }
   } else {
     const first = text(d.firstName, 60), last = text(d.lastName, 80);
-    if (!first && !last) return json({ ok: false, error: 'Pick a lead, or enter a first and last name to create one.' }, 400);
+    if (!first && !last) return json({ ok: false, error: 'Pick a contact, or enter a first and last name to create one.' }, 400);
     leadId = await nextLeadId(env);
     stmts.push(env.DB.prepare(`INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, profile, updated_at)
       VALUES (?, ?, ?, ?, '', '', 'info', 'closed-homes', ?, '', 'Closed', ?, 0, ?, '[]', '{}', ?)`)
@@ -148,5 +149,6 @@ export async function closedAction(env, ctx, action, payload) {
     .bind(id, leadId, r.side, r.newConstruction, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${[r.address || 'address not given', r.salePrice != null ? '$' + r.salePrice.toLocaleString('en-US') : '', r.close ? 'closed ' + r.close : ''].filter(Boolean).join(', ')}.`, 'Closed'));
   await env.DB.batch(stmts);
+  await syncClients(env);
   return json({ ok: true, id, leadId });
 }

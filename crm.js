@@ -6,7 +6,12 @@
  * lead (contact forms, sign-up); they can never read one back.
  */
 
-export const LEAD_STAGES = ['New', 'Contacted', 'Nurturing', 'Touring', 'Under contract', 'Closed', 'Lost'];
+// Past client: a client between deals. A new inquiry from them moves them back to New (see captureLead).
+export const LEAD_STAGES = ['New', 'Contacted', 'Nurturing', 'Touring', 'Under contract', 'Closed', 'Past client', 'Lost'];
+// Contact type is worked out, never typed: a lead with a closed home or closed loan is a Client.
+export const CONTACT_TYPES = ['Lead', 'Client'];
+// Stages a person rests in between deals. A new website inquiry reopens these.
+const RESTING_STAGES = ['Closed', 'Past client', 'Lost'];
 export const LEAD_TYPES = ['Buyer', 'Seller', 'Buyer & seller', 'Renter', 'Investor'];
 // Transaction type: what the lead needs from us. Blank means not known yet.
 export const TRANSACTION_TYPES = ['Home', 'Loan', 'Both Home and Loans'];
@@ -30,7 +35,8 @@ const LEAD_COLUMNS = [
   ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT'],
   ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT'],
   ['referred_by', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT'],
-  ['middle_name', 'TEXT'], ['spouse_id', 'TEXT']
+  ['middle_name', 'TEXT'], ['spouse_id', 'TEXT'],
+  ['contact_type', "TEXT NOT NULL DEFAULT 'Lead'"], ['client_since', 'TEXT']
 ];
 // Name is derived: "First Last". Older rows and single full names are split at the first space.
 const SPLIT_NAME_SQL = "first_name = TRIM(SUBSTR(TRIM(name), 1, INSTR(TRIM(name) || ' ', ' ') - 1)), last_name = TRIM(SUBSTR(TRIM(name), INSTR(TRIM(name) || ' ', ' ') + 1))";
@@ -99,6 +105,41 @@ async function renameL0254Once(env) {
     .bind(ONCE, changed ? 'renamed' : 'L-0254 not found or L-0000 taken', 'One-time update: L-0254 to L-0000', new Date().toISOString()).run();
 }
 
+/* Leads and clients share one table. A lead with at least one closed home or closed loan is a Client, and
+   Client since is the earliest of those closing dates. Runs at start-up and after any closing is saved or
+   deleted, so the flag always matches the closings (a deleted closing turns a client back into a lead). */
+const CLOSED_LEAD_IDS = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+const FIRST_CLOSE_SQL = `(SELECT MIN(d) FROM (
+    SELECT COALESCE(NULLIF(close_date, ''), SUBSTR(created_at, 1, 10)) AS d FROM closed_homes WHERE lead_id = leads.id
+    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id = leads.id))`;
+export async function syncClients(env) {
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE leads SET contact_type = 'Client', client_since = ${FIRST_CLOSE_SQL}
+      WHERE id IN (${CLOSED_LEAD_IDS}) AND (contact_type IS NOT 'Client' OR client_since IS NOT ${FIRST_CLOSE_SQL})`),
+    env.DB.prepare(`UPDATE leads SET contact_type = 'Lead', client_since = NULL WHERE contact_type IS NOT 'Lead' AND id NOT IN (${CLOSED_LEAD_IDS})`)
+  ]);
+}
+
+/* One time (Dec 14, 2026, at the owner's request): clients resting at New, Contacted or Closed move to the
+   new Past client stage, each with a history note. Clients at Nurturing, Touring or Under contract are left
+   alone (they may be on a new deal). A marker in settings stops it from running again. */
+async function pastClientsOnce(env) {
+  const ONCE = 'once_clients_past_client_2026_12_14';
+  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(ONCE).first().catch(() => null);
+  if (done) return;
+  const now = new Date().toISOString();
+  const where = "contact_type = 'Client' AND status IN ('New', 'Contacted', 'Closed')";
+  const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM leads WHERE ${where}`).first();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at)
+      SELECT 'N-' || lower(hex(randomblob(16))), id, 'status', 'Stage changed from ' || status || ' to Past client (one-time client conversion).', 'Past client', 'Data conversion', ?
+      FROM leads WHERE ${where}`).bind(now),
+    env.DB.prepare(`UPDATE leads SET status = 'Past client', updated_at = ? WHERE ${where}`).bind(now),
+    env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+      .bind(ONCE, String(Number(n && n.n) || 0), 'One-time update: clients moved to Past client', now)
+  ]);
+}
+
 export async function crmMigrate(env) {
   if (crmMigratedDbs.has(env.DB)) return;
   const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
@@ -123,6 +164,9 @@ export async function crmMigrate(env) {
   }
   await renumberLeadsOnce(env);
   await renameL0254Once(env);
+  // Contact type comes from closings; then the one-time move of resting clients to Past client.
+  await syncClients(env);
+  await pastClientsOnce(env);
   crmMigratedDbs.add(env.DB);
 }
 
@@ -215,6 +259,7 @@ export function leadOut(r, signal) {
     name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), middleName: r.middle_name || '', spouseId: r.spouse_id || '', dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
+    contactType: r.contact_type === 'Client' ? 'Client' : 'Lead', clientSince: r.client_since || '',
     assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
     updatedAt: r.updated_at || r.submitted_at, userId: r.user_id || null, registered: !!r.user_id, profile: parse(r.profile, {}),
     ...(signal || { score: 0, heat: 'Cold', views: 0, saves: 0, searches: 0, alerts: 0, inquiries: 1, notes: 0, lastActivity: r.submitted_at })
@@ -232,7 +277,7 @@ function score(s, now) {
 
 /* Admin-only lead list with signals. Visitors get an empty list. */
 export async function crmState(env, isAdmin) {
-  if (!isAdmin) return { leads: [], crm: { stages: LEAD_STAGES, types: LEAD_TYPES } };
+  if (!isAdmin) return { leads: [], crm: { stages: LEAD_STAGES, types: LEAD_TYPES, contactTypes: CONTACT_TYPES } };
   const [leads, events, favs, searches, alerts, notes] = await Promise.all([
     env.DB.prepare('SELECT * FROM leads ORDER BY submitted_at DESC').all(),
     env.DB.prepare("SELECT json_extract(payload, '$.clientId') AS cid, type, COUNT(*) AS n, MAX(created_at) AS last FROM events WHERE created_at >= ? GROUP BY cid, type").bind(new Date(Date.now() - 90 * 86400000).toISOString()).all(),
@@ -262,23 +307,41 @@ export async function crmState(env, isAdmin) {
       };
       return leadOut(r, { ...sig, ...score(sig, now) });
     }),
-    crm: { stages: LEAD_STAGES, types: LEAD_TYPES, transactionTypes: TRANSACTION_TYPES }
+    crm: { stages: LEAD_STAGES, types: LEAD_TYPES, transactionTypes: TRANSACTION_TYPES, contactTypes: CONTACT_TYPES }
   };
 }
 
-/* A visitor sends a form. Same email as an open lead: log it on that lead instead of making a duplicate. */
+/* Today's date in Las Vegas, as YYYY-MM-DD. */
+const vegasToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+
+/* A visitor sends a form. Same email as an open lead: log it on that lead instead of making a duplicate.
+   Repeat business: when that lead is resting (Closed, Past client or Lost), the inquiry reopens it at New,
+   tags it (Repeat client, or Returning lead for a lead that never closed) and sets a follow-up for today.
+   An archived client is restored the same way, so a client's whole history stays on one record. */
 export async function captureLead(env, payload, user, client) {
   const now = new Date().toISOString();
   const email = text(payload.email, 200).toLowerCase();
-  const existing = email ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
+  let existing = email ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
+  if (!existing && email) existing = await env.DB.prepare("SELECT * FROM leads WHERE lower(email) = ? AND archived = 1 AND contact_type = 'Client' ORDER BY submitted_at DESC").bind(email).first();
   const body = [payload.home && payload.home !== '—' ? 'About: ' + text(payload.home, 200) : '', text(payload.message, 2000)].filter(Boolean).join('\n');
   if (existing) {
-    await env.DB.batch([
+    const stmts = [
       env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), existing.id, 'inquiry', body || 'Sent another inquiry.', text(payload.source, 60), 'Website', now),
       env.DB.prepare('UPDATE leads SET updated_at = ?, phone = CASE WHEN phone IS NULL OR phone = \'\' THEN ? ELSE phone END, user_id = COALESCE(user_id, ?), client_id = COALESCE(client_id, ?) WHERE id = ?')
         .bind(now, text(payload.phone, 40), user ? user.id : null, client || null, existing.id)
-    ]);
-    return { id: existing.id, merged: true };
+    ];
+    const reopened = RESTING_STAGES.includes(existing.status) || !!existing.archived;
+    if (reopened) {
+      const isClient = existing.contact_type === 'Client';
+      const tags = cleanTags([...parse(existing.tags, []), isClient ? 'Repeat client' : 'Returning lead']);
+      const today = vegasToday();
+      stmts.push(env.DB.prepare("UPDATE leads SET status = 'New', archived = 0, tags = ?, next_follow_up = CASE WHEN next_follow_up IS NULL OR next_follow_up > ? THEN ? ELSE next_follow_up END, updated_at = ? WHERE id = ?")
+        .bind(JSON.stringify(tags), today, today, now, existing.id));
+      stmts.push(env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind('N-' + crypto.randomUUID(), existing.id, 'status', `${isClient ? 'Repeat client' : 'Returning lead'} sent a new inquiry: stage changed from ${existing.status} to New${existing.archived ? ' and restored from the archive' : ''}.`, 'New', 'Website', now));
+    }
+    await env.DB.batch(stmts);
+    return { id: existing.id, merged: true, reopened };
   }
   const id = await nextLeadId(env);
   const np = nameParts(payload);
@@ -341,7 +404,7 @@ async function leadDetail(env, id) {
  */
 async function setSpouse(env, id, spouseId, now) {
   const row = await env.DB.prepare('SELECT spouse_id FROM leads WHERE id = ?').bind(id).first();
-  if (!row) return 'That lead no longer exists.';
+  if (!row) return 'That contact no longer exists.';
   if (spouseId === id) return 'A lead cannot be their own spouse.';
   if ((row.spouse_id || '') === spouseId) return null;
   const clear = sid => sid ? env.DB.prepare('UPDATE leads SET spouse_id = NULL, updated_at = ? WHERE id = ? AND spouse_id = ?').bind(now, sid, id).run() : null;
@@ -400,7 +463,7 @@ export async function crmAction(env, ctx, action, payload) {
 
   if (action === 'lead.detail') {
     const d = await leadDetail(env, String(payload.id));
-    return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That contact no longer exists.' }, 404);
   }
   if (action === 'lead.create') {
     const np = nameParts(payload);
@@ -416,7 +479,7 @@ export async function crmAction(env, ctx, action, payload) {
     if (email) {
       const dupe = await env.DB.prepare("SELECT id FROM leads WHERE lower(email) = ? AND lower(TRIM(COALESCE(first_name, ''))) = ? AND lower(TRIM(COALESCE(last_name, ''))) = ?")
         .bind(email, String(np.first || '').trim().toLowerCase(), String(np.last || '').trim().toLowerCase()).first();
-      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A lead with this name and email already exists.', duplicateId: dupe.id }, 409);
+      if (dupe && !payload.allowDuplicate) return json({ ok: false, error: 'A contact with this name and email already exists.', duplicateId: dupe.id }, 409);
     }
     const id = await nextLeadId(env);
     await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, date_of_birth, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, tags, assigned_to, next_follow_up, profile, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
@@ -432,7 +495,7 @@ export async function crmAction(env, ctx, action, payload) {
   if (action === 'lead.update' || action === 'lead.status') {
     const id = String(payload.id);
     const before = await env.DB.prepare('SELECT status, archived FROM leads WHERE id = ?').bind(id).first();
-    if (!before) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    if (!before) return json({ ok: false, error: 'That contact no longer exists.' }, 404);
     const { sets, vals, changes } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
     if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
     if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
@@ -446,12 +509,12 @@ export async function crmAction(env, ctx, action, payload) {
     if (changes.includes('name')) await env.DB.prepare(`UPDATE leads SET ${NAME_FROM_PARTS_SQL} WHERE id = ?`).bind(id).run();
     const status = action === 'lead.status' ? payload.status : payload.status;
     if (status && LEAD_STAGES.includes(status) && status !== before.status) await addNote(env, id, 'status', `Stage changed from ${before.status} to ${status}.`, status, by, now);
-    if ('archived' in payload && !!payload.archived !== !!before.archived) await addNote(env, id, 'status', payload.archived ? 'Lead archived.' : 'Lead restored.', '', by, now);
+    if ('archived' in payload && !!payload.archived !== !!before.archived) await addNote(env, id, 'status', payload.archived ? 'Contact archived.' : 'Contact restored.', '', by, now);
     return json({ ok: true });
   }
   if (action === 'lead.bulk') {
     const ids = (Array.isArray(payload.ids) ? payload.ids : []).map(String).slice(0, 500);
-    if (!ids.length) return json({ ok: false, error: 'Select at least one lead.' }, 400);
+    if (!ids.length) return json({ ok: false, error: 'Select at least one contact.' }, 400);
     const stmts = [];
     for (const id of ids) {
       const row = await env.DB.prepare('SELECT status, tags FROM leads WHERE id = ?').bind(id).first();
@@ -493,9 +556,9 @@ export async function crmAction(env, ctx, action, payload) {
     const id = String(payload.id);
     // Closed homes take their names from the lead, so a lead with closings is archived, not deleted.
     const closings = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_homes WHERE lead_id = ?').bind(id).first().catch(() => null);
-    if (closings && closings.n) return json({ ok: false, error: `This lead has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the lead instead, so the closings keep their name.` }, 400);
+    if (closings && closings.n) return json({ ok: false, error: `This contact has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the contact instead, so the closings keep their name.` }, 400);
     const loans = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
-    if (loans && loans.n) return json({ ok: false, error: `This lead has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the lead instead, so the loans keep their name.` }, 400);
+    if (loans && loans.n) return json({ ok: false, error: `This contact has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the contact instead, so the loans keep their name.` }, 400);
     // Their spouse no longer points at a deleted lead.
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.batch([
@@ -510,7 +573,7 @@ export async function crmAction(env, ctx, action, payload) {
     const kind = NOTE_KINDS.includes(payload.kind) ? payload.kind : 'note';
     if (!text(payload.body)) return json({ ok: false, error: 'Write something to log.' }, 400);
     const exists = await env.DB.prepare('SELECT id FROM leads WHERE id = ?').bind(leadId).first();
-    if (!exists) return json({ ok: false, error: 'That lead no longer exists.' }, 404);
+    if (!exists) return json({ ok: false, error: 'That contact no longer exists.' }, 404);
     const id = await addNote(env, leadId, kind, payload.body, payload.outcome, by, now);
     const contact = ['call', 'email', 'text', 'meeting'].includes(kind);
     await env.DB.prepare(`UPDATE leads SET updated_at = ?${contact ? ', last_contacted_at = ?' : ''}${isDate(payload.nextFollowUp) ? ', next_follow_up = ?' : ''} WHERE id = ?`)
