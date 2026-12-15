@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   due_date TEXT,
   category TEXT,
   lead_id TEXT,              -- the contact (lead or client) this task is about
+  running_notes TEXT,        -- JSON list of { id, text, at, by, editedAt, editedBy }, oldest first
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

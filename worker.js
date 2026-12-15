@@ -69,7 +69,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
-    category TEXT, lead_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    category TEXT, lead_id TEXT, running_notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
@@ -184,6 +184,8 @@ async function migrate(env) {
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
+  // Running notes: a JSON list of { id, text, at, by, editedAt, editedBy }, oldest first.
+  if (!cols.results.some(c => c.name === 'running_notes')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN running_notes TEXT').run();
   await crmMigrate(env);
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
@@ -329,7 +331,10 @@ async function tasksContactMigrate(env) {
     .bind('once_tasks_contact_2026_12_15', JSON.stringify({ linkedByName: n(linked), keptInDescription: n(kept) }), 'One-time update: task Client column removed', now).run();
 }
 function taskOut(r) {
-  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), createdAt: r.created_at, updatedAt: r.updated_at };
+}
+function taskNotes(r) {
+  try { const a = JSON.parse(r && r.running_notes || '[]'); return Array.isArray(a) ? a.filter(n => n && n.id && n.text) : []; } catch { return []; }
 }
 function cleanTask(input, lists = {}, cur = {}) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
@@ -581,6 +586,27 @@ async function mutate(env, request, body) {
   if (action === 'dropdown.save' || action === 'dropdown.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     return dropdownAction(env, user, action, payload, auditLog);
+  }
+  /* Running notes on a task. Each note keeps the date and time it was entered (and who entered it);
+     an edit keeps that date and adds editedAt / editedBy. Saving the task itself never touches them. */
+  if (action === 'task.note.add' || action === 'task.note.edit' || action === 'task.note.delete') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(String(payload.id || '')).first();
+    if (!row) return json({ ok: false, error: 'That task no longer exists.' }, 404);
+    const notes = taskNotes(row), now = new Date().toISOString(), by = user.name || user.email || 'Admin';
+    const body = String(payload.text == null ? '' : payload.text).replace(/\r\n?/g, '\n').trim().slice(0, 2000);
+    if (action === 'task.note.add') {
+      if (!body) return json({ ok: false, error: 'Type a note first.' }, 400);
+      notes.push({ id: 'TN-' + crypto.randomUUID(), text: body, at: now, by });
+    } else {
+      const i = notes.findIndex(n => n.id === String(payload.noteId || ''));
+      if (i < 0) return json({ ok: false, error: 'That note no longer exists.' }, 404);
+      if (action === 'task.note.delete') notes.splice(i, 1);
+      else if (!body) return json({ ok: false, error: 'A note can’t be empty. Delete it instead.' }, 400);
+      else if (notes[i].text !== body) notes[i] = { ...notes[i], text: body, editedAt: now, editedBy: by };
+    }
+    await env.DB.prepare('UPDATE tasks SET running_notes = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(notes), now, row.id).run();
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(row.id).first()) });
   }
   if (action === 'task.delete') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
