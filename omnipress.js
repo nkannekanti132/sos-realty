@@ -486,7 +486,7 @@
   const chMoney=n=>n==null?'—':usd(n);
   const chDate=v=>v?new Date(v+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—';
   const chLeads=()=>(MockAPI.getLeads()||[]).slice().sort((a,b)=>String(a.lastName||a.name).localeCompare(String(b.lastName||b.name))||String(a.firstName).localeCompare(String(b.firstName)));
-  function chFiltered(){const q=A.chQ.toLowerCase();return MockAPI.getClosed().filter(c=>(!q||[c.id,c.firstName,c.lastName,c.address,c.builder,c.lender,c.leadId].join(' ').toLowerCase().includes(q))&&(!A.chYear||String(c.year)===A.chYear)&&(!A.chFin||c.financing===A.chFin));}
+  function chFiltered(){const q=A.chQ.toLowerCase();return MockAPI.getClosed().filter(c=>(!q||[c.id,c.firstName,c.lastName,c.address,c.builder,c.lender,c.leadId].join(' ').toLowerCase().includes(q))&&fMatch(A.chYear,c.year)&&fMatch(A.chFin,c.financing));}
   function chRows(){const ls=chFiltered(),all=MockAPI.getClosed(),vol=ls.reduce((t,c)=>t+(c.salePrice||0),0);
     const name=(c,k)=>c.leadMissing?`<span class="adm-muted" title="The linked lead no longer exists">Lead removed</span>`:`<button type="button" class="tk-lead ch-name" data-action="crm-open-task-lead" data-id="${esc(c.leadId)}" title="Open lead ${esc(c.leadId)}">${esc(c[k]||'—')}</button>`;
     return `<div class="ch-kpis"><div><span>CLOSINGS</span><b>${ls.length}</b>${ls.length<all.length?`<small>of ${all.length}</small>`:''}</div><div><span>TOTAL VOLUME</span><b>${usd(vol)}</b></div><div><span>AVERAGE PRICE</span><b>${ls.length?usd(Math.round(vol/ls.length)):'—'}</b></div><div><span>WITH A LOAN OR ASSUMPTION</span><b>${ls.filter(c=>c.financing!=='Cash').length}</b></div></div>
@@ -522,7 +522,7 @@
   function chBody(){return A.chView==='insights'?chStats():chRows();}
   function admClosed(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Closed homes are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const all=MockAPI.getClosed(),years=[...new Set(all.map(c=>c.year).filter(Boolean))].sort((a,b)=>b-a);
-    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
+    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}${BLANK_OPT(A[name])}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admClosedFilters" onsubmit="return false"><label class="adm-search"><input name="chQ" value="${esc(A.chQ)}" placeholder="Search name, address, builder, lender, lead ID…" aria-label="Search closed homes"></label>${sel('chYear','Any year',years)}${sel('chFin','Any financing',MockAPI.CLOSED_FINANCING)}<div class="adm-range cl-view" role="group" aria-label="Closed homes view">${[['list','List'],['insights','Insights']].map(([v,l])=>`<button type="button" data-action="ch-view" data-view="${v}" class="${(A.chView||'list')===v?'on':''}" aria-pressed="${(A.chView||'list')===v}">${l}</button>`).join('')}</div></form>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="ch-edit" data-id="new">+ Add closed home</button>${imButton('closed_homes')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_homes">Export CSV</button></div></div>
       ${imPanel('closed_homes')}${chForm()}<div id="chResults">${chBody()}</div>`;}
@@ -592,6 +592,10 @@
     if(res&&res.ok===false){err.hidden=false;err.textContent=res.error||'Not saved.';return;}
     const added=!d.id;A.rpEdit=null;feedback(added?`${d.name.trim()} added to Realtor partners.`:'Partner saved.');paint();}
   function rpInput(e){const el=e.target,ff=el.closest&&el.closest('#admPartnerFilters');if(!ff||!el.name)return false;if(A[el.name]===el.value)return true;A[el.name]=el.value;const r=$('#rpResults');if(r)r.innerHTML=rpRows();return true;}
+  /* Filters: "(Blank)" in a drop-down finds records where that field is empty. */
+  const BLANK='__blank__',BLANK_OPT=v=>`<option value="${BLANK}" ${v===BLANK?'selected':''}>(Blank)</option>`;
+  const isBlankVal=v=>v==null||(Array.isArray(v)?!v.length:String(v).trim()===''||String(v).trim()==='—');
+  const fMatch=(f,v)=>!f||(f===BLANK?isBlankVal(v):String(v??'')===String(f));
   /* ======================= Admin → Vendors: CPAs and Attorneys ======================= */
   const VD={cpa:{tab:'cpas',one:'CPA',many:'CPAs',spec:'Specialty (tax, 1031, bookkeeping…)'},attorney:{tab:'attorneys',one:'attorney',many:'Attorneys',spec:'Practice area (real estate, estate planning…)'}};
   const vdKind=()=>A.tab==='attorneys'?'attorney':'cpa';
@@ -653,7 +657,7 @@
     if(kind==='pct')return `<td data-sort="${v}" class="cl-num">${clPct(v)}</td>`;if(kind==='term')return `<td data-sort="${v}">${v} yr</td>`;if(kind==='num')return `<td data-sort="${v}">${v}</td>`;
     if(kind==='date')return `<td data-sort="${esc(v)}" class="cl-nowrap">${esc(chDate(v))}</td>`;if(kind==='email')return `<td><a href="mailto:${esc(v)}">${esc(v)}</a></td>`;
     return `<td${kind==='wide'?' class="cl-wide"':''}>${esc(v)}</td>`;}
-  function clFiltered(){const q=A.clQ.toLowerCase();return MockAPI.getClosedLoans().filter(c=>(!q||[c.id,c.firstName,c.lastName,c.leadId,c.internalLoanNo,c.externalLoanNo,c.address,c.city,c.lender,c.loanOfficer,c.company,c.realtor,c.builderName].join(' ').toLowerCase().includes(q))&&(!A.clYear||String(c.year)===A.clYear)&&(!A.clType||c.loanType===A.clType)&&(!A.clPurpose||c.loanPurpose===A.clPurpose)&&(!A.clLo||c.loanOfficer===A.clLo));}
+  function clFiltered(){const q=A.clQ.toLowerCase();return MockAPI.getClosedLoans().filter(c=>(!q||[c.id,c.firstName,c.lastName,c.leadId,c.internalLoanNo,c.externalLoanNo,c.address,c.city,c.lender,c.loanOfficer,c.company,c.realtor,c.builderName].join(' ').toLowerCase().includes(q))&&fMatch(A.clYear,c.year)&&fMatch(A.clType,c.loanType)&&fMatch(A.clPurpose,c.loanPurpose)&&fMatch(A.clLo,c.loanOfficer));}
   function clRows(){const ls=clFiltered(),all=MockAPI.getClosedLoans(),vol=ls.reduce((t,c)=>t+(c.loanAmount||0),0),rated=ls.filter(c=>c.interestRate!=null),ltvs=ls.filter(c=>c.ltv!=null);
     const name=(c,k)=>c.leadMissing?`<span class="adm-muted" title="The linked lead no longer exists">Lead removed</span>`:`<button type="button" class="tk-lead ch-name" data-action="crm-open-task-lead" data-id="${esc(c.leadId)}" title="Open lead ${esc(c.leadId)}">${esc(c[k]||'—')}</button>`;
     return `<div class="ch-kpis"><div><span>CLOSED LOANS</span><b>${ls.length}</b>${ls.length<all.length?`<small>of ${all.length}</small>`:''}</div><div><span>LOAN VOLUME</span><b>${usd(vol)}</b></div><div><span>AVERAGE RATE</span><b>${rated.length?clPct(rated.reduce((t,c)=>t+c.interestRate,0)/rated.length):'—'}</b></div><div><span>AVERAGE CURRENT LTV</span><b>${ltvs.length?clPct(Math.round(ltvs.reduce((t,c)=>t+c.ltv,0)/ltvs.length*10)/10):'—'}</b></div></div>
@@ -760,7 +764,7 @@
       </div><p class="adm-muted ch-note">Current LTV and Loan Amount fill each other in: type either one. The 1st, 2nd and 3rd year interest rates are worked out from the interest rate and the buydown. For a purchase, a blank down payment is filled in as sale price minus loan amount. Saving moves the lead’s stage to Closed.</p><div class="crm-form-foot"><button class="adm-mini">${cur?'Save changes':'Add closed loan'}</button></div></form>`;}
   function admLoans(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Closed loans are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const all=MockAPI.getClosedLoans(),years=[...new Set(all.map(c=>c.year).filter(Boolean))].sort((a,b)=>b-a),los=[...new Set(all.map(c=>c.loanOfficer).filter(Boolean))].sort();
-    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
+    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}${BLANK_OPT(A[name])}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admLoanFilters" onsubmit="return false"><label class="adm-search"><input name="clQ" value="${esc(A.clQ)}" placeholder="Search name, loan number, address, lender, officer, realtor…" aria-label="Search closed loans"></label>${sel('clYear','Any year',years)}${sel('clType','Any loan type',MockAPI.LOAN_TYPES)}${sel('clPurpose','Any purpose',MockAPI.LOAN_PURPOSES)}${los.length?sel('clLo','Any officer',los):''}<div class="adm-range cl-view" role="group" aria-label="Closed loans view">${[['list','List'],['insights','Insights']].map(([v,l])=>`<button type="button" data-action="cl-view" data-view="${v}" class="${(A.clView||'list')===v?'on':''}" aria-pressed="${(A.clView||'list')===v}">${l}</button>`).join('')}</div></form>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="cl-edit" data-id="new">+ Add closed loan</button>${imButton('closed_loans')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_loans">Export CSV</button><button type="button" class="adm-link danger crm-wipe-btn" data-action="cl-wipe">Delete all closed loans</button></div></div>
       ${A.clWipe?clWipePanel():''}${imPanel('closed_loans')}${clForm()}<div id="clResults">${clBody()}</div>`;}
@@ -822,7 +826,7 @@
   const cpNum=v=>{const s=String(v??'').replace(/[$,%\s]/g,'');return s===''||isNaN(+s)?null:+s;};
   const cpR2=n=>Math.round(n*100)/100,cpR3=n=>Math.round(n*1000)/1000;
   const cpSt=s=>!s?'—':`<span class="gr-st ${/^(Received|Paid)$/.test(s)?'':/^On Hold$/.test(s)?'bad':/^Partially/.test(s)?'test':'skip'}">${esc(s)}</span>`;
-  function cpFiltered(){const q=A.cpQ.toLowerCase();return MockAPI.getPayments().filter(p=>(!q||[p.closedHomeId,p.firstName,p.lastName,p.address,p.leadId,p.janaComments,p.neethaComments].join(' ').toLowerCase().includes(q))&&(!A.cpYear||String(p.closeDate).slice(0,4)===A.cpYear)&&(!A.cpJana||p.janaStatus===A.cpJana)&&(!A.cpNeetha||p.neethaStatus===A.cpNeetha));}
+  function cpFiltered(){const q=A.cpQ.toLowerCase();return MockAPI.getPayments().filter(p=>(!q||[p.closedHomeId,p.firstName,p.lastName,p.address,p.leadId,p.janaComments,p.neethaComments].join(' ').toLowerCase().includes(q))&&fMatch(A.cpYear,p.closeDate?String(p.closeDate).slice(0,4):'')&&fMatch(A.cpJana,p.janaStatus)&&fMatch(A.cpNeetha,p.neethaStatus));}
   function cpRows(){const ls=cpFiltered(),all=MockAPI.getPayments(),sum=k=>ls.reduce((t,p)=>t+(p[k]||0),0);
     const name=(p,k)=>p.homeMissing?`<span class="adm-muted">Closed home removed</span>`:`<button type="button" class="tk-lead ch-name" data-action="crm-open-task-lead" data-id="${esc(p.leadId)}" title="Open lead ${esc(p.leadId)}">${esc(p[k]||'—')}</button>`;
     const m=(v)=>`<td data-sort="${v??''}" class="cl-num">${cpMoney(v)}</td>`,pc=(v)=>`<td data-sort="${v??''}" class="cl-num">${cpPct(v)}</td>`,tx=v=>`<td class="cp-note">${v?esc(v):'—'}</td>`;
@@ -850,7 +854,7 @@
       </div><p class="adm-muted ch-note">Enter either the $ or the % and the other fills in. Gross, Incentive and Net % are of the purchase price; Neetha % is of the Net Commission. Net Commission is worked out as Gross less Incentive and can\u2019t be edited. After Tax Amount is Net Commission less Tax %.</p><div class="crm-form-foot"><button class="adm-mini">${cur?'Save changes':'Add payment'}</button></div></form>`;}
   function admPayments(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Payments are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const years=[...new Set(MockAPI.getPayments().map(p=>String(p.closeDate).slice(0,4)).filter(Boolean))].sort().reverse();
-    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
+    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}${BLANK_OPT(A[name])}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admPayFilters" onsubmit="return false"><label class="adm-search"><input name="cpQ" value="${esc(A.cpQ)}" placeholder="Search closed home ID, name, address, comments…" aria-label="Search payments"></label>${sel('cpYear','Any year',years)}${sel('cpJana','Jana status',MockAPI.JANA_STATUSES)}${sel('cpNeetha','Neetha status',MockAPI.NEETHA_STATUSES)}</form>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="cp-edit" data-id="new">+ Add payment</button>${imButton('home_payments')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_home_payments">Export CSV</button></div></div>
       ${imPanel('home_payments')}${cpForm()}<div id="cpResults">${cpRows()}</div>`;}
@@ -891,7 +895,7 @@
     ['brokerComp','Broker Comp (-)','m'],['thirdParty','3rd Party Services (-)','m'],['tvFee','Tri Valley Processing Fee (-)','cm'],['adminFee','Admin Fee (W2) (-)','cm'],['finalComp','Final Compensation','cm'],
     ['creditPaidBy','Credit Report Paid By','in'],['appraisalPaidBy','Appraisal Paid By','in'],['creditReportFee','Credit Report Fee (+)','m'],['appraisalFee','Appraisal Fee (+)','m'],['voeFee','VOE (+)','m'],['borrowerProcessingFee','Processing Fee Paid by Borrower (+)','m'],['reimbursement','Final Reimbursement','cm'],
     ['janaStatus','Jana Payment Status','st'],['janaComments','Jana Payment Comments','note'],['netPct','Net %','cp'],['afterTax','After Tax Amount','cm'],['paymentPct','% of Payment','p'],['neethaPayment','Neetha Payment','cm'],['neethaStatus','Neetha Payment Status','st'],['neethaDate','Neetha Pay Date','d'],['neethaComments','Neetha Payment Comments','note']];
-  function lpFiltered(){const q=A.lpQ.toLowerCase();return MockAPI.getLoanPayments().filter(p=>(!q||[p.closedLoanId,p.firstName,p.lastName,p.address,p.leadId,p.janaComments,p.neethaComments].join(' ').toLowerCase().includes(q))&&(!A.lpYear||String(p.closingDate).slice(0,4)===A.lpYear)&&(!A.lpChannel||p.channel===A.lpChannel)&&(!A.lpJana||p.janaStatus===A.lpJana)&&(!A.lpNeetha||p.neethaStatus===A.lpNeetha));}
+  function lpFiltered(){const q=A.lpQ.toLowerCase();return MockAPI.getLoanPayments().filter(p=>(!q||[p.closedLoanId,p.firstName,p.lastName,p.address,p.leadId,p.janaComments,p.neethaComments].join(' ').toLowerCase().includes(q))&&fMatch(A.lpYear,p.closingDate?String(p.closingDate).slice(0,4):'')&&fMatch(A.lpChannel,p.channel)&&fMatch(A.lpJana,p.janaStatus)&&fMatch(A.lpNeetha,p.neethaStatus));}
   function lpCell(p,[k,,kind]){const v=p[k],calc=kind[0]==='c'?' lp-calc':'';
     if(kind==='m'||kind==='cm')return `<td data-sort="${v??''}" class="cl-num${calc}">${v==null?'—':cpMoney(v)}</td>`;
     if(kind==='p'||kind==='cp')return `<td data-sort="${v??''}" class="cl-num${calc}">${cpPct(v)}</td>`;
@@ -927,7 +931,7 @@
     f.querySelectorAll('[data-calc]').forEach(i=>{const k=i.dataset.calc,v=c[k];i.value=k==='netPct'?v+'%':cpMoney(v);});}
   function admLoanPayments(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Loan payments are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const years=[...new Set(MockAPI.getLoanPayments().map(p=>String(p.closingDate).slice(0,4)).filter(Boolean))].sort().reverse();
-    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
+    const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name])===String(x)?'selected':''}>${esc(x)}</option>`).join('')}${BLANK_OPT(A[name])}</select>`;
     return `<div class="crm-top"><form class="adm-filters crm-filters" id="admLoanPayFilters" onsubmit="return false"><label class="adm-search"><input name="lpQ" value="${esc(A.lpQ)}" placeholder="Search closed loan ID, name, address, comments…" aria-label="Search loan payments"></label>${sel('lpYear','Any year',years)}${sel('lpChannel','Any channel',MockAPI.LP_CHANNELS)}${sel('lpJana','Jana status',MockAPI.LP_STATUSES)}${sel('lpNeetha','Neetha status',MockAPI.LP_STATUSES)}</form>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="lp-edit" data-id="new">+ Add loan payment</button>${imButton('loan_payments')}<button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="closed_loan_payments">Export CSV</button></div></div>
       ${imPanel('loan_payments')}${lpForm()}<div id="lpResults">${lpRows()}</div>`;}
@@ -1631,7 +1635,7 @@
   const CRM_ST={'New':'#3a6ea5','Contacted':'#6b5bd2','Nurturing':'#c9a24e','Touring':'#d0782a','Under contract':'#1f7a52','Closed':'#0a1830','Lost':'#9aa1ad'};
   const crmOpenLead=l=>!l.archived&&!['Closed','Lost'].includes(l.status);
   function crmFiltered(){const q=A.crmQ.toLowerCase();
-    const ls=crmAll().filter(l=>(A.crmShow==='all'||(A.crmShow==='archived'?l.archived:!l.archived))&&(!q||[l.id,l.name,l.middleName,crmSpouse(l)?.name,l.email,l.phone,l.message,l.home,l.referredBy,(l.tags||[]).join(' ')].join(' ').toLowerCase().includes(q))&&(!A.crmStage||l.status===A.crmStage)&&(!A.crmType||l.type===A.crmType)&&(!A.crmTxn||(A.crmTxn==='none'?!l.transactionType:l.transactionType===A.crmTxn))&&(!A.crmSrc||l.source===A.crmSrc)&&(!A.crmTag||(l.tags||[]).includes(A.crmTag))&&(!A.crmHeat||l.heat===A.crmHeat)&&(!A.crmOwner||(A.crmOwner==='none'?!l.assignedTo:l.assignedTo===A.crmOwner))&&(!C.star||l.starred));
+    const ls=crmAll().filter(l=>(A.crmShow==='all'||(A.crmShow==='archived'?l.archived:!l.archived))&&(!q||[l.id,l.name,l.middleName,crmSpouse(l)?.name,l.email,l.phone,l.message,l.home,l.referredBy,(l.tags||[]).join(' ')].join(' ').toLowerCase().includes(q))&&(!A.crmStage||l.status===A.crmStage)&&fMatch(A.crmType,l.type)&&(!A.crmTxn||(A.crmTxn==='none'?!l.transactionType:l.transactionType===A.crmTxn))&&fMatch(A.crmSrc,l.source)&&(!A.crmTag||(A.crmTag===BLANK?!(l.tags||[]).length:(l.tags||[]).includes(A.crmTag)))&&fMatch(A.crmHeat,l.heat)&&(!A.crmOwner||(A.crmOwner==='none'?!l.assignedTo:l.assignedTo===A.crmOwner))&&(!C.star||l.starred));
     const by={activity:(a,b)=>String(b.lastActivity||'').localeCompare(String(a.lastActivity||'')),newest:(a,b)=>String(b.submittedAt).localeCompare(String(a.submittedAt)),score:(a,b)=>(b.score||0)-(a.score||0),name:(a,b)=>String(a.name||a.email).localeCompare(String(b.name||b.email)),follow:(a,b)=>(a.nextFollowUp||'9999').localeCompare(b.nextFollowUp||'9999')};
     return ls.sort(by[A.crmSort]||by.activity);}
 
@@ -1703,11 +1707,11 @@
 
   /* ---------- Lead list ---------- */
   function crmList(){const all=crmAll(),ls=crmFiltered(),uniq=k=>[...new Set(all.map(k).flat().filter(Boolean))].sort(),sel=C.sel;
-    const o=(name,label,list,fmt=x=>x)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(v=>`<option value="${esc(v)}" ${A[name]===v?'selected':''}>${esc(fmt(v))}</option>`).join('')}</select>`;
+    const o=(name,label,list,fmt=x=>x)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(v=>`<option value="${esc(v)}" ${A[name]===v?'selected':''}>${esc(fmt(v))}</option>`).join('')}${name==='crmStage'?'':BLANK_OPT(A[name])}</select>`;
     const allPicked=ls.length&&ls.every(l=>sel.has(l.id));
     return `<form class="adm-filters crm-filters" id="admLeadFilters"><label class="adm-search"><input name="crmQ" value="${esc(A.crmQ)}" placeholder="Search name, email, phone, tag…" aria-label="Search leads"></label>
-        ${o('crmStage','Any stage',MockAPI.LEAD_STATUSES)}${o('crmType','Any type',MockAPI.LEAD_TYPES)}<select name="crmTxn" aria-label="Transaction type"><option value="">Any transaction</option>${MockAPI.TRANSACTION_TYPES.map(v=>`<option ${A.crmTxn===v?'selected':''}>${esc(v)}</option>`).join('')}<option value="none" ${A.crmTxn==='none'?'selected':''}>Not set</option></select>${o('crmHeat','Any score',['Hot','Warm','Cold'])}${o('crmSrc','Any source',uniq(l=>l.source),v=>v.replace(/-/g,' '))}${o('crmTag','Any tag',uniq(l=>l.tags||[]))}
-        <select name="crmOwner" aria-label="Assigned to"><option value="">Anyone</option><option value="none" ${A.crmOwner==='none'?'selected':''}>Unassigned</option>${crmOwners().map(v=>`<option ${A.crmOwner===v?'selected':''}>${esc(v)}</option>`).join('')}</select>
+        ${o('crmStage','Any stage',MockAPI.LEAD_STATUSES)}${o('crmType','Any type',MockAPI.LEAD_TYPES)}<select name="crmTxn" aria-label="Transaction type"><option value="">Any transaction</option>${MockAPI.TRANSACTION_TYPES.map(v=>`<option ${A.crmTxn===v?'selected':''}>${esc(v)}</option>`).join('')}<option value="none" ${A.crmTxn==='none'?'selected':''}>(Blank)</option></select>${o('crmHeat','Any score',['Hot','Warm','Cold'])}${o('crmSrc','Any source',uniq(l=>l.source),v=>v.replace(/-/g,' '))}${o('crmTag','Any tag',uniq(l=>l.tags||[]))}
+        <select name="crmOwner" aria-label="Assigned to"><option value="">Anyone</option><option value="none" ${A.crmOwner==='none'?'selected':''}>(Blank) Unassigned</option>${crmOwners().map(v=>`<option ${A.crmOwner===v?'selected':''}>${esc(v)}</option>`).join('')}</select>
         <select name="crmShow" aria-label="Show"><option value="active" ${A.crmShow==='active'?'selected':''}>Active leads</option><option value="archived" ${A.crmShow==='archived'?'selected':''}>Archived</option><option value="all" ${A.crmShow==='all'?'selected':''}>All leads</option></select>
         <select name="crmSort" aria-label="Sort"><option value="activity" ${A.crmSort==='activity'?'selected':''}>Recent activity</option><option value="newest" ${A.crmSort==='newest'?'selected':''}>Newest</option><option value="score" ${A.crmSort==='score'?'selected':''}>Highest score</option><option value="follow" ${A.crmSort==='follow'?'selected':''}>Follow-up date</option><option value="name" ${A.crmSort==='name'?'selected':''}>Name</option></select>
         <button type="button" class="crm-star-filter ${C.star?'on':''}" data-action="crm-star-filter" aria-pressed="${C.star}" title="Starred only">★</button>
@@ -1919,7 +1923,7 @@
       return `<tr class="tk-group${shut?' shut':''}"><td colspan="11"><button type="button" data-action="adm-task-group" data-group="${esc(name)}" aria-expanded="${!shut}"><span class="tk-caret" aria-hidden="true">▾</span><b>${esc(name)}</b><small>${ts.length} ${ts.length===1?'task':'tasks'} · ${open} open${late?` · <em>${late} overdue</em>`:''}</small></button></td></tr>${shut?'':ts.map(row).join('')}`;}).join('');}
   function admTasks(){const all=MockAPI.getTasks(),q=A.taskQ.toLowerCase(),L=taskLists(),me=MockAPI.currentUser();
     const leadOf=t=>t.leadId?(MockAPI.getLeads()||[]).find(l=>l.id===t.leadId):null;
-    const ls=all.filter(t=>(!q||[t.task,t.description,t.owner,t.subOwner,t.category,t.client,leadOf(t)?.name].join(' ').toLowerCase().includes(q))&&(!A.taskLead||(A.taskLead==='linked'?!!t.leadId:A.taskLead==='none'?!t.leadId:t.leadId===A.taskLead))&&(A.taskSt===''||(A.taskSt==='open'?t.status!=='Done':A.taskSt==='overdue'?taskOverdue(t):t.status===A.taskSt))&&(!A.taskPri||t.priority===A.taskPri)&&(!A.taskOwner||t.owner===A.taskOwner)&&(!A.taskCat||t.category===A.taskCat))
+    const ls=all.filter(t=>(!q||[t.task,t.description,t.owner,t.subOwner,t.category,t.client,leadOf(t)?.name].join(' ').toLowerCase().includes(q))&&(!A.taskLead||(A.taskLead==='linked'?!!t.leadId:A.taskLead==='none'?!t.leadId:t.leadId===A.taskLead))&&(A.taskSt===''||(A.taskSt==='open'?t.status!=='Done':A.taskSt==='overdue'?taskOverdue(t):t.status===A.taskSt))&&fMatch(A.taskPri,t.priority)&&fMatch(A.taskOwner,t.owner)&&fMatch(A.taskCat,t.category))
       .sort((a,b)=>(a.status==='Done')-(b.status==='Done')||(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||MockAPI.TASK_PRIORITIES.indexOf(a.priority)-MockAPI.TASK_PRIORITIES.indexOf(b.priority));
     const sel=(name,label,list,extra='')=>`<select name="${name}" aria-label="${label}">${extra}${list.map(([v,l])=>`<option value="${esc(v)}" ${A[name]===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
     const counts=[['open','Open',all.filter(t=>t.status!=='Done').length],['overdue','Overdue',all.filter(taskOverdue).length],...MockAPI.TASK_STATUSES.map(s=>[s,s,all.filter(t=>t.status===s).length])];
@@ -1929,9 +1933,9 @@
         <td data-sort="${esc(t.dueDate||'')}">${taskDue(t)}</td><td>${esc(t.category||'—')}</td><td data-sort="${esc(String(leadOf(t)?.name||t.client||'').toLowerCase())}">${leadOf(t)?`<button type="button" class="tk-lead" data-action="crm-open-task-lead" data-id="${esc(t.leadId)}" title="Open this lead in the CRM"><span>Lead</span>${esc(leadOf(t).name||leadOf(t).email)}</button>`:esc(t.client||'—')}</td><td class="adm-edit-col"><button type="button" class="adm-mini" data-action="adm-task-edit" data-id="${open?'':esc(t.id)}">${open?'Close':'Edit'}</button></td></tr>${open?taskForm(t):''}`;};
     return `<form class="adm-filters" id="admTaskFilters"><label class="adm-search"><input name="taskQ" value="${esc(A.taskQ)}" placeholder="Search task, description, owner, client…" aria-label="Search tasks"></label>
       ${sel('taskSt','Status',[['','Any status'],['open','Open (not done)'],['overdue','Overdue'],...MockAPI.TASK_STATUSES.map(s=>[s,s])])}
-      ${sel('taskPri','Priority',[['','Any priority'],...MockAPI.TASK_PRIORITIES.map(s=>[s,'Priority '+s])])}
-      ${sel('taskOwner','Owner',[['','Any owner'],...L.owners.map(s=>[s,s])])}
-      ${sel('taskCat','Category',[['','Any category'],...L.cats.map(s=>[s,s])])}
+      ${sel('taskPri','Priority',[['','Any priority'],...MockAPI.TASK_PRIORITIES.map(s=>[s,'Priority '+s]),[BLANK,'(Blank)']])}
+      ${sel('taskOwner','Owner',[['','Any owner'],...L.owners.map(s=>[s,s]),[BLANK,'(Blank)']])}
+      ${sel('taskCat','Category',[['','Any category'],...L.cats.map(s=>[s,s]),[BLANK,'(Blank)']])}
       ${sel('taskLead','Lead',[['','Any lead'],['linked','Linked to a lead'],['none','Not linked'],...[...new Set(all.map(t=>t.leadId).filter(Boolean))].map(id=>[id,'Lead: '+((MockAPI.getLeads()||[]).find(l=>l.id===id)?.name||id)])])}
       <div class="adm-range tk-view" role="group" aria-label="Task view">${[['full','Full view'],['group','Group by category']].map(([v,l])=>`<button type="button" data-action="adm-task-view" data-view="${v}" class="${A.taskView===v?'on':''}" aria-pressed="${A.taskView===v}">${l}</button>`).join('')}</div>${A.taskView==='group'?`<span class="tk-fold"><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="shut">Collapse all</button><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="open">Expand all</button></span>`:''}<button type="button" class="adm-mini" data-action="adm-task-edit" data-id="new">+ Add task</button><button type="button" class="adm-link" data-action="im-open" data-kind="tasks">Import</button><button type="button" class="adm-link" data-action="adm-export" data-coll="tasks">Export CSV</button></form>${imPanel('tasks')}
       <div class="adm-pipeline">${counts.map(([v,l,n])=>`<button data-action="adm-task-filter" data-st="${A.taskSt===v?'':esc(v)}" class="${A.taskSt===v?'on':''}${v==='overdue'&&n?' late':''}"><b>${n}</b>${esc(l)}</button>`).join('')}</div>
@@ -2229,8 +2233,45 @@
         const d=p.data.filter(l=>l!==from);let i=d.indexOf(th.dataset.col);if(i<0)return;if(after)i++;d.splice(i,0,from);from=null;tblSaveCols(key,{order:d,hidden:[...p.hidden]});tblRelayout(table,key);});});
     table.addEventListener('pointerdown',e=>{table._grip=!!e.target.closest('.col-grip');});
     table.addEventListener('pointerup',()=>{table._grip=false;});}
+  /* A filter box under every column heading (all admin tables except Price changes, which has its own).
+     Type text to match; "blank" finds empty cells, "not blank" the rest; "0" finds zeros; numbers and dates
+     also take >, <, >=, <=, = and ranges (100-200, 2026-01-01..2026-06-30). Kept while the page is open. */
+  TBL.filt=TBL.filt||{};
+  const TF_BLANK=/^\(?(blank|blanks|empty)\)?$/i,TF_NOTBLANK=/^(not\s*blank|!blank|non[-\s]?blank|not\s*empty)$/i;
+  const tfIsBlank=t=>/^(|—|–|-|n\/a|none)$/i.test(String(t).trim());
+  function tfNum(cell,text){const ds=cell.dataset.sort;if(ds!=null&&ds!==''&&!isNaN(Number(ds)))return Number(ds);
+    const t=String(text).replace(/[−–]/g,'-').replace(/[$,%\s]/g,'');return /^-?\d+(\.\d+)?$/.test(t)?Number(t):null;}
+  function tfMatch(f,cell){f=String(f||'').trim();if(!f)return true;const text=cell.innerText.replace(/\s+/g,' ').trim();
+    if(TF_BLANK.test(f))return tfIsBlank(text);
+    if(TF_NOTBLANK.test(f))return !tfIsBlank(text);
+    const num=tfNum(cell,text),g=f.replace(/[$,%\s]/g,'').replace(/[−–]/g,'-');
+    if(/^=?0(\.0+)?$/.test(g))return num===0;
+    const ds=String(cell.dataset.sort||''),date=/^\d{4}-\d{2}-\d{2}/.test(ds)?ds.slice(0,10):/^\d{4}-\d{2}-\d{2}/.test(text)?text.slice(0,10):'';
+    const D='(\\d{4}-\\d{2}(?:-\\d{2})?)',N='(-?\\d+(?:\\.\\d+)?)';let m;
+    if(date){if((m=f.match(new RegExp('^'+D+'\\s*(?:\\.\\.|to)\\s*'+D+'$','i'))))return date>=m[1]&&date.slice(0,m[2].length)<=m[2];
+      if((m=f.match(new RegExp('^(>=|<=|>|<|=)\\s*'+D+'$')))){const x=m[2],w=date.slice(0,x.length);return m[1]==='>'?w>x:m[1]==='<'?w<x:m[1]==='>='?w>=x:m[1]==='<='?w<=x:w===x;}}
+    if((m=g.match(new RegExp('^'+N+'(?:-|to|\\.\\.)'+N+'$','i'))))return num!=null&&num>=Math.min(+m[1],+m[2])&&num<=Math.max(+m[1],+m[2]);
+    if((m=g.match(new RegExp('^(>=|<=|>|<|=)'+N+'$'))))return num!=null&&(m[1]==='>'?num>+m[2]:m[1]==='<'?num<+m[2]:m[1]==='>='?num>=+m[2]:m[1]==='<='?num<=+m[2]:num===+m[2]);
+    if(/^-?\d+(\.\d+)?$/.test(g)&&num!=null&&String(num).includes(g))return true;
+    return text.toLowerCase().includes(f.toLowerCase());}
+  function tfRow(table,key){if(table.classList.contains('pc-table')||table.tHead.rows.length>1)return;const labels=tblLabels(table);
+    if(labels.filter(l=>!l.startsWith('#')).length<2)return;const f=TBL.filt[key]||{};
+    const tr=document.createElement('tr');tr.className='tbl-frow';
+    tr.innerHTML=labels.map(l=>l.startsWith('#')?'<td></td>':`<td><input data-tf="${esc(l)}" value="${esc(f[l]||'')}" placeholder="Filter" aria-label="Filter ${esc(l)}" autocomplete="off" title="Type text, blank, not blank, 0, >100, 100-200 or >2026-01-01"></td>`).join('');
+    table.tHead.appendChild(tr);
+    tr.addEventListener('input',e=>{const el=e.target.closest('[data-tf]');if(!el)return;e.stopPropagation();const k=tblKey(table);TBL.filt[k]=TBL.filt[k]||{};
+      if(el.value.trim())TBL.filt[k][el.dataset.tf]=el.value;else delete TBL.filt[k][el.dataset.tf];tfApply(table,k);});
+    tr.addEventListener('change',e=>e.stopPropagation());tr.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});}
+  function tfApply(table,key){const f=TBL.filt[key]||{},act=Object.entries(f).filter(([,v])=>String(v).trim());const ths=[...table.tHead.rows[0].cells],n=ths.length;
+    const idx=act.map(([l,v])=>[ths.findIndex(th=>th.dataset.col===l),v]).filter(([i])=>i>=0);let shown=0,total=0;
+    [...table.tBodies[0].rows].forEach(r=>{if(r.cells.length!==n){r.classList.toggle('tf-hide',!!idx.length&&!r.querySelector('form'));return;}total++;const ok=idx.every(([i,v])=>tfMatch(v,r.cells[i]));r.classList.toggle('tf-hide',!ok);if(ok)shown++;});
+    const host=table.closest('.adm-table-wrap')||table;let note=host.parentNode&&host.parentNode.querySelector('.tf-note[data-for="'+CSS.escape(key)+'"]');
+    if(!idx.length){if(note)note.remove();return;}
+    if(!note){note=document.createElement('div');note.className='tf-note';note.dataset.for=key;host.parentNode.insertBefore(note,host);}
+    note.innerHTML=`<b>${shown.toLocaleString()}</b> of ${total.toLocaleString()} rows match the column filters. <button type="button" class="adm-link">Clear column filters</button>`;
+    note.querySelector('button').onclick=e=>{e.stopPropagation();delete TBL.filt[key];table.tHead.querySelectorAll('[data-tf]').forEach(x=>{x.value='';});tfApply(table,key);};}
   function tblEnhance(table){if(table.dataset.enh||!table.tHead||!table.tBodies[0])return;table.dataset.enh='1';
-    const key=tblKey(table);tblApplyLayout(table,key);const ths=[...table.tHead.rows[0].cells];
+    const key=tblKey(table);tfRow(table,key);tblApplyLayout(table,key);const ths=[...table.tHead.rows[0].cells];
     [...table.tBodies[0].rows].forEach((r,i)=>{r.dataset.tblOrig=i;});
     ths.forEach((th,i)=>{
       const label=th.textContent.trim(),interactive=th.querySelector('input,button,select,a');
@@ -2252,7 +2293,8 @@
       g.addEventListener('dblclick',e=>{e.stopPropagation();try{localStorage.removeItem('sos-colw:'+key);}catch{}ths.forEach(x=>{x.style.width='';});table.style.width='';table.classList.remove('is-resized');});});
     tblApplyWidths(table,tblWidths(key));
     tblDrag(table,key);
-    const st=TBL.sort[key];if(st){const i=tblSortIndex(table,st);if(i>=0)tblSort(table,i,st.dir);}}
+    const st=TBL.sort[key];if(st){const i=tblSortIndex(table,st);if(i>=0)tblSort(table,i,st.dir);}
+    tfApply(table,key);}
   const tblScan=()=>document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}

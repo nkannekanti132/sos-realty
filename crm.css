@@ -409,3 +409,10 @@
 .pc-count b{color:#0a1830}
 .pc-table thead tr.pc-frow td{padding:4px 6px;background:#faf7f0;border-bottom:1px solid #e6dcc4;position:static}
 .pc-table thead tr.pc-frow input,.pc-table thead tr.pc-frow select{width:100%;min-width:70px;box-sizing:border-box;padding:4px 6px;font-size:12.5px;border:1px solid #d9cfb8;border-radius:6px;background:#fff}
+/* Column filters on admin tables */
+.adm-table thead tr.tbl-frow td{padding:4px 6px;background:#faf7f0;border-bottom:1px solid #e6dcc4}
+.adm-table thead tr.tbl-frow input{width:100%;min-width:60px;box-sizing:border-box;padding:4px 6px;font:400 12.5px 'DM Sans',sans-serif;border:1px solid #d9cfb8;border-radius:6px;background:#fff;color:#0a1830}
+.adm-table thead tr.tbl-frow input:not(:placeholder-shown){border-color:#c9a557;background:#fffaf0}
+.adm-table tr.tf-hide{display:none}
+.tf-note{margin:0 0 8px;font-size:13.5px;color:#4a4334}
+.tf-note b{color:#0a1830}
