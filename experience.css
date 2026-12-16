@@ -1181,3 +1181,4 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 /* Task editor: the repeating-task hint shows only when Frequency is not One-time (the first choice) */
 .tk-repeat-hint{display:block;margin-top:4px;font-weight:400;font-size:12px;line-height:1.4}
 .adm-edit:has(select[name="frequency"] option:first-child:checked) .tk-repeat-hint{display:none}
+.tk-table .adm-edit-col{white-space:nowrap}
