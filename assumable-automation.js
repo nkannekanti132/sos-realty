@@ -1151,6 +1151,21 @@ function catalogFilter(params) {
   if (minBeds > 0) parts.push('BedroomsTotal ge ' + minBeds);
   if (minBaths > 0) parts.push('BathroomsTotalInteger ge ' + minBaths);
   if (days > 0) parts.push('DaysOnMarket le ' + days);
+  // "More filters": living area, lot (acres), year built, garage, stories, HOA and home type.
+  const num = k => { const v = Number(params.get(k)); return Number.isFinite(v) && v > 0 ? v : 0; };
+  [['minSqft', 'LivingArea ge '], ['maxSqft', 'LivingArea le '], ['minLot', 'LotSizeAcres ge '], ['maxLot', 'LotSizeAcres le '],
+    ['minYear', 'YearBuilt ge '], ['maxYear', 'YearBuilt le '], ['garage', 'GarageSpaces ge ']]
+    .forEach(([k, expr]) => { const v = num(k); if (v) parts.push(expr + v); });
+  const stories = num('stories');
+  if (stories === 1) parts.push('Stories eq 1');
+  else if (stories >= 2) parts.push('Stories ge 2');
+  const hoa = params.get('hoa');
+  if (hoa === 'yes') parts.push('AssociationFee gt 0');
+  else if (hoa === 'no') parts.push('(AssociationFee eq null or AssociationFee eq 0)');
+  const type = params.get('type');
+  if (type === 'Townhome') parts.push("PropertySubType eq 'Townhouse'");
+  else if (type === 'Condo') parts.push("PropertySubType eq 'Condominium'");
+  else if (type === 'House') parts.push("PropertySubType ne 'Townhouse' and PropertySubType ne 'Condominium'");
   return parts.join(' and ');
 }
 

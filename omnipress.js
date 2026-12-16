@@ -57,9 +57,12 @@
   const marketStatus=()=>state.route==='sold'?'Sold':((state.filters||{}).status||'');
   const marketDays=()=>{const f=state.filters||{};return state.route==='new-listings'&&!f.days?'7':(f.days||'');};
   const marketOpen=()=>state.route==='open-houses'||!!(state.filters||{}).openOnly;
-  const marketKey=()=>{const f=state.filters||{};return JSON.stringify({route:state.route,open:marketOpen(),page:state.page||1,sort:state.sort||'',city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays()});};
+  /* "More filters" the MLS can apply on its side (size, lot, year, garage, stories, HOA, type). Sent with every live search. */
+  const MARKET_MORE=['minSqft','maxSqft','minLot','maxLot','minYear','maxYear','garage','stories','hoa','type'];
+  function marketMore(){const f=state.filters||{},o={};MARKET_MORE.forEach(k=>{if(f[k])o[k]=String(f[k]);});return o;}
+  const marketKey=()=>{const f=state.filters||{};return JSON.stringify({route:state.route,open:marketOpen(),page:state.page||1,sort:state.sort||'',city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays(),...marketMore()});};
   function marketQuery(){const f=state.filters||{},page=state.page||1,q=new URLSearchParams({browse:'1',top:String(MARKET_PAGE),skip:String((page-1)*MARKET_PAGE)});
-    const bag={city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays()};
+    const bag={city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays(),...marketMore()};
     Object.entries(bag).forEach(([k,v])=>{if(v)q.set(k,v);});if(marketOpen())q.set('open','1');if(state.sort)q.set('sort',state.sort);return q;}
   async function ensureMarket(){if(!DataPorts.liveFeed)return;const key=marketKey();if(state.market&&state.market.key===key)return;const seq=state.marketSeq=(state.marketSeq||0)+1;
     let next={key,total:0,homes:[],error:true};
@@ -248,7 +251,7 @@
   }
   function swapFinderResults(html){const cur=root?.querySelector('.hf-results');if(!cur)return false;const wrap=document.createElement('div');wrap.innerHTML=html;const next=wrap.querySelector('.hf-results');if(!next)return false;cur.replaceWith(next);return true;}
   let lmap=null,markers={},pinLayer=null,pinsFitted=null;
-  const pinKey=()=>{const f=state.filters||{};return JSON.stringify({route:state.route,open:marketOpen(),city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays()});};
+  const pinKey=()=>{const f=state.filters||{};return JSON.stringify({route:state.route,open:marketOpen(),city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays(),...marketMore()});};
   const mapShowsAll=()=>{const s=marketStatus();return !!DataPorts.liveFeed&&s!=='Sold'&&s!=='any';};
   const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),lng=Number(h.latlng[1]);return lat>35.2&&lat<36.8&&lng<-114.2&&lng>-115.9;};
   function pinQuery(skip){const q=marketQuery();q.delete('skip');q.set('pins','1');q.set('top','1000');q.set('skip',String(skip));return q;}
