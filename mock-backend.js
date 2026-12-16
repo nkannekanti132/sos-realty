@@ -211,7 +211,7 @@
     TASK_PRIORITIES,TASK_FREQUENCIES,TASK_STATUSES,TASK_CATEGORIES,TASK_OWNERS,
     /* Tasks are admin-only. The Worker sends them only to an admin session and rejects edits from anyone else. */
     getTasks(){return remote.on&&remote.session?.role==='admin'?remote.tasks:[];},
-    async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);return res;},
+    async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);if(res.next&&!remote.tasks.some(t=>t.id===res.next.id))remote.tasks.push(res.next);return res;},
     /* Running notes: add / edit / delete one note; the server stamps the date and time. */
     async taskNote(kind,payload){if(!remote.on)return offline;const res=await mutate('task.note.'+kind,payload);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;return res;},
     async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});if(!res||res.ok===false)await pull();return res;},

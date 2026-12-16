@@ -69,7 +69,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
-    category TEXT, lead_id TEXT, running_notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    category TEXT, lead_id TEXT, running_notes TEXT, next_task_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
@@ -186,6 +186,8 @@ async function migrate(env) {
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
   // Running notes: a JSON list of { id, text, at, by, editedAt, editedBy }, oldest first.
   if (!cols.results.some(c => c.name === 'running_notes')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN running_notes TEXT').run();
+  // Repeating tasks: the task made when this one was completed, so marking it Done twice never makes two.
+  if (!cols.results.some(c => c.name === 'next_task_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN next_task_id TEXT').run();
   await crmMigrate(env);
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
@@ -330,8 +332,56 @@ async function tasksContactMigrate(env) {
   await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
     .bind('once_tasks_contact_2026_12_15', JSON.stringify({ linkedByName: n(linked), keptInDescription: n(kept) }), 'One-time update: task Client column removed', now).run();
 }
+/* Repeating (period) tasks. Every repeating task has a due date (today if none was given) and its name ends with
+   the period that date falls in, after " — ":
+     Daily "Dec 15, 2026" · Weekly "Week of Dec 14, 2026" (Monday) · Semi-monthly "Dec 1–15, 2026" / "Dec 16–31, 2026"
+     Monthly "Dec 2026" · Quarterly "Q4 2026" · Yearly "2026"
+   Marking one Done keeps it as the record for that period and creates the next one: same details and contact,
+   status back to the first status, no running notes, due one period later (moved on past any periods already
+   gone, so the new task is never overdue the day it is made). */
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PERIOD_SUFFIX = / — (?:(?:Week of )?[A-Z][a-z]{2} \d{1,2}(?:–\d{1,2})?, \d{4}|[A-Z][a-z]{2} \d{4}|Q[1-4] \d{4}|\d{4})$/;
+const ymd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const isoDay = d => d.toISOString().slice(0, 10);
+const monthEnd = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const vegasDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+export function taskPeriodLabel(freq, due) {
+  if (!due || freq === 'One-time') return '';
+  const d = ymd(due), y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate(), mon = MONTH_ABBR[m];
+  if (freq === 'Daily') return `${mon} ${day}, ${y}`;
+  if (freq === 'Weekly') { const w = new Date(d); w.setUTCDate(day - ((d.getUTCDay() + 6) % 7)); return `Week of ${MONTH_ABBR[w.getUTCMonth()]} ${w.getUTCDate()}, ${w.getUTCFullYear()}`; }
+  if (freq === 'Semi-monthly') return day <= 15 ? `${mon} 1–15, ${y}` : `${mon} 16–${monthEnd(y, m)}, ${y}`;
+  if (freq === 'Monthly') return `${mon} ${y}`;
+  if (freq === 'Quarterly') return `Q${Math.floor(m / 3) + 1} ${y}`;
+  if (freq === 'Yearly') return String(y);
+  return '';
+}
+export function taskWithPeriod(name, freq, due) {
+  const base = String(name || '').replace(PERIOD_SUFFIX, '').trim(), label = taskPeriodLabel(freq, due);
+  return label ? `${base} — ${label}` : base;
+}
+const addMonths = (d, n) => {
+  const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate(), last = day === monthEnd(y, m);
+  const t = new Date(Date.UTC(y, m + n, 1)), ty = t.getUTCFullYear(), tm = t.getUTCMonth();
+  return new Date(Date.UTC(ty, tm, last ? monthEnd(ty, tm) : Math.min(day, monthEnd(ty, tm))));
+};
+function nextDue(freq, due) {
+  const d = ymd(due), y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
+  if (freq === 'Daily') return isoDay(new Date(d.getTime() + 864e5));
+  if (freq === 'Weekly') return isoDay(new Date(d.getTime() + 7 * 864e5));
+  if (freq === 'Semi-monthly') return day <= 15 ? isoDay(new Date(Date.UTC(y, m, Math.min(day + 15, monthEnd(y, m))))) : isoDay(new Date(Date.UTC(y, m + 1, Math.max(1, day - 15))));
+  if (freq === 'Monthly') return isoDay(addMonths(d, 1));
+  if (freq === 'Quarterly') return isoDay(addMonths(d, 3));
+  if (freq === 'Yearly') return isoDay(addMonths(d, 12));
+  return '';
+}
+export function nextTaskDue(freq, due, today = vegasDay()) {
+  let n = nextDue(freq, due);
+  for (let i = 0; n && n < today && i < 1000; i++) n = nextDue(freq, n);
+  return n;
+}
 function taskOut(r) {
-  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), nextTaskId: r.next_task_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
 }
 function taskNotes(r) {
   try { const a = JSON.parse(r && r.running_notes || '[]'); return Array.isArray(a) ? a.filter(n => n && n.id && n.text) : []; } catch { return []; }
@@ -532,13 +582,31 @@ async function mutate(env, request, body) {
   if (action === 'task.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const cur = payload.id ? await env.DB.prepare('SELECT priority, status, category FROM tasks WHERE id = ?').bind(String(payload.id)).first() : null;
-    const t = cleanTask(payload, await getDropdowns(env), cur || {});
+    const lists = await getDropdowns(env);
+    const t = cleanTask(payload, lists, cur || {});
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
+    // Repeating tasks always have a due date, and their name ends with that date's period.
+    const repeats = t.frequency !== 'One-time';
+    if (repeats && !t.dueDate) t.dueDate = vegasDay();
+    t.task = taskWithPeriod(t.task, t.frequency, repeats ? t.dueDate : '').slice(0, 500);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
     await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
-    return json({ ok: true, task: taskOut(row) });
+    // Completed a repeating task: make the next one (once — next_task_id remembers it).
+    let next = null;
+    const done = row.status === 'Done' && (!cur || cur.status !== 'Done');
+    if (repeats && done && !(row.next_task_id && await env.DB.prepare('SELECT id FROM tasks WHERE id = ?').bind(row.next_task_id).first())) {
+      const due = nextTaskDue(row.frequency, row.due_date || vegasDay());
+      const nid = 'T-' + crypto.randomUUID(), firstStatus = (lists['task.status'] || TASK_STATUSES).find(s => s !== 'Done') || 'Not started';
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(nid, taskWithPeriod(row.task, row.frequency, due).slice(0, 500), row.owner, row.sub_owner, row.priority, row.frequency, firstStatus, due, row.category, row.lead_id, row.description, now, now),
+        env.DB.prepare('UPDATE tasks SET next_task_id = ? WHERE id = ?').bind(nid, id)
+      ]);
+      next = taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(nid).first());
+    }
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first()), next });
   }
   /* QA only: copy assumable-for-review and turnkey-rental rows (taken from Production) into this database, so QA
      can be tested with realistic data. Refused on any other site, so it can never write into Production. */

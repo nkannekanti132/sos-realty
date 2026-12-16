@@ -1920,6 +1920,7 @@
      pinned to its left edge, and bring the table back to its left edge, so opening a task never hides its left side. */
   function taskFormFit(){const f=$('#admTaskForm'),w=f?.closest('.adm-table-wrap');if(!f||!w)return;w.scrollLeft=0;f.style.width=Math.max(320,w.clientWidth-32)+'px';}
   window.addEventListener('resize',()=>{if(A.tab==='tasks'&&A.taskEdit)taskFormFit();});
+  const fmtDay=s=>{if(!s)return '';const d=new Date(s+'T12:00:00');return isNaN(d)?s:d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
   async function taskNoteAdd(f){const inp=f.elements.note,text=String(inp.value||'').trim();if(!text){inp.focus();return;}f.querySelector('button').disabled=true;const res=await MockAPI.taskNote('add',{id:f.dataset.task,text});if(!res||res.ok===false){f.querySelector('button').disabled=false;feedback(res&&res.error||'The database is not connected.');return;}paintAdm();feedback('Note added.');}
   const openTasks=()=>MockAPI.getTasks().filter(t=>t.status!=='Done');
   function taskLists(){const tasks=MockAPI.getTasks(),users=MockAPI.getUsers(),uniq=a=>[...new Set(a.map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
@@ -1933,7 +1934,7 @@
         ${field('priority','Priority (1 = most urgent)',`<select>${opt(MockAPI.dd('task.priority',t.priority),t.priority||(MockAPI.TASK_PRIORITIES.includes('3')?'3':MockAPI.TASK_PRIORITIES[0]))}</select>`)}
         ${field('frequency','Frequency',`<select>${opt(MockAPI.TASK_FREQUENCIES,t.frequency||'One-time')}</select>`)}
         ${field('status','Status',`<select>${opt(MockAPI.dd('task.status',t.status),t.status||MockAPI.TASK_STATUSES[0])}</select>`)}
-        ${field('dueDate','Due date',`<input type="date" value="${esc(t.dueDate||'')}">`)}
+        ${field('dueDate','Due date',`<input type="date" value="${esc(t.dueDate||'')}"><small class="adm-muted tk-repeat-hint">Repeating tasks need a due date (today if left empty). The name gets the period added, e.g. “— Dec 2026”, and marking it Done adds the next one.</small>`)}
         ${field('category','Category',`<select><option value="">—</option>${opt(MockAPI.dd('task.category',t.category),t.category||'')}</select>`)}
         ${field('leadId','Contact',`<select><option value="">Not linked to a contact</option>${(MockAPI.getLeads()||[]).filter(l=>!l.archived||l.id===t.leadId).sort((a,b)=>String(a.name||a.email).localeCompare(String(b.name||b.email))).map(l=>`<option value="${esc(l.id)}" ${l.id===t.leadId?'selected':''}>${esc(l.name||l.email||l.id)}${l.name&&l.email?' · '+esc(l.email):''}${l.contactType==='Client'?' · Client':''}</option>`).join('')}</select>`)}</div></fieldset>
       ${taskNotesEdit(t)}
@@ -2450,7 +2451,7 @@
     if(e.target.closest('[data-flag-form]')){A.cfgDirty.add(e.target.closest('[data-flag-form]').dataset.flagForm);e.target.removeAttribute('aria-invalid');return true;}
     const tmf=e.target.closest('#cfgTestMail');if(tmf){const t=A.testMail||(A.testMail={});const n=e.target.name;t[n]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(n==='kind'&&e.type==='change')paint();return true;}
     const rf=e.target.closest('#admReviewFilters,#admCfgFilters');if(rf){if(e.type==='change'&&e.target.type==='text'||A[e.target.name]===e.target.value)return true;A[e.target.name]=e.target.value;paint();const el=$(`#${rf.id} [name="${e.target.name}"]`);el?.focus();if(el?.setSelectionRange&&el.type==='text')el.setSelectionRange(el.value.length,el.value.length);return true;}
-if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks().find(x=>x.id===e.target.dataset.taskStatus);if(task)MockAPI.saveTask({...task,status:e.target.value}).then(res=>{paintAdm();feedback(res&&res.ok===false?res.error:`Marked ${e.target.value.toLowerCase()}.`);});return true;}
+if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks().find(x=>x.id===e.target.dataset.taskStatus);if(task)MockAPI.saveTask({...task,status:e.target.value}).then(res=>{paintAdm();feedback(res&&res.ok===false?res.error:res&&res.next?`Marked done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`:`Marked ${e.target.value.toLowerCase()}.`);});return true;}
     const f=e.target.closest('#admListFilters,#admLeadFilters,#admUserFilters,#admTaskFilters');
     // The search box already updated on typing; its change event (fired when it loses focus, e.g. on a click on Edit) must not redraw the table under the click.
     if(f&&e.type==='change'&&e.target.name==='q'&&A[e.target.name]===e.target.value)return true;
@@ -2473,7 +2474,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
       const before=(MockAPI.getTasks().find(x=>x.id===res.task.id)||res.task).runningNotes||[];
       for(const [noteId,text] of noteEdits){const n=before.find(x=>x.id===noteId);if(!n||n.text===text)continue;const r=await MockAPI.taskNote(text?'edit':'delete',{id:res.task.id,noteId,text});if(r&&r.ok===false){feedback(r.error);return true;}}
       if(newNote){const r=await MockAPI.taskNote('add',{id:res.task.id,text:newNote});if(r&&r.ok===false){feedback(r.error);return true;}}
-      const added=!f.dataset.id;A.taskEdit=null;paintAdm();feedback(added?'Task added.':'Task saved.');return true;}
+      const added=!f.dataset.id;A.taskEdit=null;paintAdm();feedback(res.next?`Task done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`:added?'Task added.':'Task saved.');return true;}
     if(f.id!=='admEditForm')return false;const d=new FormData(f),id=/^\d+$/.test(f.dataset.id)?Number(f.dataset.id):f.dataset.id,customValues={};MockAPI.customFields().forEach(field=>{customValues[field.id]=d.get('cf-'+field.id);});
     const price=f.elements.downPayment?.dataset.price,termM=termValue(f,'loanTerm');
     if(d.has('assumable')&&termM&&(Number(termM)<1||Number(termM)>480)){feedback('Balance loan term must be between 1 month and 40 years.');f.elements.loanTermY?.focus();return true;}

@@ -1178,3 +1178,6 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .tk-notes-edit>p,.tk-notes-edit>small{grid-column:1/-1;margin:0}
 .tk-note-edit{margin:0;min-width:0}
 .studio-overlay .adm-edit .tk-note-edit textarea{min-height:0;height:auto;padding:8px 10px;font-size:14px;line-height:1.45;resize:vertical}
+/* Task editor: the repeating-task hint shows only when Frequency is not One-time (the first choice) */
+.tk-repeat-hint{display:block;margin-top:4px;font-weight:400;font-size:12px;line-height:1.4}
+.adm-edit:has(select[name="frequency"] option:first-child:checked) .tk-repeat-hint{display:none}
