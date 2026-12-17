@@ -429,3 +429,15 @@
 /* Task boxes for open tasks missing a due date, category or owner */
 .adm-pipeline button.miss{border-style:dashed;border-color:#cdbf9c}
 .adm-pipeline button.miss.on{border-style:solid}
+/* Contact screen: customizable layout */
+.crm-lead-body{position:relative}
+.w-bar{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 10px;font-size:13.5px}
+.crm-lead-body .crm-lead-main,.crm-lead-body .crm-lead-aside{min-height:60px}
+.crm-panel.w-edit{outline:2px dashed #c9a557;outline-offset:2px;cursor:grab}
+.crm-panel.w-edit.w-hidden{opacity:.45}
+.crm-panel.w-dragging{opacity:.35}
+.w-tools{display:flex;align-items:center;gap:4px;margin:-4px 0 8px;padding:4px 6px;background:#fbf6ea;border-radius:8px}
+.w-tools .w-grip{cursor:grab;color:#8a6d2c;font-weight:700;letter-spacing:-2px;margin-right:6px}
+.w-tools button{border:1px solid #e0d3b0;background:#fff;border-radius:6px;padding:2px 8px;font-size:12.5px;cursor:pointer}
+.w-tools .w-hide{margin-left:auto}
+.crm-lead-body.w-on .crm-lead-main,.crm-lead-body.w-on .crm-lead-aside{outline:1px dashed #e0d3b0}

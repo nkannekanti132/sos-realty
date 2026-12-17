@@ -257,6 +257,9 @@ async function readState(env, request) {
   // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
   let adminMenu = null;
   if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_menu'").first(); adminMenu = r ? JSON.parse(r.value) : null; } catch { adminMenu = null; } }
+  // Contact screen layout (which panel sits where, and which are hidden), shared by all admins.
+  let crmLayout = null;
+  if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'crm_layout'").first(); crmLayout = r ? JSON.parse(r.value) : null; } catch { crmLayout = null; } }
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
@@ -294,6 +297,7 @@ async function readState(env, request) {
     closedLoans,
     dropdowns,
     adminMenu,
+    crmLayout,
     greetings,
     closedPayments,
     loanPayments,
@@ -640,6 +644,16 @@ async function mutate(env, request, body) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const res = await priceChanges(env);
     return json(res, res.ok ? 200 : 502);
+  }
+  if (action === 'crmlayout.save' || action === 'crmlayout.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (action === 'crmlayout.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'crm_layout'").run(); return json({ ok: true }); }
+    const ids = v => (Array.isArray(v) ? v : []).map(x => String(x).slice(0, 40)).filter(x => /^[a-z0-9-]{1,40}$/.test(x)).slice(0, 40);
+    const lay = payload && payload.layout || {};
+    const layout = { left: ids(lay.left), right: ids(lay.right), hidden: ids(lay.hidden) };
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('crm_layout', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+      .bind(JSON.stringify(layout), user ? user.name : 'Admin', new Date().toISOString()).run();
+    return json({ ok: true, layout });
   }
   if (action === 'adminmenu.save' || action === 'adminmenu.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);

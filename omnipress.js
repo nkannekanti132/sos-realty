@@ -1794,6 +1794,45 @@
           ${d.related.length?`<h4>Other records with this email</h4><ul class="crm-plain">${d.related.map(r=>`<li><button type="button" class="adm-link" data-action="crm-open" data-id="${esc(r.id)}">${esc(r.id)}</button> · ${esc(r.status)} · ${esc(crmDate(r.submittedAt))}</li>`).join('')}</ul>`:''}</section>
       </aside></div>`;}
 
+  /* Contact screen layout: Customize layout lets an admin drag panels (within or across the two columns), move them with
+     arrows, hide or show them, and reset. Saved in the database for all admins (setting crm_layout). Panels are known by
+     their titles; a panel added later shows up in its usual column. */
+  const crmWid=p=>{const h=p.querySelector(':scope>header h3');return String(h?h.textContent:'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'panel';};
+  function crmLayoutNow(body){const ids=c=>c?[...c.children].filter(e=>e.dataset.w).map(e=>e.dataset.w):[];
+    return {left:ids(body.querySelector('.crm-lead-main')),right:ids(body.querySelector('.crm-lead-aside')),hidden:[...body.querySelectorAll('[data-w].w-hidden')].map(e=>e.dataset.w)};}
+  function crmLayoutApply(body){body.dataset.lay='1';const L=body.querySelector('.crm-lead-main'),R=body.querySelector('.crm-lead-aside');if(!L||!R)return;
+    const panels=[...L.children,...R.children].filter(e=>e.classList.contains('crm-panel'));panels.forEach(p=>{p.dataset.w=crmWid(p);});
+    const homeCol=new Map(panels.map(p=>[p.dataset.w,p.parentNode]));
+    const lay=MockAPI.getCrmLayout&&MockAPI.getCrmLayout(),by=new Map(panels.map(p=>[p.dataset.w,p]));
+    if(lay){[['left',L],['right',R]].forEach(([k,col])=>(lay[k]||[]).forEach(id=>{const p=by.get(id);if(p){col.appendChild(p);by.delete(id);}}));
+      by.forEach((p,id)=>homeCol.get(id).appendChild(p));}
+    const hidden=new Set(lay&&lay.hidden||[]),edit=!!C.layEdit;
+    panels.forEach(p=>{const h=hidden.has(p.dataset.w);p.classList.toggle('w-hidden',h);p.hidden=h&&!edit;p.classList.toggle('w-edit',edit);p.draggable=edit;
+      p.querySelector(':scope>.w-tools')?.remove();
+      if(edit){const t=document.createElement('div');t.className='w-tools';t.innerHTML=`<span class="w-grip" title="Drag to move">⋮⋮</span><button type="button" data-w-move="left" title="Move to the left column" aria-label="Move left">←</button><button type="button" data-w-move="up" title="Move up" aria-label="Move up">↑</button><button type="button" data-w-move="down" title="Move down" aria-label="Move down">↓</button><button type="button" data-w-move="right" title="Move to the right column" aria-label="Move right">→</button><button type="button" data-w-move="hide" class="w-hide">${h?'Show':'Hide'}</button>`;p.prepend(t);}});
+    // Toolbar
+    body.querySelector(':scope>.w-bar')?.remove();const bar=document.createElement('div');bar.className='w-bar';
+    const nh=panels.filter(p=>p.classList.contains('w-hidden')).length;
+    bar.innerHTML=edit?`<b>Customize layout</b><span class="adm-muted">Drag a panel by its ⋮⋮ grip, or use the arrows. Hidden panels show faded here; click Show to bring one back.</span><button type="button" class="adm-mini" data-w-act="done">Done</button><button type="button" class="adm-link" data-w-act="reset">Reset to standard layout</button><span class="w-saved adm-muted" aria-live="polite"></span>`
+      :`<button type="button" class="adm-link" data-w-act="edit">⚙ Customize layout</button>${nh?`<span class="adm-muted">${nh} panel${nh===1?'':'s'} hidden</span>`:''}`;
+    body.prepend(bar);
+    if(body.dataset.wired)return;body.dataset.wired='1';
+    const save=async()=>{const lay=crmLayoutNow(body),n=body.querySelector('.w-saved');if(n)n.textContent='Saving…';const res=await MockAPI.saveCrmLayout(lay);const m=body.querySelector('.w-saved');if(m)m.textContent=res&&res.ok===false?(res.error||'Not saved.'):'Saved for all admins.';};
+    body.addEventListener('click',async e=>{const a=e.target.closest('[data-w-act]'),m=e.target.closest('[data-w-move]');if(!a&&!m)return;e.preventDefault();e.stopPropagation();
+      if(a){const act=a.dataset.wAct;if(act==='edit'){C.layEdit=true;crmLayoutApply(body);}else if(act==='done'){C.layEdit=false;crmLayoutApply(body);}
+        else if(act==='reset'){if(!confirm('Put the contact screen back to the standard layout for all admins?'))return;await MockAPI.resetCrmLayout();C.layEdit=false;paint();}return;}
+      const p=m.closest('[data-w]'),col=p.parentNode,how=m.dataset.wMove;
+      if(how==='up'&&p.previousElementSibling)col.insertBefore(p,p.previousElementSibling);
+      else if(how==='down'&&p.nextElementSibling)col.insertBefore(p.nextElementSibling,p);
+      else if(how==='left')L.appendChild(p);else if(how==='right')R.appendChild(p);
+      else if(how==='hide'){const h=!p.classList.contains('w-hidden');p.classList.toggle('w-hidden',h);m.textContent=h?'Show':'Hide';}
+      p.scrollIntoView({block:'nearest',behavior:'smooth'});await save();});
+    let drag=null;
+    body.addEventListener('dragstart',e=>{const p=e.target.closest&&e.target.closest('[data-w].w-edit');if(!p||e.target!==p)return;drag=p;p.classList.add('w-dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',p.dataset.w);}catch{}});
+    body.addEventListener('dragover',e=>{if(!drag)return;const col=e.target.closest('.crm-lead-main,.crm-lead-aside');if(!col)return;e.preventDefault();
+      const after=[...col.children].filter(x=>x.dataset.w&&x!==drag).find(x=>{const r=x.getBoundingClientRect();return e.clientY<r.top+r.height/2;});
+      if(after)col.insertBefore(drag,after);else col.appendChild(drag);});
+    body.addEventListener('dragend',async()=>{if(!drag)return;drag.classList.remove('w-dragging');drag=null;await save();});}
   function admLeads(){if(MockAPI.getLeads()==null||DataPorts.mode!=='database')return `<p class="crm-empty big">The CRM needs the database. Start the site with the local server and sign in as an admin.</p>`;
     return crmNav()+(C.lead?crmLeadPage():C.view==='pipeline'?crmPipeline():C.view==='list'?crmList():crmDashboard());}
 
@@ -2353,7 +2392,7 @@
     box.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const first=[...sel.options].find(o=>o.value&&!keep.has(o.value));if(first&&sel.value!==first.value){sel.value=first.value;sel.dispatchEvent(new Event('change',{bubbles:true}));}}});}
   const autoGrow=el=>{if(!el||!el.isConnected||!el.offsetParent)return;el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';};
   document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('textarea[data-autogrow]'))autoGrow(e.target);},true);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
