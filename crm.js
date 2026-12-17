@@ -50,7 +50,7 @@ export async function nextLeadId(env) {
 }
 
 /* Tables that store a lead's ID, so renumbering keeps every link. */
-const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['leads', 'spouse_id']];
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['leads', 'spouse_id']];
 
 /* One time (Dec 11, 2026, at the owner's request): renumber every lead L-0001, L-0002, … in the order they
    were added (submitted date, then insert order), updating every table that links to a lead, all in one
@@ -536,7 +536,8 @@ export async function crmAction(env, ctx, action, payload) {
      unlinked; website accounts are not touched. 'lead.deleteAll' with confirm: 'DELETE' does it; without,
      it only reports what would happen. */
   if (action === 'lead.deleteAll') {
-    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+    // Lost Clients rows take their names from the lead too. (A database made before Lost Clients has the table: it is created at start-up.)
+    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM lost_loans WHERE lead_id IS NOT NULL';
     const one = sql => env.DB.prepare(sql).first().then(r => Number(r && r.n) || 0);
     const total = await one('SELECT COUNT(*) AS n FROM leads');
     const kept = await one(`SELECT COUNT(*) AS n FROM leads WHERE id IN (${keepSql})`);
@@ -559,6 +560,8 @@ export async function crmAction(env, ctx, action, payload) {
     if (closings && closings.n) return json({ ok: false, error: `This contact has ${closings.n} closed home${closings.n === 1 ? '' : 's'}. Archive the contact instead, so the closings keep their name.` }, 400);
     const loans = await env.DB.prepare('SELECT COUNT(*) AS n FROM closed_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
     if (loans && loans.n) return json({ ok: false, error: `This contact has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the contact instead, so the loans keep their name.` }, 400);
+    const lost = await env.DB.prepare('SELECT COUNT(*) AS n FROM lost_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
+    if (lost && lost.n) return json({ ok: false, error: `This contact has ${lost.n} lost loan${lost.n === 1 ? '' : 's'} in Lost Clients. Delete ${lost.n === 1 ? 'it' : 'them'} first, or archive the contact.` }, 400);
     // Their spouse no longer points at a deleted lead.
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.batch([

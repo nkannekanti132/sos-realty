@@ -162,7 +162,7 @@ function clean(d, lists = {}, cur = {}) {
 }
 
 /* One field: { v } or { error }. Money may be typed with $, commas and cents (rounded to whole dollars). */
-function check(kind, key, raw, name, extra, maxDate) {
+export function check(kind, key, raw, name, extra, maxDate) {
     let v = null;
     if (kind === 'text') v = key === 'buydown' ? fixBuydown(text(raw, extra)) : text(raw, extra);
     else if (!raw) v = NUMERIC.has(kind) ? null : '';

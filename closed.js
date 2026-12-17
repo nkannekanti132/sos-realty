@@ -1,7 +1,7 @@
 import { nextLeadId, syncClients } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
-import { buydownRates } from './closed-loans.js';
+import { buydownRates, LOAN_TYPES } from './closed-loans.js';
 /**
  * Closed Homes: one row per closed transaction, linked to a lead by the lead's
  * unique ID (leads.id). First and last name are always read from the linked
@@ -25,6 +25,10 @@ export const CLOSED_RESET_TABLES = ['closed_homes'];
 export async function closedMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(closed_homes)').all()).results.map(c => c.name);
   if (cols.length && !cols.includes('new_construction')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN new_construction TEXT').run();
+  // Refi Opportunities (Dec 2026): the loan type and an estimated balance, both optional, so a home's refi
+  // numbers can use real figures instead of the defaults.
+  if (cols.length && !cols.includes('loan_type')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN loan_type TEXT').run();
+  if (cols.length && !cols.includes('est_balance')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN est_balance INTEGER').run();
 }
 
 const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
@@ -38,6 +42,7 @@ const closedOut = r => ({
   side: r.side || '', newConstruction: r.new_construction || '', builder: r.builder || '', salePrice: r.sale_price != null ? Number(r.sale_price) : null, address: r.address || '',
   financing: r.financing || '', noteRate: r.note_rate != null ? Number(r.note_rate) : null, buydown: r.buydown || '',
   loanTerm: r.loan_term != null ? Number(r.loan_term) : null, rateType: r.rate_type || '', lender: r.lender || '',
+  loanType: r.loan_type || '', estBalance: r.est_balance != null ? Number(r.est_balance) : null,
   closeDate: r.close_date || '', year: r.close_date ? Number(String(r.close_date).slice(0, 4)) : null, updatedAt: r.updated_at,
   // 1st–4th year rates: note rate minus the buydown for each year (worked out, not stored).
   ...(([rate1, rate2, rate3, rate4]) => ({ rate1, rate2, rate3, rate4 }))(buydownRates(r.note_rate, r.buydown))
@@ -93,9 +98,21 @@ function clean(d, lists = {}, cur = {}) {
     rateType = fromList('home.rateType', CLOSED_RATE_TYPES, 'rateType');
     if (!rateType && !imported) return { error: 'Choose Fixed or ARM.' };
   }
+  // Loan type and estimated balance (for Refi Opportunities). Sent only by the Closed Homes form; otherwise the saved values stay.
+  let loanType = null, estBalance = null;
+  if ('loanType' in d) {
+    // Same list as Closed Loans (Admin → Dropdowns → Loan Type).
+    loanType = listValue(lists['loan.loanType'] || LOAN_TYPES, d.loanType, cur.loanType) || '';
+    if (text(d.loanType) && !loanType && !imported) return { error: 'Choose a loan type from the list.' };
+  }
+  if ('estBalance' in d) {
+    const b = String(d.estBalance == null ? '' : d.estBalance).replace(/[$,\s]/g, '');
+    if (b && !/^\d{1,9}(\.\d{1,2})?$/.test(b)) { if (!imported) return { error: 'Estimated balance must be a dollar amount, like 410000.' }; }
+    else estBalance = b ? Math.round(Number(b)) : '';
+  }
   // A cash purchase has no loan, so loan details are cleared.
-  if (financing === 'Cash') { rate = null; term = null; rateType = ''; buydown = ''; lender = ''; }
-  return { row: { side, newConstruction, builder: text(d.builder, 120), salePrice, address, financing, rate, buydown, term, rateType, lender, close } };
+  if (financing === 'Cash') { rate = null; term = null; rateType = ''; buydown = ''; lender = ''; loanType = ''; estBalance = ''; }
+  return { row: { side, newConstruction, builder: text(d.builder, 120), salePrice, address, financing, rate, buydown, term, rateType, lender, close, loanType, estBalance } };
 }
 
 const typeForSide = side => side === 'Seller' ? 'Seller' : side === 'Both' ? 'Buyer & seller' : 'Buyer';
@@ -118,8 +135,8 @@ export async function closedAction(env, ctx, action, payload) {
 
   const d = payload || {};
   const lists = await getDropdowns(env);
-  const old = d.id ? await env.DB.prepare('SELECT financing, new_construction, rate_type FROM closed_homes WHERE id = ?').bind(String(d.id)).first() : null;
-  const c = clean(d, lists, old ? { financing: old.financing, newConstruction: old.new_construction, rateType: old.rate_type } : {});
+  const old = d.id ? await env.DB.prepare('SELECT financing, new_construction, rate_type, loan_type FROM closed_homes WHERE id = ?').bind(String(d.id)).first() : null;
+  const c = clean(d, lists, old ? { financing: old.financing, newConstruction: old.new_construction, rateType: old.rate_type, loanType: old.loan_type } : {});
   if (c.error) return json({ ok: false, error: c.error }, 400);
   const r = c.row;
   const stmts = [];
@@ -144,12 +161,16 @@ export async function closedAction(env, ctx, action, payload) {
   }
 
   const id = d.id ? String(d.id) : await nextRecordId(env, 'closed_homes');
-  stmts.push(env.DB.prepare(`INSERT INTO closed_homes (id, lead_id, side, new_construction, builder, sale_price, address, financing, note_rate, buydown, loan_term, rate_type, lender, close_date, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${d.id ? `
+  // loan_type / est_balance: null = not sent (keep the saved value), '' = cleared.
+  const keepOr = v => (v === null ? null : v === '' ? null : v), sent = v => (v === null ? 0 : 1);
+  stmts.push(env.DB.prepare(`INSERT INTO closed_homes (id, lead_id, side, new_construction, builder, sale_price, address, financing, note_rate, buydown, loan_term, rate_type, lender, close_date, loan_type, est_balance, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${d.id ? `
     ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, side = COALESCE(excluded.side, closed_homes.side), new_construction = excluded.new_construction, builder = excluded.builder, sale_price = excluded.sale_price,
       address = excluded.address, financing = excluded.financing, note_rate = excluded.note_rate, buydown = excluded.buydown, loan_term = excluded.loan_term,
-      rate_type = excluded.rate_type, lender = excluded.lender, close_date = excluded.close_date, updated_at = excluded.updated_at` : ''}`)
-    .bind(id, leadId, r.side, r.newConstruction, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, by, now, now));
+      rate_type = excluded.rate_type, lender = excluded.lender, close_date = excluded.close_date,
+      loan_type = CASE WHEN ${sent(r.loanType)} = 1 THEN excluded.loan_type ELSE closed_homes.loan_type END,
+      est_balance = CASE WHEN ${sent(r.estBalance)} = 1 THEN excluded.est_balance ELSE closed_homes.est_balance END, updated_at = excluded.updated_at` : ''}`)
+    .bind(id, leadId, r.side, r.newConstruction, r.builder, r.salePrice, r.address, r.financing, r.rate, r.buydown, r.term, r.rateType, r.lender, r.close, keepOr(r.loanType), keepOr(r.estBalance), by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed home recorded: ${[r.address || 'address not given', r.salePrice != null ? '$' + r.salePrice.toLocaleString('en-US') : '', r.close ? 'closed ' + r.close : ''].filter(Boolean).join(', ')}.`, 'Closed'));
   await env.DB.batch(stmts);
   await syncClients(env);

@@ -461,3 +461,51 @@
 .w-tools .w-widths button.on{background:#0a1830;color:#fff;border-color:#0a1830}
 @media(max-width:900px){.w-board>[data-w]{grid-column:1/-1!important}}
 .w-board>.w-plain>.tk-pri-boxes{margin:0}
+/* ===== Refi Opportunities, Today's Rates, Lost Clients ===== */
+.crm-kpis{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.crm-kpis.rf-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.crm-kpi.on{border-color:#c9a24e;box-shadow:inset 0 0 0 1px #c9a24e;background:#fffaf0}
+#lsResults .ch-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.rf-st{display:inline-block;padding:2px 9px;border-radius:999px;font:700 12px 'DM Sans',sans-serif;white-space:nowrap;background:#eef1f6;color:#4a5468}
+.rf-st.rf-hot{background:#fde4dc;color:#b23a17}
+.rf-st.rf-warm{background:#fdf0d9;color:#8a5a00}
+.rf-st.rf-watch{background:#e2f1ef;color:#1d5c63}
+.rf-st.rf-unknown{background:#f1efe9;color:#7a7366}
+.crm-reg.rf-reg{border:0;cursor:pointer;margin-left:4px}
+.crm-reg.rf-reg.rf-hot{background:#fde4dc;color:#b23a17}
+.crm-reg.rf-reg.rf-warm{background:#fdf0d9;color:#8a5a00}
+.rf-why{display:block;margin-top:3px;max-width:180px;white-space:normal}
+.rf-table td{vertical-align:top}
+.rf-table small.ch-id{display:block;margin-top:2px}
+.rf-table small.rf-good{color:#1f7a52;font-weight:700}
+.rf-table .rf-good{color:#1f7a52}
+.rf-table tr.rf-dnc td{opacity:.5}
+.rf-table tr.rf-dnc td.rf-flags,.rf-table tr.rf-dnc td.rf-act-col{opacity:1}
+.rf-table tr.rf-hid td{background:#faf9f6}
+.rf-flags{min-width:120px}
+.rf-flag{display:inline-block;margin:0 4px 4px 0;padding:1px 7px;border-radius:6px;font:600 11px 'DM Sans',sans-serif;background:#eef1f6;color:#4a5468;cursor:help;white-space:nowrap}
+.rf-flag.rf-f-stepup{background:#fde4dc;color:#b23a17}
+.rf-flag.rf-f-mi{background:#e7f3ec;color:#1f7a52}
+.rf-flag.rf-f-season{background:#f3ead8;color:#7a5a1e}
+.rf-flag.rf-f-dnc{background:#2b2b2b;color:#fff}
+.rf-act-col{min-width:150px}
+.rf-mark{display:block;margin-top:6px;max-width:150px;font-size:12px;padding:4px 6px}
+.rf-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fffaf0;border-color:#e8d4a6}
+.rf-banner p{margin:0}
+.rf-banner div{display:flex;gap:8px;align-items:center}
+.rf-cell{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;text-decoration:none}
+.rf-cell small{color:#1f7a52;font-size:11px}
+.rf-ov-big{all:unset;cursor:pointer;display:block;margin:2px 0 8px;font:500 15px/1.4 'DM Sans',sans-serif;color:#0a1830}
+.rf-ov-big b{font:500 24px 'Playfair Display',serif}
+.rf-ov-list li{gap:10px}
+.rf-ov-list li span{display:block}
+.rf-ov-list li span .rf-st{display:inline-block;width:auto;margin:0 4px 0 0;padding:1px 7px;font-size:11px}
+.rf-ov-foot{margin:8px 0 0;font-size:12px}
+.rf-mini li>.rf-st{margin-left:auto}
+.rt-lead{margin:0;max-width:640px}
+.rt-table td.rt-over{font-weight:700;color:#7a5a1e}
+.rt-in{display:flex;align-items:center;gap:6px}
+.rt-in input{flex:1;min-width:0}
+.rt-in em{font-style:normal;font-size:12px;color:#7a7366;white-space:nowrap}
+#admRateHist select{font-size:13px}
+@media(max-width:1100px){.crm-kpis.rf-kpis,#lsResults .ch-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
