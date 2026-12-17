@@ -43,7 +43,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS assumable_data (
     unique_id TEXT PRIMARY KEY, listing_key TEXT UNIQUE NOT NULL, interest_rate REAL,
     remaining_balance REAL, down_payment_required REAL, rental_restrictions TEXT NOT NULL DEFAULT 'Not known',
-    balance_loan_term INTEGER)`,
+    balance_loan_term INTEGER, non_va_buyers TEXT NOT NULL DEFAULT 'Not known')`,
   `CREATE TABLE IF NOT EXISTS custom_categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, badge TEXT, note TEXT)`,
   `CREATE TABLE IF NOT EXISTS custom_fields (
@@ -192,6 +192,9 @@ async function migrate(env) {
   if (!cols.results.some(c => c.name === 'running_notes')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN running_notes TEXT').run();
   // Repeating tasks: the task made when this one was completed, so marking it Done twice never makes two.
   if (!cols.results.some(c => c.name === 'next_task_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN next_task_id TEXT').run();
+  // Non-VA buyers accepted (Dec 2026): Yes / No / Not known, on every assumable loan.
+  const adCols = (await env.DB.prepare('PRAGMA table_info(assumable_data)').all()).results;
+  if (adCols.length && !adCols.some(c => c.name === 'non_va_buyers')) await env.DB.prepare("ALTER TABLE assumable_data ADD COLUMN non_va_buyers TEXT NOT NULL DEFAULT 'Not known'").run();
   await crmMigrate(env);
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
@@ -293,7 +296,7 @@ async function readState(env, request) {
     mode: 'database',
     user: publicUser(user),
     smsReady: smsConfigured(env),
-    assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term) })),
+    assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term), non_va_buyers: r.non_va_buyers || 'Not known' })),
     custom_categories: categories.results,
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
     custom_values: valueRows,
@@ -477,7 +480,8 @@ async function mutate(env, request, body) {
       const rate = row.interest_rate == null || row.interest_rate === '' ? null : Number(Number(row.interest_rate).toFixed(3));
       const amount = v => v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v);
       const rental = ['Yes', 'No', 'Not known'].includes(row.rental_restrictions) ? row.rental_restrictions : 'Not known';
-      await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term').bind(row.unique_id || ('AD-' + key), key, rate, amount(row.remaining_balance), amount(row.down_payment_required), rental, amount(row.balance_loan_term)).run();
+      const nonVa = ['Yes', 'No', 'Not known'].includes(row.non_va_buyers) ? row.non_va_buyers : 'Not known';
+      await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term, non_va_buyers) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term, non_va_buyers = excluded.non_va_buyers').bind(row.unique_id || ('AD-' + key), key, rate, amount(row.remaining_balance), amount(row.down_payment_required), rental, amount(row.balance_loan_term), nonVa).run();
     }
     if (Array.isArray(payload.values)) {
       await env.DB.prepare('DELETE FROM custom_values WHERE listing_key = ?').bind(key).run();
@@ -498,8 +502,9 @@ async function mutate(env, request, body) {
       if (k === 'interest_rate') row.interest_rate = Number(Number(v).toFixed(3));
       else if (k === 'remaining_balance' || k === 'down_payment_required' || k === 'balance_loan_term') row[k] = Number(v);
       else if (k === 'rental_restrictions') row.rental_restrictions = ['Yes', 'No', 'Not known'].includes(v) ? v : 'Not known';
+      else if (k === 'non_va_buyers') row.non_va_buyers = ['Yes', 'No', 'Not known'].includes(v) ? v : 'Not known';
     });
-    await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term').bind(row.unique_id, key, row.interest_rate, row.remaining_balance, row.down_payment_required, row.rental_restrictions || 'Not known', row.balance_loan_term).run();
+    await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term, non_va_buyers) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term, non_va_buyers = excluded.non_va_buyers').bind(row.unique_id, key, row.interest_rate, row.remaining_balance, row.down_payment_required, row.rental_restrictions || 'Not known', row.balance_loan_term, row.non_va_buyers || 'Not known').run();
     return json({ ok: true });
   }
   /* Admin → Configuration → Remove demo records: deletes rows tied to the built-in sample homes (listing keys

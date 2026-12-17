@@ -79,6 +79,22 @@ export const FLAGS = [
   { key: 'verified_definition', group: 'Assumable Listings', name: 'Verified — definition', type: 'longtext',
     def: 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.',
     info: 'The text shown in the ⓘ next to the Verified tag, in the admin portal and on the website.' },
+  // Assumption vs a new loan (the comparison on the Assumable properties pages and its PDF).
+  { key: 'compare_rate', group: 'Assumable Comparison', name: '30-year new loan rate', type: 'number', def: '7.000', min: 0.5, max: 20, step: 0.001, unit: '%',
+    info: 'Today’s rate for a new 30-year loan. Each assumable loan is compared with a new loan at this rate: the monthly payment, the down payment and the difference.' },
+  { key: 'compare_term', group: 'Assumable Comparison', name: 'New loan term', type: 'number', def: '30', min: 5, max: 40, step: 1, unit: 'years',
+    info: 'The term of the new loan in the comparison.' },
+  { key: 'compare_down_pct', group: 'Assumable Comparison', name: 'New loan down payment', type: 'number', def: '25', min: 0, max: 100, step: 0.5, unit: '%',
+    info: 'Down payment for the new loan, as a percent of the list price. Loan-to-value is 100% minus this.' },
+  { key: 'compare_taxes', group: 'Assumable Comparison', name: 'Property taxes per month', type: 'number', def: '200', min: 0, max: 10000, step: 1, unit: '$',
+    info: 'Used when the listing has no annual tax amount. Taxes are the same for both, so they do not change the difference.' },
+  { key: 'compare_insurance', group: 'Assumable Comparison', name: 'Homeowners insurance per month', type: 'number', def: '200', min: 0, max: 10000, step: 1, unit: '$',
+    info: 'The same for both, so it does not change the difference. The seller’s current insurance amount may be lower.' },
+  { key: 'compare_mi_pct', group: 'Assumable Comparison', name: 'Mortgage insurance (new loan)', type: 'number', def: '0.5', min: 0, max: 3, step: 0.01, unit: '% a year',
+    info: 'Added to the new loan only when its down payment is under 20%, as a percent of the loan amount per year. Approximate. 0 leaves it out.' },
+  { key: 'compare_disclaimer', group: 'Assumable Comparison', name: 'Comparison disclaimer', type: 'longtext',
+    def: 'Estimates for comparison only, not a loan offer or a commitment to lend. Taxes, insurance and mortgage insurance are approximate. An assumption needs the loan servicer’s approval of the buyer, and the new loan rate depends on credit, the lender and the market on the day you lock.',
+    info: 'Shown under the comparison and printed on the PDF.' },
   { key: 'review_and_send_email', group: 'Agent Emails', name: 'Review and Send Email', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'An email to the listing agent is created automatically when a listing is detected. Yes = it is saved as a draft in the Gmail account below for you to review and send. No = it is sent directly.',
     confirmText: 'Emails will go to listing agents without review. Continue?' },
@@ -330,6 +346,13 @@ export function validateFlag(key, raw) {
     const out = u.toString();
     return out.length > 500 ? { error: f.name + ' link must be 500 characters or fewer.' } : { value: out };
   }
+  if (f.type === 'number') {
+    const t = value.replace(/[$,%\s]/g, '');
+    const n = Number(t);
+    if (t === '' || !Number.isFinite(n)) return { error: f.name + ' must be a number.' };
+    if (n < f.min || n > f.max) return { error: `${f.name} must be between ${f.min} and ${f.max}.` };
+    return { value: String(n) };
+  }
   if (f.type === 'longtext') {
     const v = value.replace(/\r\n/g, '\n').trim();
     if (!v) return f.optional ? { value: '' } : { error: f.name + ' cannot be empty.' };
@@ -542,13 +565,14 @@ function cleanLoan(l) {
   const program = String(l.program || '').trim().slice(0, 40);
   const rate = num(l.rate), balance = num(l.balance), down = num(l.down), term = num(l.term);
   const rental = ['Yes', 'No', 'Not known'].includes(l.rental) ? l.rental : '';
+  const nonVa = ['Yes', 'No', 'Not known'].includes(l.nonVa) ? l.nonVa : 'Not known';
   if (!program) return { error: 'Choose the loan program.' };
   if (rate == null || rate <= 0 || rate > 20) return { error: 'Enter the assumable interest rate, a percent like 2.875.' };
   if (balance == null || balance <= 0) return { error: 'Enter the remaining balance in dollars.' };
   if (down == null || down < 0) return { error: 'Enter the down payment required in dollars (0 if none).' };
   if (!rental) return { error: 'Choose the rental restrictions (Yes, No or Not known).' };
   if (term == null || !Number.isInteger(term) || term < 1 || term > 480) return { error: 'Enter the balance loan term in whole months, 1 to 480.' };
-  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term };
+  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term, nonVa };
 }
 /* What a listing is still missing before it can be posted, or [] when it is ready. */
 async function postingGaps(env, row) {
@@ -673,13 +697,14 @@ export function fill(template, vars) {
 async function loanFacts(env, row) {
   let hints = {};
   try { hints = JSON.parse(row.loan_hints || '{}') || {}; } catch {}
-  const d = await env.DB.prepare('SELECT interest_rate, remaining_balance, balance_loan_term, rental_restrictions FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first().catch(() => null);
+  const d = await env.DB.prepare('SELECT * FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first().catch(() => null);
   const f = { ...hints };
   if (d) {
     if (d.interest_rate != null && d.interest_rate !== '') f.rate = Number(d.interest_rate) + '%';
     if (d.remaining_balance != null && d.remaining_balance !== '') f.balance = '$' + Math.round(Number(d.remaining_balance)).toLocaleString('en-US');
     if (d.balance_loan_term != null && d.balance_loan_term !== '') f.term = d.balance_loan_term + ' years';
     if (d.rental_restrictions && d.rental_restrictions !== 'Not known') f.rental = d.rental_restrictions;
+    if (d.non_va_buyers && d.non_va_buyers !== 'Not known') f.nonVa = d.non_va_buyers;
   }
   return f;
 }
@@ -696,7 +721,7 @@ export function loanTableRows(f) {
     ['Monthly Payment (PITI)', confirm(f.payment ? f.payment + (f.paymentNote && f.paymentNote !== 'PITI' ? ' ' + f.paymentNote : '') : ''), 'PITI = Principal + Interest + Property Taxes + Insurance. MI = Mortgage Insurance or Private Mortgage Insurance. Please note if MI is included.'],
     ['Loan Servicer', '', ''],
     ['Assumption Fee and Seller Requirements', '', 'Any fees, timelines or conditions from the servicer or the seller'],
-    ...(va ? [['Non-VA Buyer Acceptable?', '', 'For VA loans: is the seller willing to let a non-VA buyer assume the loan?']] : []),
+    ...(va ? [['Non-VA Buyer Acceptable?', confirm(f.nonVa), 'For VA loans: is the seller willing to let a non-VA buyer assume the loan?']] : []),
     ['Any Rental Restrictions?', confirm(f.rental), 'Does the HOA have any rental restrictions?']
   ];
 }
@@ -820,11 +845,11 @@ export async function reviewAction(env, user, payload) {
           const loan = cleanLoan(payload.loan);
           if (loan.error) return { ok: false, error: loan.error };
           await ensureLoanRow(env, key);
-          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ? WHERE listing_key = ?')
-            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, key).run();
+          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ?, non_va_buyers = ? WHERE listing_key = ?')
+            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, loan.nonVa, key).run();
           const fid = await loanProgramField(env);
           if (fid) await env.DB.prepare('INSERT INTO custom_values (listing_key, field_id, value) VALUES (?, ?, ?) ON CONFLICT(listing_key, field_id) DO UPDATE SET value = excluded.value').bind(key, fid, loan.program).run();
-          await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · ${loan.term} mo`);
+          await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · non-VA buyers ${loan.nonVa} · ${loan.term} mo`);
         }
         await env.DB.prepare('UPDATE assumable_review SET verified = ?, verified_by = ?, verified_at = ? WHERE listing_key = ?').bind(on ? 1 : null, user.name, now, key).run();
         await audit(env, user.name, 'assumable.verified', key, row.verified ? 'On' : 'Off', on ? 'On' : 'Off');
@@ -1384,7 +1409,11 @@ export async function automationState(env, isAdmin) {
   const review = await env.DB.prepare('SELECT * FROM assumable_review ORDER BY first_detected_at DESC').all();
   // The public site only learns which listings are posted and verified. No remarks, no agent details.
   const publicRows = review.results.map(r => ({ listing_key: r.listing_key, review_status: r.review_status, verified: !!r.verified }));
+  const cmpNum = k => { const n = Number(flags[k]); return Number.isFinite(n) ? n : Number(FLAG_BY_KEY[k].def); };
   const out = { assumable_review: publicRows, site_flags: { verified_definition: flags.verified_definition,
+    // Assumption vs new loan comparison (public: it is shown to every visitor).
+    compare: { rate: cmpNum('compare_rate'), term: cmpNum('compare_term'), downPct: cmpNum('compare_down_pct'), taxes: cmpNum('compare_taxes'),
+      insurance: cmpNum('compare_insurance'), miPct: cmpNum('compare_mi_pct'), disclaimer: flags.compare_disclaimer || '' },
     social: { facebook: flags.social_facebook, instagram: flags.social_instagram, linkedin: flags.social_linkedin, youtube: flags.social_youtube },
     // Which sign-in buttons to show (switched on in Configuration and the keys are present).
     signin: { google: flags.signin_google === 'Yes' && !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
@@ -1399,7 +1428,7 @@ export async function automationState(env, isAdmin) {
   const metaBy = Object.fromEntries(meta.results.map(r => [r.key, r]));
   out.assumable_review = review.results.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
   out.flags = FLAGS.map(f => ({
-    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null, optional: !!f.optional,
+    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null, optional: !!f.optional, min: f.min ?? null, max: f.max ?? null, step: f.step ?? null, unit: f.unit || '',
     value: flags[f.key], updatedBy: metaBy[f.key] ? metaBy[f.key].updated_by : null, updatedAt: metaBy[f.key] ? metaBy[f.key].updated_at : null
   }));
   out.gmail = await gmailStatus(env, flags);
