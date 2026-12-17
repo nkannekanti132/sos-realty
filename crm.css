@@ -31,6 +31,7 @@
 .crm-heat.h-warm{background:#fff2d9;color:#8a5a00}
 .crm-heat.h-cold{background:#eef1f6;color:#41506a}
 .crm-reg.crm-client{background:#e2f1ef;color:#1d5c63}
+.crm-reg.crm-escrow{background:#fdf0d9;color:#8a5a00}
 .crm-tag{display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#f3ead8;color:#7a5a1e;font:600 11px 'DM Sans',sans-serif}
 .crm-due{font-size:13px;white-space:nowrap}
 .crm-due.today{color:#8a5a00;font-weight:700}
@@ -39,7 +40,7 @@
 .crm-avatar{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#0a1830;color:#f3e2bf;font:700 12px 'DM Sans',sans-serif}
 .crm-avatar.big{width:56px;height:56px;font-size:18px}
 /* Dashboard */
-.crm-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.crm-kpis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;margin-bottom:16px}
 .crm-kpi{all:unset;box-sizing:border-box;display:block;padding:14px 16px;border-radius:14px;background:#fff;border:1px solid #e6e1d5;cursor:pointer}
 .crm-kpi:hover{border-color:#c9a24e}
 .crm-kpi span{display:block;font:700 11px 'DM Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#6b6457}
