@@ -426,3 +426,6 @@
 .tbl-count{font-size:14px;color:#4a4334;margin-right:6px}
 .tbl-count b{color:#0a1830;font-size:15px}
 .crm-panel header .crm-add-task{margin-left:10px;white-space:nowrap}
+/* Task boxes for open tasks missing a due date, category or owner */
+.adm-pipeline button.miss{border-style:dashed;border-color:#cdbf9c}
+.adm-pipeline button.miss.on{border-style:solid}
