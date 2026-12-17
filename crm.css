@@ -425,3 +425,4 @@
 /* "Showing N of M" above every admin table */
 .tbl-count{font-size:14px;color:#4a4334;margin-right:6px}
 .tbl-count b{color:#0a1830;font-size:15px}
+.crm-panel header .crm-add-task{margin-left:10px;white-space:nowrap}
