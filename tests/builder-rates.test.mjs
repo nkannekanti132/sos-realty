@@ -30,6 +30,7 @@ test('page helpers', () => {
   assert.deepEqual(promoLinks(PAGE, 'https://builder.test/lv'), ['https://builder.test/promo/holiday']);
   assert.match(rateExcerpt('Header\nNothing\n5.49% APR here\nFooter'), /5\.49% APR/);
   assert.equal(cleanOffer({ rate: null }, 'X'), null);
+  assert.equal(cleanOffer({ rate: null, closing_credit: 'Up to $20,000 toward closing costs' }, 'X').title, 'Up to $20,000 toward closing costs', 'closing-cost-only offers are kept');
   assert.equal(cleanOffer({ rate: '5.5%', year1_rate: 3.5 }, 'X').rate_type, 'Buydown');
 });
 
@@ -41,7 +42,11 @@ test('scan, dedupe, verify, paste and expire', async () => {
     env.DB.sqlite.prepare("INSERT INTO sessions (id, user_id, created_at) VALUES ('sess-admin', 1, ?)").run(new Date().toISOString());
     let st = await call();
     assert.ok(st.builderRates.sources.length >= 15, 'builders seeded');
-    assert.equal(st.builderRates.offers.filter(o => o.foundBy.startsWith('Research')).length, 4, 'research offers seeded as New');
+    const research = st.builderRates.offers.filter(o => o.foundBy.startsWith('Research'));
+    assert.ok(research.length >= 15, 'research offers seeded: ' + research.length);
+    assert.ok(research.every(o => o.status === 'New' || o.status === 'Expired'));
+    assert.ok(research.some(o => o.rate == null && /closing/i.test(o.closingCredit || '')), 'closing-cost-only offers included');
+    assert.ok(new Set(research.map(o => o.builder)).size >= 9, 'many builders');
     let r = await call({ action: 'builderrates.source.save', payload: { builder: 'Test Builder', lender: 'Builder Mortgage', url: 'https://builder.test/lv' } });
     assert.equal(r.ok, true);
     const id = r.id;

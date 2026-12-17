@@ -56,31 +56,100 @@ const SOURCES = [
   ['Harmony Homes', '', 'https://www.harmonyhomeslv.com/'],
   ['StoryBook Homes', '', 'https://www.storybookhomes.com/']
 ];
-/* Offers found by hand research on Dec 17, 2026, so the list does not start empty. All wait for verification. */
+/* Offers found by hand research on Dec 17, 2026 (builder pages and reports of them), so the list does not start empty.
+   Only offers still open on Dec 17 or with no end date; all wait for verification. */
+const R = 'Research (Dec 17, 2026)';
 const RESEARCH = [
-  { builder: 'Lennar', lender: 'Lennar Mortgage', title: 'End of Year Savings: 3.99% year 1, then 4.99% (5.081% APR)', program: 'Conventional', term: '30-yr', rate_type: 'Buydown',
-    rate: 4.99, apr: 5.081, buydown: '1-0', year1_rate: 3.99, closing_credit: 'Up to $6,000 toward closing costs (plus Lennar-paid discount points)', home_type: 'Select new homes',
-    conditions: 'Sign a purchase agreement 12/14/26–12/20/26 and close by 01/31/27. Limited funds; subject to qualification.', effective_date: '2026-12-14', end_date: '2026-12-20', close_by: '2027-01-31',
-    source_url: 'https://www.lennar.com/new-homes/nevada/las-vegas/promo/nevlen_eoys26' },
-  { builder: 'KB Home', lender: 'KBHS Home Loans', title: '4.99% (5.781% APR) 5/1 FHA ARM', program: 'FHA', term: '5/1 ARM', rate_type: 'ARM', rate: 4.99, apr: 5.781,
-    conditions: 'Advertised on KB Home’s special low rates page; dates and Las Vegas eligibility not stated on the page. Confirm with KBHS.', source_url: 'https://www.kbhome.com/special-low-rates' },
+  { builder: 'KB Home', lender: 'KBHS Home Loans', title: 'Special low rate: 4.99% (5.781% APR) 5/1 FHA ARM', program: 'FHA', term: '5/1 ARM', rate_type: 'ARM', rate: 4.99, apr: 5.781,
+    closing_credit: 'APR includes a $5,000 closing cost credit', home_type: 'Las Vegas-area communities', end_date: '2026-12-31',
+    conditions: 'Sign a purchase agreement by 12/31/26, finance with KBHS and lock within 30 days of the purchase agreement; owner-occupied.', source_url: 'https://www.kbhome.com/special-low-rates' },
+  { builder: 'Taylor Morrison', lender: 'Taylor Morrison Home Funding', title: 'Make Moves: 4.99% fixed (5.06% APR)', program: 'Conventional', term: '30-yr fixed', rate_type: 'Fixed', rate: 4.99, apr: 5.06,
+    closing_credit: 'Seller pays up to $6,000 toward a temporary buydown fund, discount points, up to 1 year of HOA dues, closing costs and/or prepaids', home_type: 'Select Las Vegas quick move-in homes',
+    conditions: 'Contracts 12/01/26–12/31/26; close on or before 02/05/27. Rate from a pool of funds while it lasts.', effective_date: '2026-12-01', end_date: '2026-12-31', close_by: '2027-02-05',
+    source_url: 'https://www.taylormorrison.com/make-moves/las-vegas' },
+  { builder: 'Taylor Morrison', lender: 'Taylor Morrison Home Funding', title: 'Make Moves: ARM from 4.25% (5.30% APR)', program: 'Conventional', term: 'ARM', rate_type: 'ARM', rate: 4.25, apr: 5.30,
+    closing_credit: 'Seller pays up to $6,000 toward a temporary buydown fund, discount points, up to 1 year of HOA dues, closing costs and/or prepaids', home_type: 'Select Las Vegas-area quick move-in homes',
+    conditions: 'Contracts 12/01/26–12/31/26; close on or before 01/29/27.', effective_date: '2026-12-01', end_date: '2026-12-31', close_by: '2027-01-29', source_url: 'https://www.taylormorrison.com/make-moves/las-vegas' },
+  { builder: 'Taylor Morrison', lender: 'Taylor Morrison Home Funding', title: 'Up to $14,000 toward closing costs (with a 4.25% 7/6 ARM, 5.52% APR)', program: 'Conventional', term: '7/6 ARM', rate_type: 'ARM', rate: 4.25, apr: 5.52,
+    closing_credit: 'Up to $14,000 in closing costs', conditions: 'Reported from Taylor Morrison’s Las Vegas page on 12/06/26; confirm the communities and dates.',
+    source_url: 'https://www.nevadarealestategroup.com/blog/las-vegas-home-builders-compared-2026/' },
+  { builder: 'Pulte Homes', lender: 'Pulte Mortgage', title: 'Limited promotional rate: 4.75% (5.672% APR) 7/6 ARM', program: 'Conventional', term: '7/6 ARM', rate_type: 'ARM', rate: 4.75, apr: 5.672,
+    home_type: 'Select homes (Cordora and other Las Vegas communities)', conditions: 'Buy before 12/31/26; rate adjusts every 6 months from year 8.', end_date: '2026-12-31',
+    source_url: 'https://www.pulte.com/homes/nevada/las-vegas/las-vegas/cordora-210920' },
+  { builder: 'Pulte Homes', lender: 'Pulte Mortgage', title: '30-year fixed 5.99% (6.092% APR)', program: 'Conventional', term: '30-yr fixed', rate_type: 'Fixed', rate: 5.99, apr: 6.092,
+    conditions: 'Contract by 12/31/26 (the page also shows a 06/30/27 date: confirm with Pulte).', end_date: '2026-12-31', source_url: 'https://www.pulte.com/homes/nevada/las-vegas/las-vegas/cordora-210920' },
+  { builder: 'Pulte Homes', lender: 'Pulte Mortgage', title: 'Cordora: up to $38,000 in closing costs', closing_credit: 'Up to $38,000 in closing costs', home_type: 'Select quick move-in homes at Cordora (e.g. homesite 03200)',
+    conditions: 'Shown on Cordora quick move-in homes; confirm which homes and the lender requirement.', source_url: 'https://www.pulte.com/homes/nevada/las-vegas/las-vegas/cordora-210920' },
+  { builder: 'Pulte Homes', lender: 'Pulte Mortgage', title: 'Dalea at Aries (Henderson): $20,000 closing cost incentive', closing_credit: '$20,000 closing cost incentive plus appliance package', home_type: 'Select available homes at Dalea',
+    communities: 'Dalea at Aries, Henderson', conditions: 'Reported from Pulte’s site on 11/26/26; also Flex Cash up to 3% of base price on the first four to-be-built homes at Aries for closing costs or a rate buydown.',
+    source_url: 'https://www.snowgrouplv.com/post/henderson-nv-new-construction-homes-builders' },
   { builder: 'Tri Pointe Homes (incl. Pardee)', lender: 'Tri Pointe Connect', title: 'Move Into More: as low as 3.99% year 1, 4.99% years 2-30 (5.702% APR)', program: 'Conventional', term: '30-yr fixed', rate_type: 'Buydown',
     rate: 4.99, apr: 5.702, buydown: '1-0', year1_rate: 3.99, home_type: 'Select move-in ready homes', conditions: 'Limited time; dates not stated. Finance through Tri Pointe Connect.',
     source_url: 'https://www.tripointehomes.com/promotion/nv/las-vegas/move-into-more-sales-event' },
   { builder: 'Tri Pointe Homes (incl. Pardee)', lender: 'Tri Pointe Connect', title: 'Move Into More: 5.25% 30-year fixed (5.723% APR)', program: 'Conventional', term: '30-yr fixed', rate_type: 'Fixed',
-    rate: 5.25, apr: 5.723, conditions: 'Limited time; dates not stated. Finance through Tri Pointe Connect.', source_url: 'https://www.tripointehomes.com/promotion/nv/las-vegas/move-into-more-sales-event' }
+    rate: 5.25, apr: 5.723, conditions: 'Limited time; dates not stated. Finance through Tri Pointe Connect.', source_url: 'https://www.tripointehomes.com/promotion/nv/las-vegas/move-into-more-sales-event' },
+  { builder: 'Tri Pointe Homes (incl. Pardee)', lender: 'Tri Pointe Connect', title: 'Lakeview Ridge: up to $50,000 closing credit', closing_credit: 'Up to $50,000 toward design options, a special low rate (buydown) and/or homesite premium',
+    home_type: 'Select move-in ready homes', communities: 'Lakeview Ridge', conditions: 'List-price purchase, financed through Tri Pointe Connect; dates not stated.',
+    source_url: 'https://www.tripointehomes.com/promotion/nv/las-vegas/las-vegas-move-into-more-sales-event-25flex' },
+  { builder: 'Toll Brothers', lender: 'Toll Brothers Mortgage', title: 'Year-End Savings Event: 5.99% (6.28% APR) with no-cost extended rate lock', program: 'Conventional', term: '30-yr fixed', rate_type: 'Fixed', rate: 5.99, apr: 6.28,
+    home_type: 'Select homes, including to-be-built (lock while it is built)', communities: 'e.g. Toll Brothers at Inspirada', conditions: 'Event 12/05/26–01/03/27; sign an Agreement of Sale on or after 12/04/26. Limited availability.',
+    effective_date: '2026-12-05', end_date: '2027-01-03', source_url: 'https://www.tollbrothers.com/luxury-homes-for-sale/Nevada/Toll-Brothers-at-Inspirada' },
+  { builder: 'Toll Brothers', lender: 'Toll Brothers Mortgage', title: 'Quick move-in: 5.49% (5.76% APR) 30-year fixed', program: 'Conventional', term: '30-yr fixed', rate_type: 'Fixed', rate: 5.49, apr: 5.76,
+    home_type: 'Select Nevada quick move-in homes', conditions: 'Limited time only on select homes; no end date shown.', source_url: 'https://www.tollbrothers.com/new-quick-move-in-homes/Nevada' },
+  { builder: 'Shea Homes', lender: 'Shea Mortgage', title: 'Trilogy Sunstone: 2.99% first-year payment rate (6.615% APR)', program: 'Conventional', rate_type: 'Buydown', year1_rate: 2.99, apr: 6.615,
+    home_type: 'Quick move-in homes (55+)', communities: 'Trilogy Sunstone', conditions: 'Terms and conditions apply; some homes show 2.99% / 6.098% APR. Prices include up to $10,000 in total incentives.',
+    source_url: 'https://www.sheahomes.com/new-homes/nevada/las-vegas-area/las-vegas/trilogy-sunstone/homesite-0006' },
+  { builder: 'Shea Homes', lender: 'Shea Mortgage', title: '$10,000 closing cost credit with Shea Mortgage', closing_credit: '$10,000 closing cost credit', home_type: 'Select homes',
+    conditions: 'Reported 10/17/26 with no end date; confirm it is still offered.', source_url: 'https://www.homestimulus.com/builders/shea-homes' },
+  { builder: 'Century Communities', lender: 'Inspire Home Loans', title: 'Up to $30,000 in Flex Cash', closing_credit: 'Up to $30,000 Flex Cash toward closing costs, a rate buydown or upgrades',
+    home_type: 'Select homes', communities: 'Skye Canyon (Skyeview) and southwest Las Vegas', conditions: 'Terms apply; using it for closing costs or a buydown requires Inspire Home Loans. Dates not shown.',
+    source_url: 'https://www.centurycommunities.com/find-your-new-home/nevada/las-vegas-metro/las-vegas/' },
+  { builder: 'Beazer Homes', lender: 'Beazer Mortgage Choice lenders', title: '1.99% first-year rate with Beazer’s buydown', program: 'Conventional', rate_type: 'Buydown', year1_rate: 1.99,
+    closing_credit: 'Closing cost credit up to 4% of the purchase price', home_type: 'Select quick move-in homes', conditions: 'Seen on Beazer’s Las Vegas page; dates not shown. Verify (a later read of the page showed no offer).',
+    source_url: 'https://www.beazer.com/new-las-vegas-homes-for-sale' },
+  { builder: 'D.R. Horton / Express Homes', lender: 'Any lender', title: 'Heroes program: up to $1,500 toward closing costs and options', closing_credit: 'Up to $1,500 toward closing costs and options',
+    home_type: 'Buyers in the military, veterans, law enforcement, firefighters, healthcare and education', conditions: 'Contracts through 12/31/26; usable with any lender.', end_date: '2026-12-31',
+    source_url: 'https://www.nevadarealestategroup.com/builders/dr-horton/' }
+].map(o => ({ ...o, found_by: R }));
+/* Better pages to scan, found by the same research (replaced only where the first guess is still in place), and builders added. */
+const SOURCE_FIXES = [
+  ['Taylor Morrison', 'https://www.taylormorrison.com/nv/las-vegas', 'https://www.taylormorrison.com/make-moves/las-vegas'],
+  ['Toll Brothers', 'https://www.tollbrothers.com/luxury-homes/Nevada/Las-Vegas', 'https://www.tollbrothers.com/new-quick-move-in-homes/Nevada'],
+  ['Richmond American', 'https://www.richmondamerican.com/nevada/las-vegas-new-homes', 'https://www.richmondamerican.com/campaigns/1805/'],
+  ['Woodside Homes', 'https://www.woodsidehomes.com/new-homes/nv/las-vegas', 'https://www.woodsidehomes.com/special-offers'],
+  ['Shea Homes', 'https://www.sheahomes.com/new-homes/nevada/las-vegas-area/', 'https://www.sheahomes.com/new-homes/nevada/las-vegas-area/las-vegas/trilogy-sunstone/'],
+  ['Pulte Homes', 'https://www.pulte.com/homes/nevada/las-vegas', 'https://www.pulte.com/homes/nevada/las-vegas/las-vegas/cordora-210920'],
+  ['Tri Pointe Homes (incl. Pardee)', 'https://www.tripointehomes.com/promotion/nv/las-vegas/move-into-more-sales-event', 'https://www.tripointehomes.com/promotion/nv/las-vegas/las-vegas-move-into-more-sales-event-25flex']
 ];
+const SOURCE_ADDS = [['Beazer Homes', 'Beazer Mortgage Choice lenders', 'https://www.beazer.com/new-las-vegas-homes-for-sale'], ['LGI Homes', 'LGI Homes in-house financing', 'https://www.lgihomes.com/'],
+  ['Blue Heron', '', 'https://blueheron.com/'], ['Edwards Homes', '', 'https://www.edwardshomes.com/']];
+const RESEARCH_ONCE = 'once_builder_rates_research_2026_12_17b';
 
-const fingerprint = o => hash([t(o.builder).toLowerCase(), o.program || '', o.rate_type || '', o.rate ?? '', o.apr ?? '', o.year1_rate ?? '', o.end_date || '', o.close_by || ''].join('|'));
+const fingerprint = o => hash([t(o.builder).toLowerCase(), o.program || '', o.rate_type || '', o.rate ?? '', o.apr ?? '', o.year1_rate ?? '', o.end_date || '', o.close_by || '',
+  o.rate == null && o.year1_rate == null ? t(o.closing_credit).toLowerCase().replace(/[^a-z0-9$]/g, '') : ''].join('|'));
 
 export async function builderRatesSeed(env) {
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM builder_sources').first().catch(() => null);
-  if (n && Number(n.n)) return;
-  const now = new Date().toISOString(), stmts = [];
-  SOURCES.forEach(([builder, lender, url], i) => stmts.push(env.DB.prepare('INSERT OR IGNORE INTO builder_sources (id, builder, lender, url, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
-    .bind('BS-' + String(i + 1).padStart(3, '0'), builder, lender, url, now, now)));
-  for (const o of RESEARCH) stmts.push(insertOffer(env, { ...o, found_by: 'Research (Dec 17, 2026)' }, now));
+  const now = new Date().toISOString();
+  if (!n || !Number(n.n)) {
+    const stmts = [];
+    SOURCES.forEach(([builder, lender, url], i) => stmts.push(env.DB.prepare('INSERT OR IGNORE INTO builder_sources (id, builder, lender, url, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
+      .bind('BS-' + String(i + 1).padStart(3, '0'), builder, lender, url, now, now)));
+    await env.DB.batch(stmts);
+  }
+  // One time (Dec 17, 2026): the full research list, better pages and more builders. Research offers you have not
+  // reviewed yet are replaced; ones you verified or rejected are kept as they are.
+  const done = await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(RESEARCH_ONCE).first().catch(() => null);
+  if (done) return;
+  const stmts = [env.DB.prepare("DELETE FROM builder_offers WHERE status = 'New' AND found_by LIKE 'Research%'")];
+  for (const [builder, oldUrl, url] of SOURCE_FIXES) stmts.push(env.DB.prepare('UPDATE builder_sources SET url = ?, updated_at = ? WHERE builder = ? AND url = ?').bind(url, now, builder, oldUrl));
+  SOURCE_ADDS.forEach(([builder, lender, url], i) => stmts.push(env.DB.prepare('INSERT INTO builder_sources (id, builder, lender, url, active, created_at, updated_at) SELECT ?, ?, ?, ?, 1, ?, ? WHERE NOT EXISTS (SELECT 1 FROM builder_sources WHERE builder = ?)')
+    .bind('BS-R' + String(i + 1).padStart(2, '0'), builder, lender, url, now, now, builder)));
+  const kept = new Set(((await env.DB.prepare('SELECT fingerprint FROM builder_offers').all().catch(() => ({ results: [] }))).results || []).map(r => r.fingerprint));
+  for (const o of RESEARCH) if (!kept.has(fingerprint(o))) stmts.push(insertOffer(env, o, now));
+  stmts.push(env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING').bind(RESEARCH_ONCE, String(RESEARCH.length), 'One-time update: builder offer research', now));
   await env.DB.batch(stmts);
+  await expireOld(env);
 }
 
 const COLS = ['builder', 'lender', 'title', 'program', 'term', 'rate_type', 'rate', 'apr', 'buydown', 'year1_rate', 'closing_credit', 'home_type', 'communities', 'conditions', 'effective_date', 'end_date', 'close_by', 'source_url', 'found_by'];
@@ -99,7 +168,9 @@ export function cleanOffer(raw, builder, url) {
     communities: t(Array.isArray(o.communities) ? o.communities.join(', ') : o.communities, 400), conditions: t(o.conditions, 600),
     effective_date: dateOk(o.effective_date), end_date: dateOk(o.end_date), close_by: dateOk(o.close_by), source_url: t(o.source_url || url, 500), found_by: t(o.found_by, 60)
   };
-  if (out.rate == null && out.year1_rate == null) return null;
+  // A rate offer, or closing-cost help (flex cash, credits) without a rate.
+  if (out.rate == null && out.year1_rate == null && !/\$\s?\d|\d\s?%|percent/i.test(out.closing_credit)) return null;
+  if (out.rate == null && out.year1_rate == null) { if (!out.title) out.title = out.closing_credit; return out; }
   if (!out.rate_type) out.rate_type = out.year1_rate != null && out.year1_rate !== out.rate ? 'Buydown' : /arm/i.test(out.term) ? 'ARM' : 'Fixed';
   if (!out.title) out.title = `${out.year1_rate != null && out.year1_rate !== out.rate ? out.year1_rate + '% year 1, then ' : ''}${out.rate ?? out.year1_rate}%${out.apr ? ` (${out.apr}% APR)` : ''} ${[out.program, out.term].filter(Boolean).join(' ')}`.trim();
   return out;
@@ -132,9 +203,9 @@ export function rateExcerpt(text, max = 9000) {
   return out.slice(0, max);
 }
 
-const AI_SYSTEM = `You read a home builder's web page and list the MORTGAGE INTEREST RATE offers it advertises for the Las Vegas, Nevada area (Las Vegas, Henderson, North Las Vegas, Summerlin, Mesquite, Boulder City).
+const AI_SYSTEM = `You read a home builder's web page and list the MORTGAGE INTEREST RATE offers and the CLOSING COST incentives (closing cost credits, flex cash or seller contributions that can pay closing costs or buy down the rate) it advertises for the Las Vegas, Nevada area (Las Vegas, Henderson, North Las Vegas, Summerlin, Mesquite, Boulder City).
 Return ONLY JSON: {"offers":[{"title":"","lender":"","program":"Conventional|FHA|VA|USDA|Jumbo|Any","term":"e.g. 30-yr fixed, 5/1 ARM","rate_type":"Fixed|ARM|Buydown","rate":number,"apr":number,"buydown":"e.g. 2-1, 1-0, or empty","year1_rate":number,"closing_credit":"","home_type":"e.g. move-in ready, to-be-built, select homes","communities":"","conditions":"short","effective_date":"YYYY-MM-DD","end_date":"YYYY-MM-DD","close_by":"YYYY-MM-DD"}]}
-Rules: rate = the note rate for the life of the loan (after any temporary buydown); year1_rate = the first-year rate of a temporary buydown, else null. end_date = the last day to sign a purchase agreement or the offer end date; close_by = the date the loan must close by. Use null for anything the page does not state. Do not invent numbers. Ignore "market rate" comparison figures and rates for other states. If there is no rate offer, return {"offers":[]}.`;
+Rules: a closing cost incentive with no rate is its own offer: put the amount in closing_credit (e.g. "Up to $20,000 toward closing costs") and leave rate null. rate = the note rate for the life of the loan (after any temporary buydown); year1_rate = the first-year rate of a temporary buydown, else null. end_date = the last day to sign a purchase agreement or the offer end date; close_by = the date the loan must close by. Use null for anything the page does not state. Do not invent numbers. Ignore "market rate" comparison figures and rates for other states. Ignore design-studio-only credits and price cuts. If there is no rate or closing cost offer, return {"offers":[]}.`;
 
 function parseOffers(s) {
   const txt = String(s || '');
@@ -186,7 +257,7 @@ export async function scanSource(env, src, flags, today = vegasDay()) {
     for (const link of promoLinks(html, src.url).filter(u => u !== src.url).slice(0, 4)) { try { pages.push([link, await getPage(link)]); } catch { /* skip a linked page that fails */ } }
     for (const [url, h] of pages) {
       const text = rateExcerpt(pageText(h));
-      if (!/\d\.\d{1,3}\s?%/.test(text)) continue;
+      if (!/\d\.\d{1,3}\s?%|closing cost|flex cash/i.test(text)) continue;
       for (const raw of await aiOffers(env, flags.builder_rates_model, src.builder, url, text, today)) {
         const o = cleanOffer({ ...raw, lender: raw.lender || src.lender }, src.builder, url);
         if (o) found.push({ ...o, found_by: 'AI scan' });
@@ -261,7 +332,7 @@ export async function builderRatesAction(env, ctx, action, payload) {
   }
   if (action === 'builderrates.offer.save') {
     const o = cleanOffer({ ...p, found_by: p.id ? undefined : 'Manual' }, p.builder, p.source_url);
-    if (!o || !o.builder) return json({ ok: false, error: 'An offer needs a builder and a rate (or a year-1 rate).' }, 400);
+    if (!o || !o.builder) return json({ ok: false, error: 'An offer needs a builder and a rate, a year-1 rate or a closing cost amount.' }, 400);
     if (p.id) {
       const sets = COLS.filter(c => c !== 'found_by');
       await env.DB.prepare(`UPDATE builder_offers SET ${sets.map(c => c + ' = ?').join(', ')}, fingerprint = ?, notes = ?, updated_at = ? WHERE id = ?`)
