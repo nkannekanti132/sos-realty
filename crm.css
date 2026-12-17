@@ -540,3 +540,21 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .cmp-table tr.section th{background:#f6efe0;text-align:left;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#8a5a00}
 .cmp-table tr.section td{background:#f6efe0}
 .cmp-eq{font-size:14px;color:#1f2937;margin-top:-6px}
+/* ===== Price Changes: data checks ===== */
+#pcResults .ch-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.ch-kpis .pc-kpi{all:unset;box-sizing:border-box;background:#fff;border:1px solid #e6e1d5;border-radius:12px;padding:12px 16px;cursor:pointer}
+.ch-kpis .pc-kpi:hover{border-color:#c9a24e}
+.ch-kpis .pc-kpi span{display:block;font:700 10.5px 'DM Sans',sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#6b6457}
+.ch-kpis .pc-kpi b{display:inline-block;margin-top:4px;font:500 24px/1.1 'Playfair Display',serif;color:#0a1830}
+.ch-kpis .pc-kpi small{display:block;color:#7a7366;font-size:11.5px}
+.pc-checks{display:inline-flex;flex-wrap:wrap;gap:4px;cursor:help}
+.pc-chk{display:inline-block;padding:1px 8px;border-radius:999px;font:700 11px 'DM Sans',sans-serif;white-space:nowrap}
+.pc-chk.typo{background:#fdf0d9;color:#8a5a00}
+.pc-chk.verify{background:#fde4dc;color:#b23a17}
+.pc-chk.relist{background:#e2ecf6;color:#24507a}
+.pc-why{display:block;margin-top:4px;max-width:260px;white-space:normal;color:#7a7366;font-size:11.5px;line-height:1.35}
+.pc-table td.pc-typo{color:#9a9384;text-decoration:line-through;text-decoration-color:#c99a3e}
+.pc-table td.pc-typo b{color:#9a9384}
+.pc-typo-tag{display:block;text-decoration:none;color:#8a5a00;font-weight:700;font-size:11px}
+.pc-table tr.pc-row-typo td{background:#fffcf4}
+@media(max-width:1100px){#pcResults .ch-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}

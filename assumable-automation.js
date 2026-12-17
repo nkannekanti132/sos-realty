@@ -95,6 +95,11 @@ export const FLAGS = [
   { key: 'compare_disclaimer', group: 'Assumable Comparison', name: 'Comparison disclaimer', type: 'longtext',
     def: 'Estimates for comparison only, not a loan offer or a commitment to lend. Taxes, insurance and mortgage insurance are approximate. An assumption needs the loan servicer’s approval of the buyer, and the new loan rate depends on credit, the lender and the market on the day you lock.',
     info: 'Shown under the comparison and printed on the PDF.' },
+  // Admin → Price Changes.
+  { key: 'relist_days', group: 'Price Changes', name: 'Relisted: look back', type: 'number', def: '180', min: 7, max: 730, step: 1, unit: 'days',
+    info: 'An active listing is shown as Relisted when the same address was Withdrawn, Canceled or Expired within this many days before it came back on the market. Its price change is then measured from the earlier listing.' },
+  { key: 'price_check_pct', group: 'Price Changes', name: 'Unusual change: flag at', type: 'number', def: '50', min: 10, max: 95, step: 1, unit: '%',
+    info: 'A price change this large (up or down) that is not a clear typo is flagged "Verify price" so you can check it. Prices off by a factor of 10, 100 or 1,000 are always flagged as a likely typo.' },
   { key: 'review_and_send_email', group: 'Agent Emails', name: 'Review and Send Email', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'An email to the listing agent is created automatically when a listing is detected. Yes = it is saved as a draft in the Gmail account below for you to review and send. No = it is sent directly.',
     confirmText: 'Emails will go to listing agents without review. Continue?' },
@@ -1335,8 +1340,8 @@ export async function priceChanges(env) {
   const FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,PreviousListPrice,PriceChangeTimestamp,UnparsedAddress,City,DaysOnMarket,ListAgentFullName';
   const ACTIVE_NOW = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract')";
   const base = [ACTIVE_NOW, "PropertyType eq 'Residential'", VALLEY].join(' and ');
-  const get = async (filter, order, top, skip) => {
-    const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
+  const get = async (filter, order, top, skip, fields = FIELDS) => {
+    const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
     const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
     if (!res.ok) { const e = new Error('Trestle answered ' + res.status); e.status = res.status; throw e; }
     const d = await res.json();
@@ -1354,14 +1359,60 @@ export async function priceChanges(env) {
         if (page.value.length < PAGE || rows.length >= total) break;
       }
       const status = st => ({ ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[st] || st);
-      return { ok: true, live: true, total, capped: total > rows.length, onlyChanged: filter !== base,
-        rows: rows.map(r => ({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice,
-          PreviousListPrice: r.PreviousListPrice, PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName })) };
+      const out = rows.map(r => ({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice,
+        PreviousListPrice: r.PreviousListPrice, PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName }));
+      // Relisted: the same address was Withdrawn, Canceled or Expired shortly before it came back. Never stops the report.
+      const relist = await relistedListings(env, get, base, FIELDS, out, status).catch(err => ({ error: 'Relisted listings could not be read (' + (err.message || err) + ').' }));
+      return { ok: true, live: true, total, capped: total > rows.length, onlyChanged: filter !== base, rows: out,
+        relistDays: relist.days || null, relistCount: relist.count || 0, relistError: relist.error || '' };
     } catch (err) {
       if (err.status !== 400) return { ok: false, error: 'Could not read price changes from Trestle (' + (err.message || err) + ').' };
     }
   }
   return { ok: false, error: 'Trestle did not accept the price change request.' };
+}
+
+/* Normalized address + city, so a relist of the same home matches its earlier listing. */
+export function addressKey(address, city) {
+  const a = String(address || '').toLowerCase().replace(/[.,#]/g, ' ').replace(/\b(unit|apt|ste|suite)\b/g, ' ').replace(/\b(street)\b/g, 'st').replace(/\b(avenue)\b/g, 'ave').replace(/\b(drive)\b/g, 'dr')
+    .replace(/\b(road)\b/g, 'rd').replace(/\b(court)\b/g, 'ct').replace(/\b(lane)\b/g, 'ln').replace(/\b(boulevard)\b/g, 'blvd').replace(/\b(parkway)\b/g, 'pkwy').replace(/\b(circle)\b/g, 'cir').replace(/\s+/g, ' ').trim();
+  return a ? a + '|' + String(city || '').toLowerCase().trim() : '';
+}
+/* Match active listings with an earlier Withdrawn / Canceled / Expired listing of the same address. Adds Relist to the rows in
+   place (and active listings that came back recently with no price change of their own). Returns { days, count }. */
+export async function relistedListings(env, get, base, FIELDS, out, status, today = new Date()) {
+  const flags = await readFlags(env);
+  const days = Math.max(7, Math.min(730, Number(flags.relist_days) || 180));
+  const since = new Date(today.getTime() - days * 864e5).toISOString();
+  const OFF = "(StandardStatus eq 'Withdrawn' or StandardStatus eq 'Canceled' or StandardStatus eq 'Expired')";
+  const offFields = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,UnparsedAddress,City,StatusChangeTimestamp,OffMarketDate';
+  const pull = async (filter, order, fields) => { const all = []; for (let skip = 0; skip < 6000; skip += 1000) { const p = await get(filter, order, 1000, skip, fields); all.push(...p.value); if (p.value.length < 1000) break; } return all; };
+  const off = await pull([OFF, "PropertyType eq 'Residential'", VALLEY, 'StatusChangeTimestamp ge ' + since].join(' and '), 'StatusChangeTimestamp desc', offFields);
+  if (!off.length) return { days, count: 0 };
+  const prior = new Map();
+  for (const o of off) {
+    const k = addressKey(o.UnparsedAddress, o.City); if (!k) continue;
+    const when = String(o.OffMarketDate || o.StatusChangeTimestamp || '').slice(0, 10);
+    (prior.get(k) || prior.set(k, []).get(k)).push({ ListingKey: o.ListingKey, ListingId: o.ListingId, StandardStatus: o.StandardStatus, ListPrice: o.ListPrice, OriginalListPrice: o.OriginalListPrice, OffDate: when });
+  }
+  // Active listings that came back on the market recently (they may have no price change of their own).
+  const have = new Set(out.map(r => r.ListingKey));
+  const recent = await pull(base + ' and OnMarketDate ge ' + since.slice(0, 10), 'OnMarketDate desc', FIELDS + ',OnMarketDate').catch(() => []);
+  for (const r of recent) if (!have.has(r.ListingKey) && prior.has(addressKey(r.UnparsedAddress, r.City))) {
+    have.add(r.ListingKey);
+    out.push({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice, PreviousListPrice: r.PreviousListPrice,
+      PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName, OnMarketDate: r.OnMarketDate });
+  }
+  let count = 0;
+  for (const r of out) {
+    const list = prior.get(addressKey(r.UnparsedAddress, r.City)); if (!list) continue;
+    // Back on the market: OnMarketDate, or today less Days on Market. The earlier listing must have gone off market by then (3 days' grace).
+    const back = String(r.OnMarketDate || (r.DaysOnMarket != null ? new Date(today.getTime() - Number(r.DaysOnMarket) * 864e5).toISOString() : '')).slice(0, 10);
+    const cands = list.filter(p => p.ListingKey !== r.ListingKey && p.OffDate && (!back || p.OffDate <= new Date(Date.parse(back + 'T12:00:00Z') + 3 * 864e5).toISOString().slice(0, 10)))
+      .sort((a, b) => b.OffDate.localeCompare(a.OffDate));
+    if (cands.length) { r.Relist = cands[0]; if (back) r.BackOnMarket = back; count++; }
+  }
+  return { days, count };
 }
 
 /** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */
