@@ -422,3 +422,6 @@
 .adm-filters .lead-search{display:inline-block;width:auto;min-width:200px;margin:0 4px 0 0}
 .lead-search-n{display:block;margin-top:2px}
 .adm-filters .lead-search-n{display:inline;margin:0 6px}
+/* "Showing N of M" above every admin table */
+.tbl-count{font-size:14px;color:#4a4334;margin-right:6px}
+.tbl-count b{color:#0a1830;font-size:15px}
