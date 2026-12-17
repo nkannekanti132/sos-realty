@@ -451,3 +451,12 @@
 .crm-lead-body.w-on .crm-lead-top:empty{display:block;min-height:56px;border:1px dashed #d9c89c;border-radius:12px;background:#fffaf0}
 .crm-lead-body.w-on .crm-lead-top:empty::before{content:"Full-width area: drop a panel here";display:block;padding:18px;color:#8a7a52;font-size:13px;text-align:center}
 .crm-lead-main .crm-stats,.crm-lead-aside .crm-stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+/* Overview / CRM Dashboard: customizable grid */
+.w-board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;align-items:start;margin-bottom:16px}
+.w-board>[data-w]{min-width:0;margin:0}
+.w-board>.w-plain>.adm-kpis,.w-board>.w-plain>.crm-kpis{margin:0}
+.w-screen .w-bar{margin-bottom:10px}
+.w-tools .w-widths{display:inline-flex;gap:2px;margin-left:8px}
+.w-tools .w-widths button.on{background:#0a1830;color:#fff;border-color:#0a1830}
+@media(max-width:900px){.w-board>[data-w]{grid-column:1/-1!important}}
+.w-board>.w-plain>.tk-pri-boxes{margin:0}

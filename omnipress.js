@@ -1840,8 +1840,56 @@
       const after=[...col.children].filter(x=>x.dataset.w&&x!==drag).find(x=>{const r=x.getBoundingClientRect();return e.clientY<r.top+r.height/2;});
       if(after)col.insertBefore(drag,after);else col.appendChild(drag);});
     body.addEventListener('dragend',async()=>{if(!drag)return;drag.classList.remove('w-dragging');drag=null;await save();});}
+  /* Admin Overview and CRM Dashboard: Customize layout on a 6-column grid. Each panel can be moved (drag or arrows),
+     sized (⅓ ½ ⅔ Full) and hidden; saved per screen in the database for all admins (settings layout:overview,
+     layout:crmdash). The standard layout matches the screens as built. */
+  const BOARD_W=[[2,'⅓'],[3,'½'],[4,'⅔'],[6,'Full']];
+  function boardWidgets(root){const scr=root.dataset.screen,out=[];
+    const wrap=(el,id,label,span)=>{const w=document.createElement('div');w.className='crm-panel w-plain w-cell';w.dataset.w=id;w.dataset.label=label;el.replaceWith(w);w.appendChild(el);out.push([w,span]);};
+    const slug=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'panel';
+    if(scr==='overview'){const pb=root.querySelector(':scope>.tk-pri-boxes');if(pb)wrap(pb,'priority-due-today','Priority due today',6);const k=root.querySelector('.adm-kpis');if(k)wrap(k,'kpis','Key numbers',6);
+      root.querySelectorAll('section.adm-panel').forEach(p=>{if(p.closest('.w-cell'))return;const h=p.querySelector(':scope>header h3');const row=p.parentNode;
+        const span=p.classList.contains('wide')?4:row.classList.contains('adm-row')?2:6;p.classList.add('w-cell');p.dataset.w=slug(h&&h.textContent);out.push([p,span]);});}
+    else{const k=root.querySelector('.crm-kpis');if(k)wrap(k,'kpis','Key numbers',6);
+      root.querySelectorAll('.crm-dash > .crm-panel').forEach(p=>{const h=p.querySelector(':scope>header h3');p.classList.add('w-cell');p.dataset.w=slug(h&&h.textContent);out.push([p,2]);});}
+    return out;}
+  function boardApply(root){root.dataset.lay='1';const scr=root.dataset.screen,ws=boardWidgets(root);if(!ws.length)return;
+    const board=document.createElement('div');board.className='w-board';ws[0][0].parentNode.insertBefore(board,ws[0][0]);
+    const def=new Map(ws.map(([el,sp])=>[el.dataset.w,sp]));ws.forEach(([el])=>board.appendChild(el));
+    root.querySelectorAll('.adm-row,.crm-dash').forEach(r=>{if(!r.children.length)r.remove();});
+    const lay=MockAPI.getLayout&&MockAPI.getLayout(scr)||null,by=new Map(ws.map(([el])=>[el.dataset.w,el]));
+    if(lay&&lay.order)lay.order.forEach(id=>{const el=by.get(id);if(el)board.appendChild(el);});
+    if(lay&&lay.order)ws.forEach(([el])=>{if(!lay.order.includes(el.dataset.w))board.appendChild(el);});
+    A.boardEdit=A.boardEdit||{};
+    const paintBoard=()=>{const edit=!!A.boardEdit[scr],hid=new Set((MockAPI.getLayout(scr)||{}).hidden||[]),sp=(MockAPI.getLayout(scr)||{}).span||{};
+      root.classList.toggle('w-on',edit);
+      [...board.children].forEach(el=>{const id=el.dataset.w,h=el.classList.contains('w-hidden')||(!el.dataset.touched&&hid.has(id));el.classList.toggle('w-hidden',h);el.hidden=h&&!edit;
+        const span=Number(el.dataset.span||sp[id]||def.get(id)||6);el.dataset.span=span;el.style.gridColumn=`span ${span}`;
+        el.classList.toggle('w-edit',edit);el.draggable=edit;el.querySelector(':scope>.w-tools')?.remove();
+        if(edit){const t=document.createElement('div');t.className='w-tools';t.innerHTML=`<span class="w-grip" title="Drag to move">⋮⋮</span>${el.dataset.label?`<b class="w-name">${esc(el.dataset.label)}</b>`:''}<button type="button" data-b-move="up" title="Move earlier" aria-label="Move earlier">↑</button><button type="button" data-b-move="down" title="Move later" aria-label="Move later">↓</button><span class="w-widths" role="group" aria-label="Width">${BOARD_W.map(([n,l])=>`<button type="button" data-b-span="${n}" class="${n===span?'on':''}" title="${l==='Full'?'Full width':l+' of the width'}">${l}</button>`).join('')}</span><button type="button" data-b-move="hide" class="w-hide">${h?'Show':'Hide'}</button>`;el.prepend(t);}});
+      root.querySelector(':scope>.w-bar')?.remove();const bar=document.createElement('div');bar.className='w-bar';const nh=[...board.children].filter(e=>e.classList.contains('w-hidden')).length;
+      bar.innerHTML=edit?`<b>Customize layout</b><span class="adm-muted">Drag a panel by its ⋮⋮ grip or use ↑ ↓; pick a width (⅓ ½ ⅔ Full); Hide removes a panel.</span><button type="button" class="adm-mini" data-b-act="done">Done</button><button type="button" class="adm-link" data-b-act="reset">Reset to standard layout</button><span class="w-saved adm-muted" aria-live="polite">${esc((A.boardMsg||{})[scr]||'')}</span>`
+        :`<button type="button" class="adm-link" data-b-act="edit">⚙ Customize layout</button>${nh?`<span class="adm-muted">${nh} panel${nh===1?'':'s'} hidden</span>`:''}`;
+      board.parentNode.insertBefore(bar,board);};
+    const now=()=>{const kids=[...board.children];return {order:kids.map(e=>e.dataset.w),span:Object.fromEntries(kids.map(e=>[e.dataset.w,Number(e.dataset.span)])),hidden:kids.filter(e=>e.classList.contains('w-hidden')).map(e=>e.dataset.w)};};
+    const save=async()=>{[...board.children].forEach(e=>{e.dataset.touched='1';});const n=root.querySelector('.w-saved');if(n)n.textContent='Saving…';const res=await MockAPI.saveLayout(scr,now());A.boardMsg=A.boardMsg||{};A.boardMsg[scr]=res&&res.ok===false?(res.error||'Not saved.'):'Saved for all admins.';const m=root.querySelector('.w-saved');if(m)m.textContent=A.boardMsg[scr];};
+    paintBoard();
+    root.addEventListener('click',async e=>{const a=e.target.closest('[data-b-act]'),m=e.target.closest('[data-b-move],[data-b-span]');if(!a&&!m)return;e.preventDefault();e.stopPropagation();
+      if(a){const act=a.dataset.bAct;if(act==='edit'){A.boardEdit[scr]=true;(A.boardMsg=A.boardMsg||{})[scr]='';paintBoard();}else if(act==='done'){A.boardEdit[scr]=false;paintBoard();}
+        else if(act==='reset'){if(!confirm('Put this screen back to the standard layout for all admins?'))return;await MockAPI.resetLayout(scr);A.boardEdit[scr]=false;paint();}return;}
+      const el=m.closest('[data-w]');
+      if(m.dataset.bSpan){el.dataset.span=m.dataset.bSpan;}
+      else if(m.dataset.bMove==='up'&&el.previousElementSibling)board.insertBefore(el,el.previousElementSibling);
+      else if(m.dataset.bMove==='down'&&el.nextElementSibling)board.insertBefore(el.nextElementSibling,el);
+      else if(m.dataset.bMove==='hide')el.classList.toggle('w-hidden');
+      await save();paintBoard();el.scrollIntoView({block:'nearest',behavior:'smooth'});});
+    let drag=null;
+    board.addEventListener('dragstart',e=>{const el=e.target.closest&&e.target.closest('[data-w].w-edit');if(!el||e.target!==el)return;drag=el;el.classList.add('w-dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',el.dataset.w);}catch{}});
+    board.addEventListener('dragover',e=>{if(!drag)return;e.preventDefault();const over=e.target.closest&&e.target.closest('.w-board>[data-w]');if(!over||over===drag)return;
+      const r=over.getBoundingClientRect(),after=e.clientY>r.bottom-r.height/3||(e.clientY>=r.top+r.height/3&&e.clientX>r.left+r.width/2);board.insertBefore(drag,after?over.nextElementSibling:over);});
+    board.addEventListener('dragend',async()=>{if(!drag)return;drag.classList.remove('w-dragging');drag=null;await save();paintBoard();});}
   function admLeads(){if(MockAPI.getLeads()==null||DataPorts.mode!=='database')return `<p class="crm-empty big">The CRM needs the database. Start the site with the local server and sign in as an admin.</p>`;
-    return crmNav()+(C.lead?crmLeadPage():C.view==='pipeline'?crmPipeline():C.view==='list'?crmList():crmDashboard());}
+    return crmNav()+(C.lead?crmLeadPage():C.view==='pipeline'?crmPipeline():C.view==='list'?crmList():`<div class="w-screen" data-screen="crmdash">${crmDashboard()}</div>`);}
 
   async function crmLoad(id,{quiet=false}={}){C.lead=id;if(!quiet){C.data=null;C.loading=true;paintAdm();}const res=await MockAPI.leadDetail(id);C.loading=false;if(C.lead!==id)return;C.data=res&&res.ok!==false?res:null;if(!C.data&&res&&res.error)feedback(res.error);paintAdm();}
   const crmDone=(res,msg)=>{feedback(res&&res.ok===false?res.error:msg);return !(res&&res.ok===false);};
@@ -2154,7 +2202,7 @@
     if(action==='dd-add-extra'){const f=t.closest('form'),D=MockAPI.getDropdowns(),ta=f.elements.values;const add=(D.extra[key]||[]).map(x=>x.value);ta.value=(ta.value.replace(/\s+$/,'')+'\n'+add.join('\n')).replace(/^\n/,'');ta.rows=Math.min(14,ta.value.split('\n').length+1);t.closest('.dd-extra').remove();const m=$('.dd-msg',f);m.textContent='Added below. Click Save to keep them.';m.className='dd-msg';return true;}
     if(action==='dd-reset'){const res=await MockAPI.resetDropdown(key);if(res&&res.ok){feedback('List reset.');paint();}else feedback(res&&res.error||'Could not reset the list.');return true;}
     return false;}
-  function admBody(){return A.tab==='listings'?listingFilters()+`<div id="admTable">${listingTable()}</div>`:A.tab==='leads'?`<div id="admTable">${admLeads()}</div>`:A.tab==='tasks'?`<div id="admTable">${admTasks()}</div>`:A.tab==='deals'?admDeals():A.tab==='closed'?admClosed():A.tab==='partners'?admPartners():A.tab==='cpas'?admVendors('cpa'):A.tab==='attorneys'?admVendors('attorney'):A.tab==='payments'?admPayments():A.tab==='loans'?admLoans():A.tab==='rentals'?admRentals():A.tab==='investors'?admInvestors():A.tab==='prices'?admPrices():A.tab==='loanpays'?admLoanPayments():A.tab==='greetings'?admGreetings():A.tab==='users'?admUsers():A.tab==='data'?admData():A.tab==='review'?admReview():A.tab==='config'?admConfig():A.tab==='dropdowns'?admDropdowns():A.tab==='menu'?admMenu():admOverview();}
+  function admBody(){return A.tab==='listings'?listingFilters()+`<div id="admTable">${listingTable()}</div>`:A.tab==='leads'?`<div id="admTable">${admLeads()}</div>`:A.tab==='tasks'?`<div id="admTable">${admTasks()}</div>`:A.tab==='deals'?admDeals():A.tab==='closed'?admClosed():A.tab==='partners'?admPartners():A.tab==='cpas'?admVendors('cpa'):A.tab==='attorneys'?admVendors('attorney'):A.tab==='payments'?admPayments():A.tab==='loans'?admLoans():A.tab==='rentals'?admRentals():A.tab==='investors'?admInvestors():A.tab==='prices'?admPrices():A.tab==='loanpays'?admLoanPayments():A.tab==='greetings'?admGreetings():A.tab==='users'?admUsers():A.tab==='data'?admData():A.tab==='review'?admReview():A.tab==='config'?admConfig():A.tab==='dropdowns'?admDropdowns():A.tab==='menu'?admMenu():`<div class="w-screen" data-screen="overview">${admOverview()}</div>`;}
   /* Admin menu order and section headings (Arrange menu). Saved items are menu keys or "h:Heading"; menu items
      not in the saved order (new ones) keep their default place at the end. */
   const ADM_TABS=()=>[['overview','Overview',ICON.grid],['listings','Listings and Loans',ICON.home],['prices','Price Changes',ICON.trend],['leads','CRM',ICON.inbox],['deals','Builder Deals',ICON.home],['closed','Closed Homes',ICON.check],['partners','Realtor Partners',ICON.users],['payments','Home Payments',ICON.cash],['loans','Closed Loans',ICON.bank],['loanpays','Loan Payments',ICON.cash],['greetings','Greetings',ICON.star],['review','Assumable for Review',ICON.flag],['rentals','TurnKey Rentals',ICON.trend],['tasks','Tasks',ICON.tasks],['users','Users',ICON.users],['investors','Investor Access',ICON.lock||ICON.users],['cpas','CPAs',ICON.users],['attorneys','Attorneys',ICON.users],['menu','Website Menu',ICON.grid],['config','Configurations',ICON.gear],['dropdowns','Dropdowns',ICON.grid],['data','Database',ICON.db]];
@@ -2399,7 +2447,7 @@
     box.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const first=[...sel.options].find(o=>o.value&&!keep.has(o.value));if(first&&sel.value!==first.value){sel.value=first.value;sel.dispatchEvent(new Event('change',{bubbles:true}));}}});}
   const autoGrow=el=>{if(!el||!el.isConnected||!el.offsetParent)return;el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';};
   document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('textarea[data-autogrow]'))autoGrow(e.target);},true);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}

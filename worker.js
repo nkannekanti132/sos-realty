@@ -260,6 +260,9 @@ async function readState(env, request) {
   // Contact screen layout (which panel sits where, and which are hidden), shared by all admins.
   let crmLayout = null;
   if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'crm_layout'").first(); crmLayout = r ? JSON.parse(r.value) : null; } catch { crmLayout = null; } }
+  // Admin Overview and CRM Dashboard layouts (Customize layout), shared by all admins.
+  const layouts = {};
+  if (isAdmin) { try { const rs = (await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('layout:overview','layout:crmdash')").all()).results || []; rs.forEach(r => { try { layouts[r.key.slice(7)] = JSON.parse(r.value); } catch {} }); } catch {} }
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
@@ -298,6 +301,7 @@ async function readState(env, request) {
     dropdowns,
     adminMenu,
     crmLayout,
+    layouts,
     greetings,
     closedPayments,
     loanPayments,
@@ -644,6 +648,19 @@ async function mutate(env, request, body) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const res = await priceChanges(env);
     return json(res, res.ok ? 200 : 502);
+  }
+  if (action === 'layout.save' || action === 'layout.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const screen = String(payload && payload.screen || '');
+    if (!['overview', 'crmdash'].includes(screen)) return json({ ok: false, error: 'Unknown screen.' }, 400);
+    if (action === 'layout.reset') { await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind('layout:' + screen).run(); return json({ ok: true }); }
+    const ids = v => (Array.isArray(v) ? v : []).map(x => String(x).slice(0, 40)).filter(x => /^[a-z0-9-]{1,40}$/.test(x)).slice(0, 40);
+    const lay = payload && payload.layout || {}, span = {};
+    Object.entries(lay.span || {}).forEach(([k, v]) => { if (/^[a-z0-9-]{1,40}$/.test(k) && [2, 3, 4, 6].includes(Number(v))) span[k] = Number(v); });
+    const layout = { order: ids(lay.order), span, hidden: ids(lay.hidden) };
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+      .bind('layout:' + screen, JSON.stringify(layout), user ? user.name : 'Admin', new Date().toISOString()).run();
+    return json({ ok: true, layout });
   }
   if (action === 'crmlayout.save' || action === 'crmlayout.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
