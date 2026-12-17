@@ -439,7 +439,10 @@ function hashText(s) {
 }
 
 /* ---------- Scan and review queue ---------- */
-const ACTIVE = new Set(['Active', 'Coming Soon', 'Active Under Contract']);
+// Listing statuses the scan treats as on the market. The MLS sends StandardStatus without spaces
+// (ComingSoon, ActiveUnderContract); the spaced forms are kept for older rows. Pending is included to match
+// the website's for-sale search, so an assumable home that goes under contract stays in Assumable.
+const ACTIVE = new Set(['Active', 'ComingSoon', 'Coming Soon', 'ActiveUnderContract', 'Active Under Contract', 'Pending']);
 const POSTED = new Set(['Posted', 'Posted automatically']);
 const AUTO_POST_TYPES = new Set(['Exact', 'Misspelling']);
 const EMAILS_PER_RUN = 20;
@@ -465,6 +468,16 @@ function cleanListing(l) {
 export async function automationMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(assumable_review)').all()).results.map(c => c.name);
   if (cols.length && !cols.includes('loan_hints')) await env.DB.prepare('ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT').run();
+  /* One time (Dec 16, 2026): Coming Soon, Under Contract and Pending listings were skipped because of the status
+     spellings above. Forget the last scan time once, so the next feed pull re-reads every on-market listing. */
+  const ONCE = 'once_rescan_statuses_2026_12_16';
+  if (!(await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(ONCE).first())) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM settings WHERE key = '_trestle_last_scan'"),
+      env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+        .bind(ONCE, 'full rescan requested', 'One-time update: rescan listing statuses', new Date().toISOString())
+    ]);
+  }
 }
 
 /**
@@ -1314,7 +1327,7 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     if (!tok.access_token) throw new Error('Trestle sign-in failed: ' + (tok.error_description || tok.error || 'no token'));
     const last = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_scan'").first();
     const started = new Date().toISOString();
-    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon'";
+    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Pending'";
     // OData wants spaces as %20, not "+".
     let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(TRESTLE_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$top=1000';
     const all = [];
