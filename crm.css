@@ -578,3 +578,17 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .pcp-table td small{display:block;font-size:12px}
 .pcp-down{color:#b23a17}.pcp-up{color:#1f7a52}
 .pcp-more{text-align:center;margin:16px 0}
+/* ===== Builder Rate Offers ===== */
+.br-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.br-table tr.br-new td{background:#fffcf4}
+.br-table tr.br-ended td,.br-src-table tr.br-ended td{opacity:.6}
+.br-title a{color:#0a1830;font-weight:600}
+.br-y1{color:#1f7a52;font-weight:700}
+.br-cond{max-width:260px;font-size:12px}
+.br-url a{font-size:12.5px;word-break:break-all}
+.br-src-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.br-src-form input[name=builder],.br-src-form input[name=lender]{flex:1;min-width:160px}
+.br-src-form input[name=url]{flex:2;min-width:260px}
+.br-src-form input{padding:8px 10px;border:1px solid #d9d3c4;border-radius:9px;font:14px 'DM Sans',sans-serif}
+.late{color:#b23a17}
+@media(max-width:1100px){.br-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}

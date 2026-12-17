@@ -95,6 +95,11 @@ export const FLAGS = [
   { key: 'compare_disclaimer', group: 'Assumable Comparison', name: 'Comparison disclaimer', type: 'longtext',
     def: 'Estimates for comparison only, not a loan offer or a commitment to lend. Taxes, insurance and mortgage insurance are approximate. An assumption needs the loan servicer’s approval of the buyer, and the new loan rate depends on credit, the lender and the market on the day you lock.',
     info: 'Shown under the comparison and printed on the PDF.' },
+  // Admin → Review → Builder Rate Offers.
+  { key: 'builder_rates_daily', group: 'Builder Rate Offers', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
+    info: 'Yes = every morning the site reads each builder’s offer page and adds any new rate offers as New, for you to verify. You can always scan by hand.' },
+  { key: 'builder_rates_model', group: 'Builder Rate Offers', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
+    info: 'The Workers AI model that reads builder pages. If it fails, the site tries its standard models.' },
   // Admin → Price Changes.
   { key: 'relist_days', group: 'Price Changes', name: 'Relisted: look back', type: 'number', def: '180', min: 7, max: 730, step: 1, unit: 'days',
     info: 'An active listing is shown as Relisted when the same address was Withdrawn, Canceled or Expired within this many days before it came back on the market. Its price change is then measured from the earlier listing.' },

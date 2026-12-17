@@ -22,6 +22,7 @@ import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction }
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
+import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
 import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
@@ -84,6 +85,7 @@ const SCHEMA = [
   ...LOST_LOANS_SCHEMA,
   ...REFI_SCHEMA,
   ...PRICE_REVIEW_SCHEMA,
+  ...BUILDER_RATES_SCHEMA,
   ...GREETINGS_SCHEMA,
   ...PAYMENTS_SCHEMA,
   ...LOAN_PAYMENTS_SCHEMA,
@@ -267,6 +269,7 @@ async function readState(env, request) {
   const closedLoans = await closedLoansState(env, isAdmin);
   const lostLoans = await lostLoansState(env, isAdmin);
   const refi = await refiState(env, isAdmin).catch(() => null);
+  const builderRates = await builderRatesState(env, isAdmin).catch(() => null);
   const dropdowns = isAdmin ? await dropdownsState(env) : null;
   // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
   let adminMenu = null;
@@ -314,6 +317,7 @@ async function readState(env, request) {
     closedLoans,
     lostLoans,
     refi,
+    builderRates,
     dropdowns,
     adminMenu,
     crmLayout,
@@ -464,6 +468,8 @@ async function mutate(env, request, body) {
   // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).
   const pricesResult = await pricesAction(env, { user, client, admin }, action, payload);
   if (pricesResult) return pricesResult;
+  const brResult = await builderRatesAction(env, { user, client, admin }, action, payload);
+  if (brResult) return brResult;
   const greetResult = await greetingsAction(env, { user, client, admin }, action, payload);
   if (greetResult) return greetResult;
   const payResult = await paymentsAction(env, { user, client, admin }, action, payload);
@@ -786,7 +792,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -826,6 +832,7 @@ export default {
       // Each job runs even if the other fails.
       await runScheduled(env).catch(() => {});
       await runGreetings(env).catch(() => {});
+      await runBuilderRates(env).catch(() => {});
     })());
   },
   async fetch(request, rawEnv) {
