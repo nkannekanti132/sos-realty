@@ -1125,13 +1125,14 @@ function catalogOrder(sort, status) {
 /** City, status, price, and beds from the search page. A listing key looks up that home with no page cap. */
 function catalogFilter(params) {
   const key = (params.get('key') || '').trim();
-  const listingId = (params.get('listingId') || '').trim();
+  // One or more MLS numbers (comma or space separated), e.g. from the MLS # box on the search page.
+  const listingIds = (params.get('listingId') || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => /^[A-Za-z0-9-]{1,20}$/.test(x)).slice(0, 20);
   const keys = (params.get('keys') || '').split(',').map(part => part.trim()).filter(Boolean).slice(0, 20);
-  if (key || listingId || keys.length) {
+  if (key || listingIds.length || keys.length) {
     const ors = [];
     if (key) ors.push("ListingKey eq '" + key.replace(/'/g, "''") + "'");
     keys.forEach(item => ors.push("ListingKey eq '" + item.replace(/'/g, "''") + "'"));
-    if (listingId) ors.push("ListingId eq '" + listingId.replace(/'/g, "''") + "'");
+    listingIds.forEach(id => ors.push("ListingId eq '" + id + "'"));
     return '(' + ors.join(' or ') + ") and PropertyType eq 'Residential'";
   }
   const city = params.get('city') || '';
