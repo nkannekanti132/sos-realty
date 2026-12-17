@@ -199,6 +199,9 @@
     async saveAdminMenu(items){if(!remote.on)return offline;const res=await mutate('adminmenu.save',{items});if(res&&res.ok)remote.adminMenu=res.items;return res;},
     async resetAdminMenu(){if(!remote.on)return offline;const res=await mutate('adminmenu.reset',{});if(res&&res.ok)remote.adminMenu=null;return res;},
     async pullPriceChanges(){if(!remote.on)return offline;return mutate('prices.pull',{});},
+    /* Public Price Changes page (flagged listings only after an admin shows them), and the admin decision. */
+    async publicPriceChanges(){return mutate('prices.public',{});},
+    async priceReview(key,decision,sig){if(!remote.on)return offline;return mutate('prices.review',{key,decision:decision||'',sig:sig||''});},
     /* Force a pull of the live Trestle feed. Until Trestle is connected, the mock feed is scanned instead. */
     async pullFeed(){if(!remote.on)return offline;const res=await mutate('feed.pull',{});if(res&&res.ok&&res.notConnected){const mock=await this.runDetection();return {...mock,mock:true};}await pull();return res;},
     refresh(){return pull();},

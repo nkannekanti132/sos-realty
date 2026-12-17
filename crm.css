@@ -558,3 +558,23 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .pc-typo-tag{display:block;text-decoration:none;color:#8a5a00;font-weight:700;font-size:11px}
 .pc-table tr.pc-row-typo td{background:#fffcf4}
 @media(max-width:1100px){#pcResults .ch-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* ===== Price Changes: review controls (admin) and public page ===== */
+.pc-rev{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:6px;font-size:11.5px}
+.pc-rev span{flex-basis:100%;color:#7a7366}
+.pc-rev.wait span{color:#8a5a00;font-weight:600}
+.pc-rev.hid span{color:#b23a17;font-weight:600}
+.pc-rev.ok span{color:#1f7a52}
+.pc-rev .adm-mini{padding:3px 9px;font-size:11.5px}
+.pc-rev .adm-link{font-size:11.5px}
+.ch-kpis .pc-kpi.on{border-color:#c9a24e;background:#fffaf0}
+.pcp-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:18px 0 8px}
+.pcp-f{display:flex;flex-direction:column;gap:4px;font:600 12px 'DM Sans',sans-serif;color:#6b6457;letter-spacing:.03em}
+.pcp-f input,.pcp-f select{padding:10px 12px;border:1px solid #d9d3c4;border-radius:10px;font:15px 'DM Sans',sans-serif;color:#0a1830;background:#fff;min-width:180px}
+.pcp-q{flex:1;min-width:240px}.pcp-q input{width:100%;box-sizing:border-box}
+.pcp-count{margin:6px 0 10px;color:#6b6457}
+.pcp-home{all:unset;cursor:pointer;display:block}.pcp-home b{display:block;color:#0a1830}.pcp-home:hover b{text-decoration:underline}
+.pcp-home small{display:block;color:#6b6457;font-size:12.5px}
+.pcp-home small.pcp-relist{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:999px;background:#e2ecf6;color:#24507a;font-weight:700;font-size:11px}
+.pcp-table td small{display:block;font-size:12px}
+.pcp-down{color:#b23a17}.pcp-up{color:#1f7a52}
+.pcp-more{text-align:center;margin:16px 0}

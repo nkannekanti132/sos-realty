@@ -22,6 +22,7 @@ import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction }
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
+import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
@@ -82,6 +83,7 @@ const SCHEMA = [
   ...CLOSED_LOANS_SCHEMA,
   ...LOST_LOANS_SCHEMA,
   ...REFI_SCHEMA,
+  ...PRICE_REVIEW_SCHEMA,
   ...GREETINGS_SCHEMA,
   ...PAYMENTS_SCHEMA,
   ...LOAN_PAYMENTS_SCHEMA,
@@ -459,6 +461,9 @@ async function mutate(env, request, body) {
   if (lostResult) return lostResult;
   const refiResult = await refiAction(env, { user, client, admin }, action, payload);
   if (refiResult) return refiResult;
+  // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).
+  const pricesResult = await pricesAction(env, { user, client, admin }, action, payload);
+  if (pricesResult) return pricesResult;
   const greetResult = await greetingsAction(env, { user, client, admin }, action, payload);
   if (greetResult) return greetResult;
   const payResult = await paymentsAction(env, { user, client, admin }, action, payload);
@@ -664,11 +669,6 @@ async function mutate(env, request, body) {
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, copied: stmts.length, removed: remove.length });
   }
-  if (action === 'prices.pull') {
-    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    const res = await priceChanges(env);
-    return json(res, res.ok ? 200 : 502);
-  }
   if (action === 'layout.save' || action === 'layout.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const screen = String(payload && payload.screen || '');
@@ -786,7 +786,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

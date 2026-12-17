@@ -28,3 +28,24 @@ test('a withdrawn listing that came back is matched, and only when it went off m
   assert.equal(res.count, 1);
   assert.ok(calls.some(f => /StatusChangeTimestamp ge 2026-06-19/.test(f)));
 });
+
+import { priceCheck, priceShown, priceSig } from '../price-checks.js';
+test('typo and verify checks, and what the public page shows', () => {
+  const row = (o, p, c, k = 'K') => ({ ListingKey: k, OriginalListPrice: o, PreviousListPrice: p, ListPrice: c });
+  const villa = row(399000, 38900000, 389000), villaC = priceCheck(villa);
+  assert.ok(villaC.typo && villaC.typoAt.prev && !villaC.typoAt.orig);
+  assert.equal(villaC.adj.lastAmt, -10000);
+  const mandalay = priceCheck(row(32500000, 32500000, 325000));
+  assert.ok(mandalay.typo && !mandalay.changed, 'only the typo was fixed: no real change');
+  const turtle = row(2588888, 2588888, 898888), turtleC = priceCheck(turtle);
+  assert.ok(!turtleC.typo && turtleC.verify);
+  const normal = row(500000, 480000, 465000), normalC = priceCheck(normal);
+  assert.ok(!normalC.typo && !normalC.verify && normalC.changed);
+  // Public: flagged rows only after approval for these prices; any row can be hidden.
+  assert.equal(priceShown(normal, normalC, null), true);
+  assert.equal(priceShown(normal, normalC, { decision: 'Rejected', sig: priceSig(normal) }), false);
+  assert.equal(priceShown(villa, villaC, null), false);
+  assert.equal(priceShown(villa, villaC, { decision: 'Approved', sig: priceSig(villa) }), true);
+  assert.equal(priceShown(villa, villaC, { decision: 'Approved', sig: 'old|prices' }), false, 'a new price change needs a new review');
+  assert.equal(priceShown(turtle, turtleC, { decision: 'Approved', sig: priceSig(turtle) }), true);
+});
