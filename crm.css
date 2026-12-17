@@ -537,3 +537,6 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .cfg-num input{max-width:140px}
 .cfg-num em{font-style:normal;font-size:13px;color:#6b6457;white-space:nowrap}
 @media(max-width:760px){.cmp-box{padding:18px 14px}.cmp-table th,.cmp-table td{padding:8px}}
+.cmp-table tr.section th{background:#f6efe0;text-align:left;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#8a5a00}
+.cmp-table tr.section td{background:#f6efe0}
+.cmp-eq{font-size:14px;color:#1f2937;margin-top:-6px}

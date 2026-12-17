@@ -91,7 +91,7 @@ export async function investorTeasers(env) {
       deal: await dealId('A', r.listing_key, s), zip: rv ? zipOf(rv.address) : '', city: rv ? rv.city || '' : '',
       program: value(r.listing_key, programId) || 'Not set', rate, balance, months, payment: piPayment(balance, rate, months),
       downPayment: down, downEstimated: num(r.down_payment_required) == null && down != null, rentalRestrictions: r.rental_restrictions || 'Not known',
-      nonVaBuyers: r.non_va_buyers || 'Not known', price: price != null ? price : balance != null && down != null ? balance + down : null,
+      nonVaBuyers: r.non_va_buyers || 'Not known', piti: num(r.monthly_payment), price: price != null ? price : balance != null && down != null ? balance + down : null,
       verified: !!(rv && rv.verified) || /^(yes|true|verified)$/i.test(value(r.listing_key, verifiedId))
     });
   }

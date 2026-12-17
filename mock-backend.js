@@ -161,6 +161,7 @@
           if(replace||(patch.downPayment!=null&&patch.downPayment!==''))row.down_payment_required=patch.downPayment;
           if(replace||patch.rentalRestrictions)row.rental_restrictions=patch.rentalRestrictions;
           if(replace||patch.nonVaBuyers)row.non_va_buyers=patch.nonVaBuyers;
+          if(replace||(patch.monthlyPayment!=null&&patch.monthlyPayment!==''))row.monthly_payment=patch.monthlyPayment;
           if(replace||(patch.loanTermMonths!=null&&patch.loanTermMonths!==''))row.balance_loan_term=patch.loanTermMonths;
           if(patch.assumable===true||Object.keys(row).length)db.assumable.save(key,row,{replace});
         }

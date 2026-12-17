@@ -566,13 +566,15 @@ function cleanLoan(l) {
   const rate = num(l.rate), balance = num(l.balance), down = num(l.down), term = num(l.term);
   const rental = ['Yes', 'No', 'Not known'].includes(l.rental) ? l.rental : '';
   const nonVa = ['Yes', 'No', 'Not known'].includes(l.nonVa) ? l.nonVa : 'Not known';
+  const payment = num(l.payment);
+  if (payment != null && (payment <= 0 || payment > 100000)) return { error: 'Monthly payment (PITI) must be a dollar amount, or blank if not known.' };
   if (!program) return { error: 'Choose the loan program.' };
   if (rate == null || rate <= 0 || rate > 20) return { error: 'Enter the assumable interest rate, a percent like 2.875.' };
   if (balance == null || balance <= 0) return { error: 'Enter the remaining balance in dollars.' };
   if (down == null || down < 0) return { error: 'Enter the down payment required in dollars (0 if none).' };
   if (!rental) return { error: 'Choose the rental restrictions (Yes, No or Not known).' };
   if (term == null || !Number.isInteger(term) || term < 1 || term > 480) return { error: 'Enter the balance loan term in whole months, 1 to 480.' };
-  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term, nonVa };
+  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term, nonVa, payment: payment == null ? null : Math.round(payment * 100) / 100 };
 }
 /* What a listing is still missing before it can be posted, or [] when it is ready. */
 async function postingGaps(env, row) {
@@ -705,6 +707,7 @@ async function loanFacts(env, row) {
     if (d.balance_loan_term != null && d.balance_loan_term !== '') f.term = d.balance_loan_term + ' years';
     if (d.rental_restrictions && d.rental_restrictions !== 'Not known') f.rental = d.rental_restrictions;
     if (d.non_va_buyers && d.non_va_buyers !== 'Not known') f.nonVa = d.non_va_buyers;
+    if (d.monthly_payment != null && d.monthly_payment !== '') { f.payment = '$' + Number(d.monthly_payment).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); f.paymentNote = 'PITI'; }
   }
   return f;
 }
@@ -845,8 +848,8 @@ export async function reviewAction(env, user, payload) {
           const loan = cleanLoan(payload.loan);
           if (loan.error) return { ok: false, error: loan.error };
           await ensureLoanRow(env, key);
-          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ?, non_va_buyers = ? WHERE listing_key = ?')
-            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, loan.nonVa, key).run();
+          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ?, non_va_buyers = ?, monthly_payment = ? WHERE listing_key = ?')
+            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, loan.nonVa, loan.payment, key).run();
           const fid = await loanProgramField(env);
           if (fid) await env.DB.prepare('INSERT INTO custom_values (listing_key, field_id, value) VALUES (?, ?, ?) ON CONFLICT(listing_key, field_id) DO UPDATE SET value = excluded.value').bind(key, fid, loan.program).run();
           await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · non-VA buyers ${loan.nonVa} · ${loan.term} mo`);
