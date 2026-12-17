@@ -1,6 +1,7 @@
 import { nextLeadId, syncClients } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
+import { buydownRates } from './closed-loans.js';
 /**
  * Closed Homes: one row per closed transaction, linked to a lead by the lead's
  * unique ID (leads.id). First and last name are always read from the linked
@@ -37,7 +38,9 @@ const closedOut = r => ({
   side: r.side || '', newConstruction: r.new_construction || '', builder: r.builder || '', salePrice: r.sale_price != null ? Number(r.sale_price) : null, address: r.address || '',
   financing: r.financing || '', noteRate: r.note_rate != null ? Number(r.note_rate) : null, buydown: r.buydown || '',
   loanTerm: r.loan_term != null ? Number(r.loan_term) : null, rateType: r.rate_type || '', lender: r.lender || '',
-  closeDate: r.close_date || '', year: r.close_date ? Number(String(r.close_date).slice(0, 4)) : null, updatedAt: r.updated_at
+  closeDate: r.close_date || '', year: r.close_date ? Number(String(r.close_date).slice(0, 4)) : null, updatedAt: r.updated_at,
+  // 1st–4th year rates: note rate minus the buydown for each year (worked out, not stored).
+  ...(([rate1, rate2, rate3, rate4]) => ({ rate1, rate2, rate3, rate4 }))(buydownRates(r.note_rate, r.buydown))
 });
 
 const SELECT = `SELECT c.*, l.id AS lead_exists, l.first_name, l.last_name, l.name AS lead_name, l.email AS lead_email
