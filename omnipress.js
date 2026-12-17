@@ -1799,21 +1799,25 @@
      their titles; a panel added later shows up in its usual column. */
   const crmWid=p=>{const h=p.querySelector(':scope>header h3');return String(h?h.textContent:'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'panel';};
   function crmLayoutNow(body){const ids=c=>c?[...c.children].filter(e=>e.dataset.w).map(e=>e.dataset.w):[];
-    return {left:ids(body.querySelector('.crm-lead-main')),right:ids(body.querySelector('.crm-lead-aside')),hidden:[...body.querySelectorAll('[data-w].w-hidden')].map(e=>e.dataset.w)};}
+    return {top:ids(body.querySelector(':scope>.crm-lead-top')),left:ids(body.querySelector('.crm-lead-main')),right:ids(body.querySelector('.crm-lead-aside')),hidden:[...body.querySelectorAll('[data-w].w-hidden')].map(e=>e.dataset.w)};}
   function crmLayoutApply(body){body.dataset.lay='1';const L=body.querySelector('.crm-lead-main'),R=body.querySelector('.crm-lead-aside');if(!L||!R)return;
-    const panels=[...L.children,...R.children].filter(e=>e.classList.contains('crm-panel'));panels.forEach(p=>{p.dataset.w=crmWid(p);});
+    // Full-width area above the two columns; the contact stat boxes start there as a panel of their own.
+    let T=body.querySelector(':scope>.crm-lead-top');if(!T){T=document.createElement('div');T.className='crm-lead-top';body.prepend(T);}
+    const st=body.parentNode&&body.parentNode.querySelector(':scope>.crm-stats');
+    if(st){const w=document.createElement('div');w.className='crm-panel w-plain';w.dataset.w='contact-stats';w.setAttribute('aria-label','Contact stats');T.appendChild(w);w.appendChild(st);}
+    const panels=[...T.children,...L.children,...R.children].filter(e=>e.classList.contains('crm-panel'));panels.forEach(p=>{if(!p.dataset.w)p.dataset.w=crmWid(p);});
     const homeCol=new Map(panels.map(p=>[p.dataset.w,p.parentNode]));
     const lay=MockAPI.getCrmLayout&&MockAPI.getCrmLayout(),by=new Map(panels.map(p=>[p.dataset.w,p]));
-    if(lay){[['left',L],['right',R]].forEach(([k,col])=>(lay[k]||[]).forEach(id=>{const p=by.get(id);if(p){col.appendChild(p);by.delete(id);}}));
+    if(lay){[['top',T],['left',L],['right',R]].forEach(([k,col])=>(lay[k]||[]).forEach(id=>{const p=by.get(id);if(p){col.appendChild(p);by.delete(id);}}));
       by.forEach((p,id)=>homeCol.get(id).appendChild(p));}
-    const hidden=new Set(lay&&lay.hidden||[]),edit=!!C.layEdit;
+    const hidden=new Set(lay&&lay.hidden||[]),edit=!!C.layEdit;body.classList.toggle('w-on',edit);
     panels.forEach(p=>{const h=hidden.has(p.dataset.w);p.classList.toggle('w-hidden',h);p.hidden=h&&!edit;p.classList.toggle('w-edit',edit);p.draggable=edit;
       p.querySelector(':scope>.w-tools')?.remove();
-      if(edit){const t=document.createElement('div');t.className='w-tools';t.innerHTML=`<span class="w-grip" title="Drag to move">⋮⋮</span><button type="button" data-w-move="left" title="Move to the left column" aria-label="Move left">←</button><button type="button" data-w-move="up" title="Move up" aria-label="Move up">↑</button><button type="button" data-w-move="down" title="Move down" aria-label="Move down">↓</button><button type="button" data-w-move="right" title="Move to the right column" aria-label="Move right">→</button><button type="button" data-w-move="hide" class="w-hide">${h?'Show':'Hide'}</button>`;p.prepend(t);}});
+      if(edit){const t=document.createElement('div');t.className='w-tools';t.innerHTML=`<span class="w-grip" title="Drag to move">⋮⋮</span><b class="w-name">${p.dataset.w==='contact-stats'?'Contact stats':''}</b><button type="button" data-w-move="top" title="Move to the full-width area at the top" aria-label="Move to full width">⇧</button><button type="button" data-w-move="left" title="Move to the left column" aria-label="Move left">←</button><button type="button" data-w-move="up" title="Move up" aria-label="Move up">↑</button><button type="button" data-w-move="down" title="Move down" aria-label="Move down">↓</button><button type="button" data-w-move="right" title="Move to the right column" aria-label="Move right">→</button><button type="button" data-w-move="hide" class="w-hide">${h?'Show':'Hide'}</button>`;p.prepend(t);}});
     // Toolbar
     body.querySelector(':scope>.w-bar')?.remove();const bar=document.createElement('div');bar.className='w-bar';
     const nh=panels.filter(p=>p.classList.contains('w-hidden')).length;
-    bar.innerHTML=edit?`<b>Customize layout</b><span class="adm-muted">Drag a panel by its ⋮⋮ grip, or use the arrows. Hidden panels show faded here; click Show to bring one back.</span><button type="button" class="adm-mini" data-w-act="done">Done</button><button type="button" class="adm-link" data-w-act="reset">Reset to standard layout</button><span class="w-saved adm-muted" aria-live="polite"></span>`
+    bar.innerHTML=edit?`<b>Customize layout</b><span class="adm-muted">Drag a panel by its ⋮⋮ grip, or use the arrows (⇧ puts it full width across the top). Hidden panels show faded here; click Show to bring one back.</span><button type="button" class="adm-mini" data-w-act="done">Done</button><button type="button" class="adm-link" data-w-act="reset">Reset to standard layout</button><span class="w-saved adm-muted" aria-live="polite"></span>`
       :`<button type="button" class="adm-link" data-w-act="edit">⚙ Customize layout</button>${nh?`<span class="adm-muted">${nh} panel${nh===1?'':'s'} hidden</span>`:''}`;
     body.prepend(bar);
     if(body.dataset.wired)return;body.dataset.wired='1';
@@ -1824,12 +1828,12 @@
       const p=m.closest('[data-w]'),col=p.parentNode,how=m.dataset.wMove;
       if(how==='up'&&p.previousElementSibling)col.insertBefore(p,p.previousElementSibling);
       else if(how==='down'&&p.nextElementSibling)col.insertBefore(p.nextElementSibling,p);
-      else if(how==='left')L.appendChild(p);else if(how==='right')R.appendChild(p);
+      else if(how==='left')L.appendChild(p);else if(how==='right')R.appendChild(p);else if(how==='top')T.appendChild(p);
       else if(how==='hide'){const h=!p.classList.contains('w-hidden');p.classList.toggle('w-hidden',h);m.textContent=h?'Show':'Hide';}
       p.scrollIntoView({block:'nearest',behavior:'smooth'});await save();});
     let drag=null;
     body.addEventListener('dragstart',e=>{const p=e.target.closest&&e.target.closest('[data-w].w-edit');if(!p||e.target!==p)return;drag=p;p.classList.add('w-dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',p.dataset.w);}catch{}});
-    body.addEventListener('dragover',e=>{if(!drag)return;const col=e.target.closest('.crm-lead-main,.crm-lead-aside');if(!col)return;e.preventDefault();
+    body.addEventListener('dragover',e=>{if(!drag)return;const col=e.target.closest('.crm-lead-main,.crm-lead-aside,.crm-lead-top');if(!col||!body.contains(col))return;e.preventDefault();
       const after=[...col.children].filter(x=>x.dataset.w&&x!==drag).find(x=>{const r=x.getBoundingClientRect();return e.clientY<r.top+r.height/2;});
       if(after)col.insertBefore(drag,after);else col.appendChild(drag);});
     body.addEventListener('dragend',async()=>{if(!drag)return;drag.classList.remove('w-dragging');drag=null;await save();});}

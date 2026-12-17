@@ -650,7 +650,7 @@ async function mutate(env, request, body) {
     if (action === 'crmlayout.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'crm_layout'").run(); return json({ ok: true }); }
     const ids = v => (Array.isArray(v) ? v : []).map(x => String(x).slice(0, 40)).filter(x => /^[a-z0-9-]{1,40}$/.test(x)).slice(0, 40);
     const lay = payload && payload.layout || {};
-    const layout = { left: ids(lay.left), right: ids(lay.right), hidden: ids(lay.hidden) };
+    const layout = { top: ids(lay.top), left: ids(lay.left), right: ids(lay.right), hidden: ids(lay.hidden) };
     await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('crm_layout', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
       .bind(JSON.stringify(layout), user ? user.name : 'Admin', new Date().toISOString()).run();
     return json({ ok: true, layout });

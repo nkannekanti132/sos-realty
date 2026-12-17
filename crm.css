@@ -441,3 +441,13 @@
 .w-tools button{border:1px solid #e0d3b0;background:#fff;border-radius:6px;padding:2px 8px;font-size:12.5px;cursor:pointer}
 .w-tools .w-hide{margin-left:auto}
 .crm-lead-body.w-on .crm-lead-main,.crm-lead-body.w-on .crm-lead-aside{outline:1px dashed #e0d3b0}
+.crm-lead-top{grid-column:1/-1;display:grid;gap:16px}
+.crm-lead-top:empty{display:none}
+.crm-lead-body.w-on .crm-lead-top,.crm-lead-top:has(.w-edit){min-height:40px}
+.crm-panel.w-plain{background:none;border:0;box-shadow:none;padding:0}
+.crm-panel.w-plain .crm-stats{margin:0}
+.crm-panel.w-plain.w-edit{padding:6px}
+.w-tools .w-name{font-size:12.5px;color:#4a4334;margin-right:6px}
+.crm-lead-body.w-on .crm-lead-top:empty{display:block;min-height:56px;border:1px dashed #d9c89c;border-radius:12px;background:#fffaf0}
+.crm-lead-body.w-on .crm-lead-top:empty::before{content:"Full-width area: drop a panel here";display:block;padding:18px;color:#8a7a52;font-size:13px;text-align:center}
+.crm-lead-main .crm-stats,.crm-lead-aside .crm-stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
