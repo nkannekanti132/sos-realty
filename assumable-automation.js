@@ -398,6 +398,25 @@ export function phrasePattern(text) {
   return new RegExp(list.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|'), 'i');
 }
 
+/* Solar noise: wording like "solar lease assumption", "solar is assumable" or "take over the solar payments"
+   is about the panels, not the mortgage. A match counts as solar-only when the text around it (about 90
+   characters each side) mentions solar and says nothing about a loan. Such a match is skipped and the
+   search carries on, so a listing that also says "VA assumable loan at 2.25%" is still flagged. */
+const SOLAR_WORDS = /\bsolar\b|\bppa\b|power\s+purchase|\bpanels?\b|\bsunrun\b|\bsunpower\b|\bvivint\b|\btesla\s+energy\b|\bphotovoltaic\b/i;
+const LOAN_WORDS = /\bloans?\b|\bmortgages?\b|\bva\b|\bfha\b|\busda\b|\bconventional\b|\binterest\s+rate\b|\bnote\s+rate\b|\bfinancing\b|\bpiti\b|\bprincipal\b/i;
+export function solarOnly(text, index, length) {
+  const around = text.slice(Math.max(0, index - 90), Math.min(text.length, index + length + 90));
+  return SOLAR_WORDS.test(around) && !LOAN_WORDS.test(around);
+}
+function firstRealMatch(re, t) {
+  const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+  for (let m = g.exec(t); m; m = g.exec(t)) {
+    if (!m[0]) { g.lastIndex++; continue; }
+    if (!solarOnly(t, m.index, m[0].length)) return m;
+  }
+  return null;
+}
+
 function matchField(text, extras) {
   const t = normalizeRemarks(text);
   if (!t) return null;
@@ -408,7 +427,7 @@ function matchField(text, extras) {
     extras && extras.related && { type: 'Related term', rank: 3, re: extras.related }
   ].filter(Boolean);
   for (const p of steps) {
-    const m = p.re.exec(t);
+    const m = firstRealMatch(p.re, t);
     if (m) return { type: p.type, rank: p.rank, term: m[0], snippet: snippetAround(t, m.index, m[0].length) };
   }
   return null;
@@ -590,7 +609,11 @@ export async function scanListings(env, listings, source) {
           continue;
         }
         let status = row.review_status;
-        if (!active && status !== 'Off market') status = 'Off market';
+        // A listing that only ever matched related wording (e.g. a solar lease) and no longer matches at all is
+        // closed automatically, unless someone has already reviewed it.
+        const autoReject = !m && status === 'New' && row.match_type === 'Related term' && !row.reviewed_by;
+        if (autoReject) status = 'Rejected';
+        else if (!active && status !== 'Off market') status = 'Off market';
         else if (active && status === 'Off market') status = 'New';
         else if (m && status === 'Rejected' && row.remarks_hash !== hash) status = 'New';
         await env.DB.prepare(`UPDATE assumable_review SET mls_number = ?, address = ?, city = ?, list_price = ?, mls_status = ?, agent_name = ?,
@@ -601,6 +624,8 @@ export async function scanListings(env, listings, source) {
             m ? m.matchType : null, m ? m.matchedField : null, m ? m.matchedTerm : null, m ? m.snippet : null,
             m ? 0 : 1, hash, status, now, l.key).run();
         if (row.remarks_hash !== hash || row.loan_hints == null) await env.DB.prepare('UPDATE assumable_review SET loan_hints = ? WHERE listing_key = ?').bind(JSON.stringify(extractLoanHints(l.pub, l.agent)), l.key).run();
+        if (autoReject) await env.DB.prepare('UPDATE assumable_review SET reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE listing_key = ?')
+          .bind('No assumable loan wording (solar or related wording only)', 'Automatic', now, l.key).run();
         if (status !== row.review_status) await audit(env, source, 'assumable.status', l.key, row.review_status, status);
         summary.updated++;
       } catch (err) {
