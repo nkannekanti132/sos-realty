@@ -680,3 +680,26 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .crm-tasks li.done .crm-task-open span{text-decoration:line-through;color:#64748b}
 .crm-task-open small{color:#64748b;font-size:.8rem}
 .tk-from{margin:0 0 8px}
+
+/* Formatted text: task description */
+.rt-field>span{display:block;margin-bottom:4px}
+.rt-wrap{border:1px solid #d6d3cc;border-radius:8px;background:#fff;overflow:hidden}
+.rt-wrap:focus-within{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.15)}
+.rt-bar{display:flex;flex-wrap:wrap;gap:2px;padding:4px;border-bottom:1px solid #ece9e2;background:#faf9f6}
+.rt-btn{border:0;background:transparent;border-radius:5px;padding:4px 9px;font:inherit;font-size:.86rem;cursor:pointer;color:#1f2937;min-width:30px}
+.rt-btn:hover{background:#ece9e2}
+.rt-btn.on{background:#dbeafe;color:#1e3a8a}
+.rt-sep{width:1px;background:#e5e1d8;margin:3px 4px}
+.rt-edit{font-weight:400;font-style:normal;text-transform:none;letter-spacing:normal;color:#1f2937;min-height:72px;max-height:480px;overflow:auto;padding:8px 10px;line-height:1.5;outline:none;font-size:.95rem;white-space:normal}
+.rt-edit.empty:before,.rt-edit:empty:before{content:attr(data-ph);color:#9ca3af;pointer-events:none}
+.rt-edit ul,.rt-edit ol,.rt-view ul,.rt-view ol{margin:2px 0;padding-left:22px}
+.rt-edit ol,.rt-view ol{list-style:decimal}
+.rt-edit ol ol,.rt-view ol ol{list-style:lower-alpha}
+.rt-edit ol ol ol,.rt-view ol ol ol{list-style:lower-roman}
+.rt-edit ol ol ol ol,.rt-view ol ol ol ol{list-style:decimal}
+.rt-edit ul,.rt-view ul{list-style:disc}
+.rt-edit ul ul,.rt-view ul ul{list-style:circle}
+.rt-edit ul ul ul,.rt-view ul ul ul{list-style:square}
+.rt-view{line-height:1.45}
+.rt-view li{margin:0}
+.rt-bar,.rt-field>span{font-weight:inherit}

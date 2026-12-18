@@ -4,6 +4,26 @@
   'use strict';
   const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  /* Formatted text (task descriptions): bold, italic, underline, bullet and numbered lists (nested), line breaks.
+     Stored as a small set of HTML tags; shown only after keeping those tags and dropping everything else. */
+  const isRich=s=>/<(ul|ol|li|b|strong|i|em|u|br|div|p)\b[^>]*>/i.test(String(s||''));
+  function richClean(html){const tpl=document.createElement('template');tpl.innerHTML=String(html||'');
+    const MAP={B:'b',STRONG:'b',I:'i',EM:'i',U:'u',UL:'ul',OL:'ol',LI:'li',BR:'br',DIV:'div',P:'div'},DROP=/^(SCRIPT|STYLE|TEMPLATE|IFRAME|OBJECT|EMBED|META|LINK|TITLE)$/;
+    const walk=node=>{let out='';for(const n of node.childNodes){if(n.nodeType===3){out+=esc(n.nodeValue);continue;}if(n.nodeType!==1||DROP.test(n.tagName))continue;
+      const tag=MAP[n.tagName];let inner=walk(n);
+      if(!tag){const st=n.getAttribute('style')||'';if(/font-weight:\s*(bold|[6-9]00)/i.test(st))inner=`<b>${inner}</b>`;if(/font-style:\s*italic/i.test(st))inner=`<i>${inner}</i>`;if(/text-decoration[^;]*underline/i.test(st))inner=`<u>${inner}</u>`;out+=inner;}
+      else if(tag==='br')out+='<br>';else out+=`<${tag}>${inner}</${tag}>`;}return out;};
+    return walk(tpl.content).replace(/(<div>(<br>)?<\/div>|<br>)+$/,'').trim();}
+  const richHTML=s=>isRich(s)?richClean(s):esc(String(s||'')).replace(/\n/g,'<br>');
+  /* As plain text, for search, tooltips and spreadsheets: lists become "•" and "1." lines, indented by level. */
+  const rtRoman=n=>{let r='';for(const [v,l] of [[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']])while(n>=v){r+=l;n-=v;}return r;};
+  const rtNum=(i,depth)=>[String(i),String.fromCharCode(96+((i-1)%26)+1),rtRoman(i)][depth%3];
+  function richText(s){if(!isRich(s))return String(s||'');const tpl=document.createElement('template');tpl.innerHTML=richClean(s);const lines=[];let cur='';
+    const flush=()=>{if(cur.trim())lines.push(cur.replace(/\s+$/,''));cur='';};
+    const walk=(node,depth)=>{for(const n of node.childNodes){if(n.nodeType===3){cur+=n.nodeValue;continue;}const t=n.tagName;
+      if(t==='BR'){flush();continue;}if(t==='DIV'){flush();walk(n,depth);flush();continue;}
+      if(t==='UL'||t==='OL'){flush();let i=0;for(const li of n.children){if(li.tagName==='UL'||li.tagName==='OL'){walk({childNodes:[li]},depth+1);continue;}if(li.tagName!=='LI')continue;i++;cur='  '.repeat(depth)+(t==='OL'?rtNum(i,depth)+'. ':['• ','◦ ','▪ '][depth%3]);walk(li,depth+1);flush();}continue;}
+      walk(n,depth);}};walk(tpl.content,0);flush();return lines.join('\n');}
   const usd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(Number(n)||0);
   const fav=()=>MockAPI.getFavorites();
   const communities=MockAPI.communities;
@@ -2211,6 +2231,36 @@
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
 
+  /* ---------- Formatted text editor behaviour ---------- */
+  const rtSync=ed=>{const h=ed.closest('.rt-wrap')?.querySelector('input[type=hidden]');if(!h)return;const c=richClean(ed.innerHTML);
+    // No formatting used: keep it as plain text (line breaks), like descriptions written before.
+    h.value=/<(ul|ol|b|i|u)>/.test(c)?c:richText(c);ed.classList.toggle('empty',!ed.textContent.trim()&&!ed.querySelector('li'));};
+  const rtInList=()=>{const s=getSelection();let n=s&&s.anchorNode;while(n&&n.nodeType!==1)n=n.parentNode;return !!(n&&n.closest&&n.closest('.rt-edit li'));};
+  const rtState=()=>{const ed=document.activeElement;if(!ed||!ed.classList||!ed.classList.contains('rt-edit'))return;ed.closest('.rt-wrap').querySelectorAll('[data-rt]').forEach(b=>{let on=false;try{on=['bold','italic','underline','insertUnorderedList','insertOrderedList'].includes(b.dataset.rt)&&document.queryCommandState(b.dataset.rt);}catch{}b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});};
+  function rtCmd(ed,cmd){ed.focus();try{document.execCommand('styleWithCSS',false,false);}catch{}
+    if(cmd==='indent'&&!rtInList())cmd='insertUnorderedList';else if(cmd==='outdent'&&!rtInList())return;
+    // List commands can move the cursor to the start of the line; put it back where it was (by text position).
+    const pos=rtCaret(ed);document.execCommand(cmd,false,null);if(pos!=null&&/List|dent/.test(cmd))rtCaret(ed,pos);
+    rtSync(ed);ed.dispatchEvent(new Event('input',{bubbles:true}));rtState();}
+  function rtCaret(ed,set){const sel=getSelection();const w=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);
+    if(set==null){if(!sel.rangeCount||!sel.isCollapsed||!ed.contains(sel.anchorNode))return null;let n=0,t;while((t=w.nextNode())){if(t===sel.anchorNode)return n+sel.anchorOffset;n+=t.nodeValue.length;}
+      // Cursor not in a text node (an empty line): no adjustment.
+      return null;}
+    let n=0,t,last=null;while((t=w.nextNode())){last=t;if(n+t.nodeValue.length>=set){const r=document.createRange();r.setStart(t,set-n);r.collapse(true);sel.removeAllRanges();sel.addRange(r);return;}n+=t.nodeValue.length;}
+    if(last){const r=document.createRange();r.setStart(last,last.nodeValue.length);r.collapse(true);sel.removeAllRanges();sel.addRange(r);}}
+  document.addEventListener('input',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(ed)rtSync(ed);},true);
+  document.addEventListener('mousedown',e=>{if(e.target.closest&&e.target.closest('.rt-btn'))e.preventDefault();},true);
+  document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.rt-btn');if(!b)return;e.preventDefault();rtCmd(b.closest('.rt-wrap').querySelector('.rt-edit'),b.dataset.rt);});
+  document.addEventListener('keydown',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(!ed)return;
+    if(e.key==='Tab'&&rtInList()){e.preventDefault();rtCmd(ed,e.shiftKey?'outdent':'indent');return;}
+    // Typing "- " or "* " or "1. " at the start of a line starts a list.
+    if(e.key===' '&&!rtInList()){const s=getSelection();if(s.rangeCount&&s.isCollapsed&&s.anchorNode.nodeType===3){const before=s.anchorNode.nodeValue.slice(0,s.anchorOffset);
+      const lineStart=!s.anchorNode.previousSibling||s.anchorNode.previousSibling.nodeName==='BR';
+      if(lineStart&&/^(-|\*|1\.)$/.test(before.trim())&&before.trim()===before){e.preventDefault();const r=document.createRange();r.setStart(s.anchorNode,0);r.setEnd(s.anchorNode,s.anchorOffset);s.removeAllRanges();s.addRange(r);document.execCommand('delete');rtCmd(ed,before==='1.'?'insertOrderedList':'insertUnorderedList');}}}});
+  document.addEventListener('paste',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(!ed)return;e.preventDefault();const d=e.clipboardData;const html=d.getData('text/html');
+    if(html)document.execCommand('insertHTML',false,richClean(html.replace(/<!--[\s\S]*?-->/g,'')));else document.execCommand('insertText',false,d.getData('text/plain'));rtSync(ed);});
+  document.addEventListener('selectionchange',rtState);
+
   /* ---------- Backups ----------
      Backup now (a download, and a copy in storage when it is connected), the daily copies, and restoring a table
      or chosen records from any backup after comparing it with what is in the database now. */
@@ -2710,10 +2760,15 @@
   const openTasks=()=>MockAPI.getTasks().filter(t=>t.status!=='Done');
   function taskLists(){const tasks=MockAPI.getTasks(),users=MockAPI.getUsers(),uniq=a=>[...new Set(a.map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
     return {owners:uniq([...MockAPI.TASK_OWNERS,...users.filter(u=>u.role==='admin').map(u=>u.name),...tasks.map(t=>t.owner)]),cats:MockAPI.TASK_CATEGORIES};}
+  /* A small formatted-text box: toolbar + editable area + hidden field that the form saves. */
+  const RT_BTNS=[['bold','<b>B</b>','Bold (Ctrl+B)'],['italic','<i>I</i>','Italic (Ctrl+I)'],['underline','<u>U</u>','Underline (Ctrl+U)'],['|'],
+    ['insertUnorderedList','• List','Bulleted list'],['insertOrderedList','1. List','Numbered list'],['outdent','⇤','Move the point left (Shift+Tab)'],['indent','⇥','Move the point right, under the one above (Tab)'],['|'],['removeFormat','Clear','Remove bold, italic and underline']];
+  function richEditor(name,value,labelId,ph){return `<div class="rt-wrap"><div class="rt-bar" role="toolbar" aria-label="Text formatting">${RT_BTNS.map(([c,l,tip])=>c==='|'?'<span class="rt-sep"></span>':`<button type="button" class="rt-btn" data-rt="${c}" title="${tip}" aria-label="${tip}">${l}</button>`).join('')}</div>
+    <div class="rt-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${labelId}" data-ph="${esc(ph)}">${richHTML(value)}</div><input type="hidden" name="${name}" value="${esc(value)}"></div>`;}
   function taskForm(t){const isNew=!t.id,L=taskLists(),opt=(list,v)=>list.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('');
     return `<tr class="adm-edit-row"><td colspan="12"><form class="adm-edit" id="admTaskForm" data-id="${esc(t.id||'')}"><fieldset><legend>${isNew?(t.copyOf?'New task (copied from “'+esc(t.copyOf)+'”)':'New task'):'Edit task'}</legend>${A.taskFrom?(()=>{const ld=crmAll().find(x=>x.id===A.taskFrom);return `<p class="tk-from"><button type="button" class="adm-link" data-action="adm-task-edit" data-id="">← Back to ${esc(ld?(ld.name||[ld.firstName,ld.lastName].filter(Boolean).join(' ')):'the contact')}</button></p>`;})():''}
       <div class="adm-edit-grid tk-grid">${field('task','Task',`<input required maxlength="500" value="${esc(t.task||'')}" placeholder="What needs to be done?">`)}
-        ${field('description','Task Description',`<textarea rows="3" maxlength="4000" data-autogrow placeholder="Details, steps, links or notes (optional)">${esc(t.description||'')}</textarea>`)}
+        <div class="studio-field rt-field"><span id="tkDescLbl">Task Description</span>${richEditor('description',t.description||'','tkDescLbl','Details, steps, links or notes (optional)')}</div>
         ${field('owner','Owner',`<select><option value="">—</option>${opt(MockAPI.dd('task.owner',t.owner),t.owner||'')}</select>`)}
         ${field('subOwner','Sub-Owner',`<select><option value="">—</option>${opt(MockAPI.dd('task.subOwner',t.subOwner),t.subOwner||'')}</select>`)}
         ${field('priority','Priority (1 = most urgent)',`<select>${opt(MockAPI.dd('task.priority',t.priority),t.priority||(MockAPI.TASK_PRIORITIES.includes('3')?'3':MockAPI.TASK_PRIORITIES[0]))}</select>`)}
@@ -2741,12 +2796,12 @@
       return `<tr class="tk-group${shut?' shut':''}"><td colspan="12"><button type="button" data-action="adm-task-group" data-group="${esc(name)}" aria-expanded="${!shut}"><span class="tk-caret" aria-hidden="true">▾</span><b>${esc(name)}</b><small>${ts.length} ${ts.length===1?'task':'tasks'} · ${open} open${late?` · <em>${late} overdue</em>`:''}</small></button></td></tr>${shut?'':ts.map(row).join('')}`;}).join('');}
   function admTasks(){const all=MockAPI.getTasks(),q=A.taskQ.toLowerCase(),L=taskLists(),me=MockAPI.currentUser();
     const leadOf=t=>t.leadId?(MockAPI.getLeads()||[]).find(l=>l.id===t.leadId):null;
-    const ls=all.filter(t=>(!q||[t.task,t.description,t.owner,t.subOwner,t.category,leadOf(t)?.name,leadOf(t)?.email].join(' ').toLowerCase().includes(q))&&(!A.taskLead||(A.taskLead==='linked'?!!t.leadId:A.taskLead==='none'?!t.leadId:t.leadId===A.taskLead))&&taskStMatch(t,A.taskSt)&&taskDueMatch(t,A.taskDue)&&fMatch(A.taskPri,t.priority)&&fMatch(A.taskOwner,t.owner)&&fMatch(A.taskCat,t.category))
+    const ls=all.filter(t=>(!q||[t.task,richText(t.description),t.owner,t.subOwner,t.category,leadOf(t)?.name,leadOf(t)?.email].join(' ').toLowerCase().includes(q))&&(!A.taskLead||(A.taskLead==='linked'?!!t.leadId:A.taskLead==='none'?!t.leadId:t.leadId===A.taskLead))&&taskStMatch(t,A.taskSt)&&taskDueMatch(t,A.taskDue)&&fMatch(A.taskPri,t.priority)&&fMatch(A.taskOwner,t.owner)&&fMatch(A.taskCat,t.category))
       .sort((a,b)=>(a.status==='Done')-(b.status==='Done')||(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||MockAPI.TASK_PRIORITIES.indexOf(a.priority)-MockAPI.TASK_PRIORITIES.indexOf(b.priority));
     const sel=(name,label,list,extra='')=>`<select name="${name}" aria-label="${label}">${extra}${list.map(([v,l])=>`<option value="${esc(v)}" ${A[name]===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
     const counts=[['open','Open',all.filter(t=>t.status!=='Done').length],['today','Due today',all.filter(taskDueToday).length],['overdue','Overdue',all.filter(taskOverdue).length],...MockAPI.TASK_STATUSES.map(s=>[s,s,all.filter(t=>t.status===s).length]),['nodue','No due date',all.filter(t=>taskNo(t,'dueDate')).length],['nocat','No category',all.filter(t=>taskNo(t,'category')).length],['noowner','No owner',all.filter(t=>taskNo(t,'owner')).length]];
     const editing=A.taskEdit==='new'?(A.taskCopy||{owner:me?.name||'',priority:'3',frequency:'One-time',status:'Not started'}):null;
-    const taskRow=t=>{const open=A.taskEdit===t.id;return `<tr class="${open?'is-editing':''}${t.status==='Done'?' tk-done':''}"><td class="tk-name"><button type="button" class="tk-name-btn" data-action="adm-task-edit" data-id="${open?'':esc(t.id)}" title="${open?'Close the editor':'Edit this task'}" aria-expanded="${open}"><b>${esc(t.task)}</b></button></td><td class="tk-desc">${t.description?`<span title="${esc(t.description)}">${esc(t.description)}</span>`:'<span class="adm-muted">—</span>'}</td><td class="tk-notes">${taskNotesCell(t)}</td><td>${esc(t.owner||'—')}</td><td>${esc(t.subOwner||'—')}</td><td><span class="tk-pri pri-${slug(t.priority)}">${esc(t.priority)}</span></td><td>${esc(t.frequency)}</td>
+    const taskRow=t=>{const open=A.taskEdit===t.id;return `<tr class="${open?'is-editing':''}${t.status==='Done'?' tk-done':''}"><td class="tk-name"><button type="button" class="tk-name-btn" data-action="adm-task-edit" data-id="${open?'':esc(t.id)}" title="${open?'Close the editor':'Edit this task'}" aria-expanded="${open}"><b>${esc(t.task)}</b></button></td><td class="tk-desc">${t.description?`<div class="rt-view" title="${esc(richText(t.description).slice(0,600))}">${richHTML(t.description)}</div>`:'<span class="adm-muted">—</span>'}</td><td class="tk-notes">${taskNotesCell(t)}</td><td>${esc(t.owner||'—')}</td><td>${esc(t.subOwner||'—')}</td><td><span class="tk-pri pri-${slug(t.priority)}">${esc(t.priority)}</span></td><td>${esc(t.frequency)}</td>
         <td><select class="adm-lead-st tk-st-${slug(t.status)}" data-task-status="${esc(t.id)}" aria-label="Status for ${esc(t.task)}">${MockAPI.TASK_STATUSES.map(s=>`<option ${s===t.status?'selected':''}>${s}</option>`).join('')}</select></td>
         <td data-sort="${esc(t.dueDate||'')}">${taskDue(t)}</td><td>${esc(t.category||'—')}</td><td data-sort="${esc(String(leadOf(t)?.name||'').toLowerCase())}">${leadOf(t)?`<button type="button" class="tk-lead" data-action="crm-open-task-lead" data-id="${esc(t.leadId)}" title="Open this contact in the CRM"><span>${leadOf(t).contactType==='Client'?'Client':crmInEscrow(leadOf(t))?'In escrow':'Lead'}</span>${esc(leadOf(t).name||leadOf(t).email)}</button>`:'<span class="adm-muted">—</span>'}</td><td class="adm-edit-col"><button type="button" class="adm-mini" data-action="adm-task-edit" data-id="${open?'':esc(t.id)}">${open?'Close':'Edit'}</button> <button type="button" class="adm-mini" data-action="adm-task-copy" data-id="${esc(t.id)}" title="Start a new task with this task's details">Copy</button></td></tr>${open?taskForm(t):''}`;};
     return `${taskPriBoxes(all)}<form class="adm-filters" id="admTaskFilters"><label class="adm-search"><input name="taskQ" value="${esc(A.taskQ)}" placeholder="Search task, description, owner, contact…" aria-label="Search tasks"></label>
@@ -3215,7 +3270,7 @@
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
-  function toCSV(rows){if(!rows.length)return '';const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))],cell=v=>{const s=Array.isArray(v)?v.join('; '):v&&typeof v==='object'?JSON.stringify(v):String(v??'');return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;};return [keys.join(','),...rows.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\n');}
+  function toCSV(rows){if(!rows.length)return '';const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))],cell=v=>{const s=Array.isArray(v)?v.join('; '):v&&typeof v==='object'?JSON.stringify(v):isRich(v)?richText(v):String(v??'');return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;};return [keys.join(','),...rows.map(r=>keys.map(k=>cell(r[k])).join(','))].join('\n');}
   function normHead(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
   function col(row, names){for(const [k,v] of Object.entries(row)){if(names.includes(normHead(k)))return v;}return '';}
   function parseCsv(text){const lines=String(text||'').replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return [];

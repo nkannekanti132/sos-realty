@@ -432,6 +432,15 @@ export function nextTaskDue(freq, due, today = vegasDay()) {
   return n;
 }
 /* Task history for the audit log: a short line per changed field. */
+/* Task descriptions may carry simple formatting (bold, italic, underline, bullet and numbered lists, line
+   breaks). Only those tags are kept, with no attributes; anything else is removed. */
+const RICH_TAGS = /^(b|strong|i|em|u|ul|ol|li|br|div|p)$/i;
+function richSafe(s) {
+  if (!/<[a-z/]/i.test(s)) return s;
+  return s.replace(/<(script|style|iframe|object|embed|template)[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?([a-z0-9]+)\b[^>]*>/gi, (m, tag) => RICH_TAGS.test(tag) ? (m[1] === '/' ? `</${tag.toLowerCase()}>` : `<${tag.toLowerCase()}>`) : '');
+}
+const richPlain = s => String(s || '').replace(/<li>/gi, ' • ').replace(/<(br|\/div|\/p)>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const TASK_HIST = [['task', 'Task'], ['status', 'Status'], ['due_date', 'Due'], ['owner', 'Owner'], ['sub_owner', 'Sub-owner'], ['priority', 'Priority'], ['category', 'Category'], ['frequency', 'Repeats'], ['lead_id', 'Contact'], ['description', 'Description']];
 function taskDiff(a, b) {
   const o = [], n = [];
@@ -439,7 +448,7 @@ function taskDiff(a, b) {
     const x = a ? String(a[k] ?? '') : '', y = b ? String(b[k] ?? '') : '';
     if (a && x === y) continue;
     if (!a && !y) continue;
-    if (k === 'description') { if (a) o.push(label + ': ' + (x ? x.slice(0, 120) : '—')); n.push(label + ': ' + (y ? y.slice(0, 120) : '—')); continue; }
+    if (k === 'description') { const px = richPlain(x), py = richPlain(y); if (a) o.push(label + ': ' + (px ? px.slice(0, 120) : '—')); n.push(label + ': ' + (py ? py.slice(0, 120) : '—')); continue; }
     if (a) o.push(label + ': ' + (x || '—'));
     n.push(label + ': ' + (y || '—'));
   }
@@ -461,7 +470,7 @@ function cleanTask(input, lists = {}, cur = {}) {
   const due = text(input.dueDate);
   return {
     task: text(input.task),
-    description: String(input.description == null ? '' : input.description).replace(/\r\n?/g, '\n').trim().slice(0, 4000),
+    description: richSafe(String(input.description == null ? '' : input.description).replace(/\r\n?/g, '\n').trim()).slice(0, 12000),
     owner: text(input.owner),
     subOwner: text(input.subOwner),
     // Priority, status and category come from Admin → Dropdowns; the value a task already has stays allowed.
