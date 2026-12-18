@@ -2371,6 +2371,17 @@
   document.addEventListener('paste',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(!ed)return;e.preventDefault();const d=e.clipboardData;const html=d.getData('text/html');
     if(html)document.execCommand('insertHTML',false,richClean(html.replace(/<!--[\s\S]*?-->/g,'')));else document.execCommand('insertText',false,d.getData('text/plain'));rtSync(ed);});
   document.addEventListener('selectionchange',rtState);
+  /* Highlight the line the text cursor is on, so the typing position is easy to find. */
+  function rtLine(){document.querySelectorAll('.rt-line.on').forEach(x=>{if(!x.closest('.rt-body').contains(document.activeElement))x.classList.remove('on');});
+    const ed=document.activeElement;if(!ed||!ed.classList||!ed.classList.contains('rt-edit'))return;const band=ed.parentElement.querySelector('.rt-line');if(!band)return;
+    const sel=getSelection();if(!sel.rangeCount||!ed.contains(sel.anchorNode)){band.classList.remove('on');return;}
+    const r=sel.getRangeAt(0).cloneRange();r.collapse(!sel.isCollapsed?false:true);let box=r.getClientRects()[0];
+    if(!box||!box.height){const n=sel.anchorNode.nodeType===1?sel.anchorNode:sel.anchorNode.parentElement;const kid=n.childNodes[sel.anchorOffset];box=(kid&&kid.nodeType===1&&kid.getBoundingClientRect().height?kid:n).getBoundingClientRect();
+      if(box.height>40){const lh=parseFloat(getComputedStyle(ed).lineHeight)||22;box={top:box.top,height:lh};}}
+    const host=ed.parentElement.getBoundingClientRect();band.style.top=(box.top-host.top-2)+'px';band.style.height=(box.height+4)+'px';band.classList.add('on');}
+  document.addEventListener('selectionchange',rtLine);document.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('.rt-edit'))requestAnimationFrame(rtLine);});
+  document.addEventListener('scroll',e=>{if(e.target.classList&&e.target.classList.contains('rt-edit'))rtLine();},true);
+  document.addEventListener('focusout',e=>{if(e.target.classList&&e.target.classList.contains('rt-edit'))setTimeout(rtLine,0);});
 
   /* ---------- Backups ----------
      Backup now (a download, and a copy in storage when it is connected), the daily copies, and restoring a table
@@ -2875,7 +2886,7 @@
   const RT_BTNS=[['bold','<b>B</b>','Bold (Ctrl+B)'],['italic','<i>I</i>','Italic (Ctrl+I)'],['underline','<u>U</u>','Underline (Ctrl+U)'],['|'],
     ['insertUnorderedList','• List','Bulleted list'],['insertOrderedList','1. List','Numbered list'],['outdent','⇤','Move the point left (Shift+Tab)'],['indent','⇥','Move the point right, under the one above (Tab)'],['|'],['removeFormat','Clear','Remove bold, italic and underline']];
   function richEditor(name,value,labelId,ph){return `<div class="rt-wrap"><div class="rt-bar" role="toolbar" aria-label="Text formatting">${RT_BTNS.map(([c,l,tip])=>c==='|'?'<span class="rt-sep"></span>':`<button type="button" class="rt-btn" data-rt="${c}" title="${tip}" aria-label="${tip}">${l}</button>`).join('')}</div>
-    <div class="rt-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${labelId}" data-ph="${esc(ph)}">${richHTML(value)}</div><input type="hidden" name="${name}" value="${esc(value)}"></div>`;}
+    <div class="rt-body"><div class="rt-line" aria-hidden="true"></div><div class="rt-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${labelId}" data-ph="${esc(ph)}">${richHTML(value)}</div></div><input type="hidden" name="${name}" value="${esc(value)}"></div>`;}
   function taskForm(t){const isNew=!t.id,L=taskLists(),opt=(list,v)=>list.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('');
     return `<tr class="adm-edit-row"><td colspan="12"><form class="adm-edit" id="admTaskForm" data-id="${esc(t.id||'')}"><fieldset><legend class="tk-legend"><span>${isNew?(t.copyOf?'New task (copied from “'+esc(t.copyOf)+'”)':'New task'):'Edit task'}</span><span class="tk-head-acts"><button class="studio-btn" type="submit">${isNew?'Add task':'Save task'}</button><button type="button" class="studio-btn secondary" data-action="adm-task-edit" data-id="">Cancel</button><span class="tk-autosave tk-autosave-top" aria-hidden="true"></span></span></legend>${A.taskFrom?(()=>{const ld=crmAll().find(x=>x.id===A.taskFrom);return `<p class="tk-from"><button type="button" class="adm-link" data-action="adm-task-edit" data-id="">← Back to ${esc(ld?(ld.name||[ld.firstName,ld.lastName].filter(Boolean).join(' ')):'the contact')}</button></p>`;})():''}
       <div class="adm-edit-grid tk-grid">${field('task','Task',`<input required maxlength="500" value="${esc(t.task||'')}" placeholder="What needs to be done?">`)}

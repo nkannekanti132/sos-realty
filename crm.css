@@ -760,3 +760,12 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .ov-more{margin:6px 0 0}
 
 .ov-contacts>header{display:flex;align-items:center;gap:8px}
+
+/* Text cursor easy to find: blue cursor, I-beam pointer, and a band on the current line of the description */
+.rt-body{position:relative}
+.rt-edit{position:relative;z-index:1;cursor:text;caret-color:#2563eb;line-height:1.6}
+.rt-line{position:absolute;left:0;right:0;z-index:0;background:#eef4ff;border-left:3px solid #2563eb;pointer-events:none;opacity:0;transition:top .06s ease}
+.rt-line.on{opacity:1}
+.studio-overlay textarea,.studio-overlay input[type=text],.studio-overlay input:not([type]),.studio-overlay input[type=search],.studio-overlay input[type=email]{caret-color:#2563eb}
+.studio-overlay textarea{cursor:text;line-height:1.55}
+.rt-body{overflow:hidden}
