@@ -606,3 +606,13 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .tk-history li small{display:block;color:#6b6457;margin-top:2px}
 .tk-autosave{margin-left:auto;font-size:13px;color:#2f6b3f}
 .tk-autosave.bad{color:#a12a1b}
+
+/* Signed out because the admin account signed in somewhere else */
+.session-ended{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.55);display:grid;place-items:center;padding:20px}
+.session-ended.peek{background:transparent;pointer-events:none;place-items:end center}
+.session-ended-box{background:#fff;color:#0f172a;max-width:460px;width:100%;border-radius:14px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,.3);border-top:5px solid #dc2626;pointer-events:auto}
+.session-ended.peek .session-ended-box h2,.session-ended.peek .session-ended-box p{display:none}
+.session-ended-box h2{margin:0 0 8px;font-size:1.25rem}
+.session-ended-box p{margin:0 0 10px;line-height:1.45}
+.session-ended-note{font-size:.88rem;color:#475569}
+.session-ended-acts{display:flex;gap:10px;justify-content:flex-end;margin:14px 0 6px}

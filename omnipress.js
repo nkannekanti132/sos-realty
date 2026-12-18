@@ -2997,7 +2997,7 @@
     taskAutoState(f,'Saved '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
     if(res.next)feedback(`Task done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`);
     if(f.dataset.dirty==='1'){clearTimeout(taskAutoTimer);taskAutoTimer=setTimeout(()=>taskAutoSave(f),3000);}}
-  document.addEventListener('click',e=>{const f=taskDirtyForm();if(!f)return;const t=e.target.closest&&e.target.closest('button,a,[data-action],[data-tab],[data-go],[data-property]');if(!t)return;
+  document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#sessionEnded'))return;const f=taskDirtyForm();if(!f)return;const t=e.target.closest&&e.target.closest('button,a,[data-action],[data-tab],[data-go],[data-property]');if(!t)return;
     const isClose=f.id==='admTaskForm'&&t.matches('.adm-edit-actions [data-action="adm-task-edit"][data-id=""]');
     if(!isClose&&(f.contains(t)||t.closest('.tbl-frow,.tbl-cols,.w-tools,.w-bar,.lead-search')))return;
     // Unsaved field changes with a name: save them now, then carry on with the click.
@@ -3007,7 +3007,7 @@
     const msg=f.id==='crmTaskForm'?'You typed a task here but did not click Add. Discard it?':taskNotesPending(f)?'You typed a running note but did not save it. Discard the note?':'This task has no name yet, so it was not saved. Discard it?';
     if(confirm(msg)){f.dataset.dirty='';clearTimeout(taskAutoTimer);if(f.id==='crmTaskForm'&&f.elements.task)f.elements.task.value='';else{f.querySelectorAll('[name^="note:"],[name="newNote"]').forEach(el=>{el.value=el.defaultValue;});if(!isClose){A.taskEdit=null;A.taskCopy=null;}}return;}
     e.preventDefault();e.stopImmediatePropagation();(f.elements.newNote&&taskNotesPending(f)?f.elements.newNote:f.elements.task||f.querySelector('input,textarea'))?.focus();},true);
-  window.addEventListener('beforeunload',e=>{if(taskDirtyForm()){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('beforeunload',e=>{if(!document.querySelector('#sessionEnded')&&taskDirtyForm()){e.preventDefault();e.returnValue='';}});
   /* Two laptops, one account: the admin page reloads the latest data when you come back to it and every minute
      while it is open, so it does not keep working from an old copy. It waits while you are typing or a form is open. */
   let lastFresh=Date.now(),freshening=false;
@@ -3019,6 +3019,16 @@
     try{await MockAPI.refresh();lastFresh=Date.now();if(!adminBusy()){const sc=root?.scrollTop||0,body=document.querySelector('#admBody'),bs=body?.scrollTop||0;paintAdm();if(root)root.scrollTop=sc;const b2=document.querySelector('#admBody');if(b2)b2.scrollTop=bs;}}
     catch{}finally{freshening=false;}}
   window.addEventListener('focus',()=>{if(Date.now()-lastFresh>10000)freshen();});
+  /* Only one admin sign-in is kept: when this account signs in on another laptop or browser, this one is closed. */
+  window.addEventListener('sos-session-ended',e=>{if(document.querySelector('#sessionEnded'))return;const d=e.detail||{},other=d.reason==='another-sign-in';
+    const when=d.at?new Date(d.at).toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
+    clearTimeout(taskAutoTimer);const el=document.createElement('div');el.id='sessionEnded';el.className='session-ended';el.setAttribute('role','alertdialog');
+    el.innerHTML=`<div class="session-ended-box"><h2>You were signed out here</h2><p>${other?`Your account signed in on another laptop or browser${when?` on ${esc(when)}`:''}. Only one admin sign-in is kept at a time, so this one was closed.`:'Your sign-in on this browser has ended.'}</p>
+      <p class="session-ended-note">Changes already saved are kept. Anything typed after that was not saved; you can still see it behind this box and copy it.</p>
+      <div class="session-ended-acts"><button class="adm-mini ghost" data-se="peek">Show the page</button><button class="adm-mini" data-se="again">Sign in again here</button></div>
+      ${other?'<p class="session-ended-note">Signing in here will sign out the other one.</p>':''}</div>`;
+    el.addEventListener('click',ev=>{const b=ev.target.closest('[data-se]');if(!b)return;if(b.dataset.se==='again'){location.reload();return;}el.classList.toggle('peek');b.textContent=el.classList.contains('peek')?'Back to message':'Show the page';});
+    document.body.appendChild(el);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFresh>10000)freshen();});
   setInterval(()=>{if(Date.now()-lastFresh>=60000)freshen();},15000);
   const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};

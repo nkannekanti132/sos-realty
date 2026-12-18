@@ -59,6 +59,9 @@ const SCHEMA = [
     google_id TEXT, facebook_id TEXT, email_verified INTEGER NOT NULL DEFAULT 0, email_verified_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+  /* Sessions closed because the same admin account signed in somewhere else, so that page can say why. */
+  `CREATE TABLE IF NOT EXISTS ended_sessions (
+    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, reason TEXT NOT NULL, ended_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS leads (
     id TEXT PRIMARY KEY, name TEXT, email TEXT, phone TEXT, intent TEXT, source TEXT, home TEXT,
     message TEXT, status TEXT NOT NULL DEFAULT 'New', submitted_at TEXT NOT NULL, sample INTEGER NOT NULL DEFAULT 0)`,
@@ -310,9 +313,15 @@ async function readState(env, request) {
     teasers = await investorTeasers(env);
   }
   const investorAgreements = await investorAdminState(env, isAdmin);
+  let sessionEnded = null;
+  if (!user && cookie(request, 'sos_session')) {
+    const e = await env.DB.prepare('SELECT reason, ended_at FROM ended_sessions WHERE id = ?').bind(cookie(request, 'sos_session')).first().catch(() => null);
+    sessionEnded = e ? { reason: e.reason, at: e.ended_at } : { reason: 'expired', at: null };
+  }
   return {
     mode: 'database',
     user: publicUser(user),
+    sessionEnded,
     smsReady: smsConfigured(env),
     assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term), non_va_buyers: r.non_va_buyers || 'Not known', monthly_payment: num(r.monthly_payment) })),
     custom_categories: categories.results,
@@ -868,7 +877,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
