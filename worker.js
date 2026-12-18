@@ -317,6 +317,9 @@ async function readState(env, request) {
     teasers = await investorTeasers(env).catch(() => null);
   }
   const investorAgreements = await investorAdminState(env, isAdmin);
+  // Words added to the spelling dictionary (shared by everyone who signs in as admin).
+  const spellRow = isAdmin ? await env.DB.prepare("SELECT value FROM settings WHERE key = 'spell_words'").first().catch(() => null) : null;
+  let spellWords = []; try { spellWords = spellRow ? JSON.parse(spellRow.value) : []; } catch {}
   let sessionEnded = null;
   if (!user && cookie(request, 'sos_session')) {
     const e = await env.DB.prepare('SELECT reason, ended_at FROM ended_sessions WHERE id = ?').bind(cookie(request, 'sos_session')).first().catch(() => null);
@@ -326,6 +329,7 @@ async function readState(env, request) {
     mode: 'database',
     user: publicUser(user),
     sessionEnded,
+    spellWords,
     smsReady: smsConfigured(env),
     assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term), non_va_buyers: r.non_va_buyers || 'Not known', monthly_payment: num(r.monthly_payment) })),
     custom_categories: categories.results,
@@ -532,6 +536,16 @@ async function mutate(env, request, body) {
   const own = owner(user, client);
   // Bulk import: each row is saved through the normal action below, with the same checks.
   if (action === 'import.rows') return importRows(env, { user, client, admin }, payload, (a, p) => a === 'import.rows' ? json({ ok: false, error: 'Not allowed.' }, 400) : mutate(env, request, { action: a, payload: p }));
+  if (action === 'spell.add' || action === 'spell.remove') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const word = String(payload.word || '').trim().toLowerCase().slice(0, 60);
+    if (!/^[a-z][a-z'\-]*$/i.test(word)) return json({ ok: false, error: 'That is not a word.' }, 400);
+    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'spell_words'").first().catch(() => null);
+    let list = []; try { list = row ? JSON.parse(row.value) : []; } catch {}
+    list = action === 'spell.add' ? [...new Set([...list, word])].sort() : list.filter(w => w !== word);
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('spell_words', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(JSON.stringify(list.slice(0, 5000)), user.name || user.email, new Date().toISOString()).run();
+    return json({ ok: true, spellWords: list });
+  }
   if (/^backup\./.test(action)) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const by = user.name || user.email;

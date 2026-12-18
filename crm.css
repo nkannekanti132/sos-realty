@@ -716,3 +716,14 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 #admTaskForm .tk-head-acts .studio-btn{padding:7px 14px;font-size:.82rem;min-height:0}
 #admTaskForm .tk-autosave-top{font-size:.8rem;color:#6b7280}
 #admTaskForm .tk-autosave-top.bad{color:#b91c1c}
+
+/* Spelling suggestions under a field */
+.sp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 6px;padding:6px 10px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px;font-size:.84rem;color:#374151;line-height:1.4}
+.sp-h{font-weight:600;color:#92400e}
+.sp-item{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.sp-item s{color:#b91c1c;text-decoration:underline wavy #ef4444;text-decoration-thickness:1px}
+.sp-fix{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer;font:inherit;color:#065f46;font-weight:600}
+.sp-fix:hover{background:#ecfdf5;border-color:#6ee7b7}
+.sp-act{border:0;background:none;padding:1px 3px;cursor:pointer;font:inherit;font-size:.78rem;color:#6b7280;text-decoration:underline}
+.sp-act:hover{color:#111827}
+.sp-more{color:#6b7280}

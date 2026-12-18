@@ -2257,6 +2257,68 @@
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
 
+  /* ---------- Spelling ----------
+     Free-text fields (task, task description, notes, messages) are checked against an English dictionary a moment
+     after typing stops. Names are not flagged: every contact, user, vendor and partner name is known, and a
+     capitalized word in the middle of a sentence is taken as a name. "Add to dictionary" is shared by admins
+     (saved on the server); visitors' added words stay in their browser. The browser's own underlining is turned off
+     in these fields so names are not marked there either. */
+  const SP_FIELDS='textarea:not([data-nospell]),.rt-edit,input[name=task],input[name=subject],input[name=title],input[name=newNote]';
+  const SP_OFF='input[name*=name i],input[name*=email i],input[name*=address i],input[name*=phone i],input[type=search],input[name=q],input[name*=street i],input[name*=city i]';
+  let SP_DICT=null,SP_LOAD=null,spNames=null,spNamesAt=0,spSeq=0;const spIgnored=new Set();
+  const spLoad=()=>SP_LOAD||(SP_LOAD=fetch('assets/spell-en.txt?v=1').then(r=>r.ok?r.text():'').then(t=>{SP_DICT=new Set(t.split('\n'));}).catch(()=>{SP_DICT=new Set();}));
+  function spNameSet(){if(spNames&&Date.now()-spNamesAt<30000)return spNames;const s=new Set(),add=v=>String(v||'').toLowerCase().split(/[^a-z']+/).forEach(w=>{if(w.length>1)s.add(w.replace(/'s$/,''));});
+    const each=(f,fn)=>{try{(f()||[]).forEach(fn);}catch{}};
+    each(()=>MockAPI.getLeads(),l=>{add(l.firstName);add(l.middleName);add(l.lastName);add(l.name);add(l.referredBy);});
+    each(()=>MockAPI.getUsers(),u=>{add(u.name);});each(()=>MockAPI.getVendors&&MockAPI.getVendors(),v=>{add(v.name);add(v.company);add(v.firm);});
+    each(()=>MockAPI.getPartners&&MockAPI.getPartners(),p=>{add(p.name);add(p.firstName);add(p.lastName);add(p.brokerage);});
+    each(()=>MockAPI.getTasks(),t=>{add(t.owner);add(t.subOwner);});
+    each(()=>MockAPI.getClosedLoans(),r=>{add(r.firstName);add(r.lastName);add(r.builderName);add(r.city);});each(()=>MockAPI.getClosed(),r=>{add(r.firstName);add(r.lastName);add(r.builderName);add(r.city);});
+    MockAPI.getSpellWords().forEach(w=>s.add(String(w).toLowerCase()));spNames=s;spNamesAt=Date.now();return s;}
+  function spKnown(w){const lw=w.toLowerCase().replace(/’/g,"'");if(SP_DICT.has(lw))return true;const b=lw.replace(/'s$|s'$|'$/,'');if(b!==lw&&SP_DICT.has(b))return true;
+    if(lw.includes('-'))return lw.split('-').every(p=>!p||SP_DICT.has(p)||spNames.has(p));return false;}
+  function spCheck(text){const out=new Map(),names=spNameSet(),re=/[A-Za-z][A-Za-z'’\-]*[A-Za-z]|[A-Za-z]/g;let m;
+    while((m=re.exec(text))){const w=m[0],i=m.index,lw=w.toLowerCase().replace(/’/g,"'");if(w.length<3||out.has(w))continue;
+      const before=text.slice(Math.max(0,i-1),i),after=text[i+w.length]||'';if(/[\d@\/_.]/.test(before)||/[\d@_]/.test(after))continue;
+      const chunk=text.slice(text.lastIndexOf(' ',i)+1,(text.indexOf(' ',i)+1||text.length+1)-1);if(/@|:\/\/|www\.|\.(com|net|org|gov|io)\b/i.test(chunk))continue;
+      if(/^[A-Z'\-]+$/.test(w)&&w.length<=6)continue;                          // acronyms: HOA, PITI, ETA
+      if(spKnown(w)||names.has(lw)||names.has(lw.replace(/'s$/,''))||spIgnored.has(lw))continue;
+      const startOfSentence=/(^|[\n.!?:;•\-–*]\s*|^\s*\d+[.)]\s*)$/.test(text.slice(Math.max(0,i-6),i))||i===0;
+      if(/^[A-Z]/.test(w)&&!startOfSentence)continue;                          // a capitalized word mid-sentence: a name
+      out.set(w,i);}
+    return [...out.keys()];}
+  function spSuggest(w){const lw=w.toLowerCase(),A='abcdefghijklmnopqrstuvwxyz',e1=s=>{const r=new Set();for(let i=0;i<=s.length;i++){const a=s.slice(0,i),b=s.slice(i);if(b)r.add(a+b.slice(1));if(b.length>1)r.add(a+b[1]+b[0]+b.slice(2));for(const c of A){if(b)r.add(a+c+b.slice(1));r.add(a+c+b);}}return r;};
+    const one=e1(lw);let found=[...one].filter(x=>SP_DICT.has(x));
+    if(!found.length&&lw.length<=12){const f=new Set();for(const x of one)for(const y of e1(x))if(SP_DICT.has(y))f.add(y);found=[...f];}
+    // Most typos are a missing letter, then two letters swapped, then a wrong letter, then an extra letter.
+    const kind=x=>x.length===lw.length+1?0:x.length===lw.length&&[...x].sort().join('')===[...lw].sort().join('')?1:x.length===lw.length?2:x.length===lw.length-1?3:4;
+    found.sort((a,b)=>kind(a)-kind(b)||(a[0]===lw[0]?0:1)-(b[0]===lw[0]?0:1)||Math.abs(a.length-lw.length)-Math.abs(b.length-lw.length)||a.localeCompare(b));
+    const shape=x=>w===w.toUpperCase()?x.toUpperCase():/^[A-Z]/.test(w)?x[0].toUpperCase()+x.slice(1):x;return found.slice(0,3).map(shape);}
+  const spText=el=>el.classList.contains('rt-edit')?el.innerText:el.value;
+  const spReRe=w=>new RegExp('(^|[^A-Za-z\'’])('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')(?![A-Za-z\'’])','g');
+  function spReplace(el,w,to){const re=spReRe(w);
+    if(el.classList.contains('rt-edit')){const tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while((n=tw.nextNode()))if(re.test(n.nodeValue)){re.lastIndex=0;n.nodeValue=n.nodeValue.replace(re,(m,a)=>a+to);}}
+    else el.value=el.value.replace(re,(m,a)=>a+to);
+    el.dispatchEvent(new Event('input',{bubbles:true}));}
+  function spBarFor(el){const host=el.classList.contains('rt-edit')?el.closest('.rt-wrap'):el;let bar=host.nextElementSibling;if(!bar||!bar.classList.contains('sp-bar'))bar=null;return {host,bar};}
+  async function spRun(el){const seq=++spSeq;el.dataset.spSeq=seq;await spLoad();if(el.dataset.spSeq!=seq||!el.isConnected)return;
+    const bad=SP_DICT.size?spCheck(spText(el)):[];let {host,bar}=spBarFor(el);
+    if(!bad.length){bar?.remove();return;}
+    if(!bar){bar=document.createElement('div');bar.className='sp-bar';bar.setAttribute('role','status');host.after(bar);}
+    bar._field=el;
+    bar.innerHTML=`<span class="sp-h">Check spelling:</span>${bad.slice(0,8).map(w=>{const sg=spSuggest(w);return `<span class="sp-item"><s>${esc(w)}</s>${sg.length?' → '+sg.map(x=>`<button type="button" class="sp-fix" data-sp-word="${esc(w)}" data-sp-to="${esc(x)}" title="Change to ${esc(x)}">${esc(x)}</button>`).join(''):' <i>no suggestion</i>'}<button type="button" class="sp-act" data-sp-ign="${esc(w)}" title="Ignore this word for now">Ignore</button><button type="button" class="sp-act" data-sp-add="${esc(w)}" title="Never flag this word again">Add to dictionary</button></span>`;}).join('')}${bad.length>8?`<span class="sp-more">+${bad.length-8} more</span>`:''}`;}
+  const spTimers=new WeakMap();
+  document.addEventListener('focusin',e=>{const el=e.target;if(!el.matches)return;
+    if(el.matches(SP_OFF))el.spellcheck=false;
+    if(el.matches(SP_FIELDS)&&!el.closest('[data-nospell]')){el.spellcheck=false;if(spText(el).trim())spRun(el);}});
+  document.addEventListener('input',e=>{const el=e.target.closest&&e.target.closest(SP_FIELDS);if(!el||el.closest('[data-nospell]'))return;clearTimeout(spTimers.get(el));spTimers.set(el,setTimeout(()=>spRun(el),900));});
+  document.addEventListener('mousedown',e=>{if(e.target.closest&&e.target.closest('.sp-bar button'))e.preventDefault();},true);
+  document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('.sp-bar button');if(!b)return;e.preventDefault();e.stopPropagation();const bar=b.closest('.sp-bar'),el=bar._field;if(!el)return;
+    if(b.dataset.spTo){spReplace(el,b.dataset.spWord,b.dataset.spTo);}
+    else if(b.dataset.spIgn){spIgnored.add(b.dataset.spIgn.toLowerCase());}
+    else if(b.dataset.spAdd){const w=b.dataset.spAdd;spNames?.add(w.toLowerCase());const r=await MockAPI.addSpellWord(w);if(r&&r.ok===false)feedback(r.error||'Not added.');else feedback(`"${w}" added to the dictionary.`);}
+    spRun(el);},true);
+
   /* ---------- Formatted text editor behaviour ---------- */
   const rtSync=ed=>{const h=ed.closest('.rt-wrap')?.querySelector('input[type=hidden]');if(!h)return;const c=richClean(ed.innerHTML);
     // No formatting used: keep it as plain text (line breaks), like descriptions written before.

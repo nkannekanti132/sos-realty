@@ -185,6 +185,10 @@
     async backupSave(label){return mutate('backup.save',{label});},
     async backupTable(table){const r=await fetch('/api/backup?table='+encodeURIComponent(table),{credentials:'include',cache:'no-store'});return r.ok?r.json():null;},
     async backupRestore(table,rows,mode,source){const res=await mutate('backup.restore',{table,rows,mode,source});await pull();return res;},
+    /* Spelling: words added to the dictionary (shared for admins; this browser only for visitors). */
+    getSpellWords(){let local=[];try{local=JSON.parse(localStorage.getItem('sos-spell-words')||'[]');}catch{}return [...((DataPorts.remoteState&&DataPorts.remoteState.spellWords)||[]),...local];},
+    async addSpellWord(word){const w=String(word).toLowerCase();if(remote.on&&remote.session?.role==='admin'){const res=await mutate('spell.add',{word:w});if(res&&res.ok&&DataPorts.remoteState)DataPorts.remoteState.spellWords=res.spellWords;return res;}
+      try{const l=JSON.parse(localStorage.getItem('sos-spell-words')||'[]');l.push(w);localStorage.setItem('sos-spell-words',JSON.stringify([...new Set(l)]));}catch{}return {ok:true};},
     getNotDuplicates(){return (DataPorts.remoteState&&DataPorts.remoteState.crm&&DataPorts.remoteState.crm.notDuplicates)||[];},
     async mergeLeads(keep,remove,opts={}){if(!remote.on)return offline;const res=await mutate('lead.merge',{keep,remove});if(opts.pull!==false||!res||res.ok===false)await pull();return res;},
     async notDuplicate(ids,undo){if(!remote.on)return offline;const res=await mutate('lead.notdup',{ids,undo:!!undo});await pull();return res;},
