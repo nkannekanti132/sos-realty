@@ -2114,7 +2114,7 @@
       </tbody></table></div>${pack.live?adminPager(total):''}<p class="adm-foot">${pack.live?`${ls.length} on this page · ${Number(total).toLocaleString()} listings in the feed`:`${ls.length} of ${total} listings`} · loan edits are saved in the database. Prices and photos stay on the Trestle feed.</p>`;}
   function leadTable(ls,compact=false){return `<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Received</th><th>Name</th><th>Interest</th><th>Home</th>${compact?'':'<th>Message</th><th>Source</th>'}<th>Status</th></tr></thead><tbody>${ls.map(l=>`<tr><td>${esc(new Date(l.submittedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}))}<small class="adm-muted">${esc(new Date(l.submittedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))}</small></td><td><b>${esc(l.name||'—')}</b><small class="adm-muted">${esc(l.email||'')}${l.phone?' · '+esc(l.phone):''}</small></td><td>${esc(l.intent||'info')}</td><td>${esc(l.home||'—')}</td>${compact?'':`<td class="adm-msg">${esc(l.message||'')}</td><td>${esc(String(l.source||'').replace(/-/g,' '))}${l.sample?' <small class="adm-muted">sample</small>':''}</td>`}<td><select class="adm-lead-st st-${esc(l.status.toLowerCase().replace(/\s+/g,'-'))}" data-lead="${esc(l.id)}" aria-label="Stage">${MockAPI.LEAD_STATUSES.map(s=>`<option ${s===l.status?'selected':''}>${s}</option>`).join('')}</select></td></tr>`).join('')||`<tr><td colspan="${compact?5:7}" class="adm-empty">No contacts match.</td></tr>`}</tbody></table></div>`;}
   /* ======================= CRM (admin → CRM tab) ======================= */
-  Object.assign(A,{taskLead:'',taskDue:'',crmTxn:'',crmQ:'',crmStage:'',crmType:'',crmSrc:'',crmTag:'',crmHeat:'',crmOwner:'',crmKind:'',crmShow:'active',crmSort:'activity'});
+  Object.assign(A,{taskLead:'',taskDue:'',crmTxn:'',crmQ:'',crmStage:'',crmType:'',crmSrc:'',crmTag:'',crmHeat:'',crmOwner:'',crmKind:'',crmShow:'active',crmSort:'activity',crmIns:''});try{A.crmInsHide=localStorage.getItem('crmInsHide')==='1';}catch{}
   const C={view:'dashboard',lead:null,data:null,loading:false,sel:new Set(),add:false,dupe:null,draft:{},tl:'all',kind:'call',star:false,imports:null};
   const crmHomes=()=>[...MockAPI.listings,...(MockAPI.soldListings||[])];
   const crmHome=id=>crmHomes().find(h=>h.id===Number(id));
@@ -2137,8 +2137,8 @@
      never changes who is a Client; that still comes from recorded closings. */
   const crmInEscrow=l=>!!l&&l.status==='Under contract'&&!l.archived;
   const crmClientBadge=l=>l.contactType==='Client'?`<span class="crm-reg crm-client" title="Client${l.clientSince?' since '+esc(new Date(l.clientSince+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})):''}">Client</span>`:''+(crmInEscrow(l)?'<span class="crm-reg crm-escrow" title="Under contract. Becomes a Client when the closing is recorded.">In escrow</span>':'');
-  function crmFiltered(){const q=A.crmQ.toLowerCase();
-    const ls=crmAll().filter(l=>(A.crmShow==='all'||(A.crmShow==='archived'?l.archived:!l.archived))&&(!q||[l.id,l.name,l.middleName,crmSpouse(l)?.name,l.email,l.phone,l.message,l.home,l.referredBy,(l.tags||[]).join(' ')].join(' ').toLowerCase().includes(q))&&(!A.crmKind||(A.crmKind==='Escrow'?crmInEscrow(l):A.crmKind==='Refi'?rfInRange(l):(l.contactType||'Lead')===A.crmKind))&&(!A.crmStage||l.status===A.crmStage)&&fMatch(A.crmType,l.type)&&(!A.crmTxn||(A.crmTxn==='none'?!l.transactionType:l.transactionType===A.crmTxn))&&fMatch(A.crmSrc,l.source)&&(!A.crmTag||(A.crmTag===BLANK?!(l.tags||[]).length:(l.tags||[]).includes(A.crmTag)))&&fMatch(A.crmHeat,l.heat)&&(!A.crmOwner||(A.crmOwner==='none'?!l.assignedTo:l.assignedTo===A.crmOwner))&&(!C.star||l.starred));
+  function crmFiltered(skipIns){const q=A.crmQ.toLowerCase();
+    const ls=crmAll().filter(l=>(A.crmShow==='all'||(A.crmShow==='archived'?l.archived:!l.archived))&&(!q||[l.id,l.name,l.middleName,crmSpouse(l)?.name,l.email,l.phone,l.message,l.home,l.referredBy,(l.tags||[]).join(' ')].join(' ').toLowerCase().includes(q))&&(!A.crmKind||(A.crmKind==='Escrow'?crmInEscrow(l):A.crmKind==='Refi'?rfInRange(l):(l.contactType||'Lead')===A.crmKind))&&(!A.crmStage||l.status===A.crmStage)&&fMatch(A.crmType,l.type)&&(!A.crmTxn||(A.crmTxn==='none'?!l.transactionType:l.transactionType===A.crmTxn))&&fMatch(A.crmSrc,l.source)&&(!A.crmTag||(A.crmTag===BLANK?!(l.tags||[]).length:(l.tags||[]).includes(A.crmTag)))&&fMatch(A.crmHeat,l.heat)&&(!A.crmOwner||(A.crmOwner==='none'?!l.assignedTo:l.assignedTo===A.crmOwner))&&(!C.star||l.starred)&&(skipIns||!A.crmIns||crmInsightMatch(A.crmIns,l)));
     const by={activity:(a,b)=>String(b.lastActivity||'').localeCompare(String(a.lastActivity||'')),newest:(a,b)=>String(b.submittedAt).localeCompare(String(a.submittedAt)),score:(a,b)=>(b.score||0)-(a.score||0),name:(a,b)=>String(a.name||a.email).localeCompare(String(b.name||b.email)),follow:(a,b)=>(a.nextFollowUp||'9999').localeCompare(b.nextFollowUp||'9999')};
     return ls.sort(by[A.crmSort]||by.activity);}
 
@@ -2211,6 +2211,48 @@
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
 
+  /* ---------- Contacts list: insights ----------
+     Counted over the contacts the other filters show; click one to narrow the list to it, click again to undo. */
+  const CRM_INSIGHTS=[
+    ['new7','New this week','received in the last 7 days'],
+    ['uncontacted','Not contacted','still in the New stage','warn'],
+    ['overdue','Follow-up overdue','follow-up date has passed','late'],
+    ['nofollow','No follow-up set','open, with no follow-up date','warn'],
+    ['quiet','Gone quiet','open, no activity in 30+ days'],
+    ['notask','No open task','open, nothing scheduled'],
+    ['hot','Hot','score 50 or more'],
+    ['escrow','In escrow','under contract'],
+    ['clients','Clients','closed home or loan'],
+    ['unassigned','Unassigned','no owner'],
+    ['nocontact','Missing phone or email','one or both missing','warn']];
+  function crmInsightMatch(k,l){const t=crmToday(),open=crmOpenLead(l);
+    switch(k){
+      case 'new7':return Date.parse(l.submittedAt)>=Date.now()-7*86400000;
+      case 'uncontacted':return l.status==='New'&&!l.archived;
+      case 'overdue':return open&&!!l.nextFollowUp&&l.nextFollowUp<t;
+      case 'nofollow':return open&&l.contactType!=='Client'&&!l.nextFollowUp;
+      case 'quiet':{const at=Date.parse(l.lastActivity||l.submittedAt||'');return open&&(!at||at<Date.now()-30*86400000);}
+      case 'notask':return open&&!crmOpenTaskLeads().has(l.id);
+      case 'hot':return l.heat==='Hot'&&open;
+      case 'escrow':return crmInEscrow(l);
+      case 'clients':return l.contactType==='Client';
+      case 'unassigned':return !l.assignedTo;
+      case 'nocontact':return !String(l.phone||'').trim()||!String(l.email||'').trim();}
+    return true;}
+  let crmTaskLeadCache=null;
+  const crmOpenTaskLeads=()=>{const ts=MockAPI.getTasks();if(crmTaskLeadCache&&crmTaskLeadCache.src===ts)return crmTaskLeadCache.set;
+    const set=new Set(ts.filter(x=>x.leadId&&x.status!=='Done').map(x=>String(x.leadId)));crmTaskLeadCache={src:ts,set};return set;};
+  function crmInsights(){const base=crmFiltered(true);if(!crmAll().length)return '';
+    const stages=MockAPI.LEAD_STATUSES.map(s=>[s,base.filter(l=>l.status===s).length]).filter(x=>x[1]),n=base.length||1;
+    const scored=base.filter(l=>l.score!=null),avg=scored.length?Math.round(scored.reduce((a,l)=>a+(+l.score||0),0)/scored.length):0;
+    const types={};base.forEach(l=>{const k=l.type||'Not set';types[k]=(types[k]||0)+1;});
+    const box=([k,label,note,warn])=>{const c=base.filter(l=>crmInsightMatch(k,l)).length,on=A.crmIns===k;
+      return `<button type="button" class="crm-kpi crm-ins ${on?'on':''} ${c&&warn?warn:''} ${c?'':'zero'}" data-action="crm-insight" data-ins="${k}" aria-pressed="${on}" title="${on?'Show all again':'Show only these'}"><span>${label}</span><b>${c}</b><small>${note}${c&&base.length?` · ${Math.round(c/base.length*100)}%`:''}</small></button>`;};
+    return `<section class="crm-insights" aria-label="Contact insights"><header><h3>Insights</h3><span class="adm-muted">${base.length} contact${base.length===1?'':'s'} in view${avg?` · average score ${avg}`:''} · ${Object.entries(types).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)} ${v}`).join(' · ')}</span>
+        <button type="button" class="adm-link" data-action="crm-insight-toggle">${A.crmInsHide?'Show':'Hide'}</button></header>
+      ${A.crmInsHide?'':`<div class="crm-kpis crm-ins-grid">${CRM_INSIGHTS.map(box).join('')}</div>
+      ${stages.length?`<div class="crm-stagebar" role="group" aria-label="Contacts by stage">${stages.map(([s,c])=>`<button type="button" data-action="crm-stagebar" data-stage="${esc(s)}" class="${A.crmStage===s?'on':''}" style="flex:${c};background:${CRM_ST[s]||'#c9a24e'}" title="${esc(s)}: ${c} (${Math.round(c/n*100)}%)"><span>${esc(s)} ${c}</span></button>`).join('')}</div>`:''}`}</section>`;}
+
   /* ---------- Lead list ---------- */
   function crmList(){const all=crmAll(),ls=crmFiltered(),uniq=k=>[...new Set(all.map(k).flat().filter(Boolean))].sort(),sel=C.sel;
     const o=(name,label,list,fmt=x=>x)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(v=>`<option value="${esc(v)}" ${A[name]===v?'selected':''}>${esc(fmt(v))}</option>`).join('')}${name==='crmStage'?'':BLANK_OPT(A[name])}</select>`;
@@ -2222,12 +2264,12 @@
         <select name="crmShow" aria-label="Show"><option value="active" ${A.crmShow==='active'?'selected':''}>Active contacts</option><option value="archived" ${A.crmShow==='archived'?'selected':''}>Archived</option><option value="all" ${A.crmShow==='all'?'selected':''}>All contacts</option></select>
         <select name="crmSort" aria-label="Sort"><option value="activity" ${A.crmSort==='activity'?'selected':''}>Recent activity</option><option value="newest" ${A.crmSort==='newest'?'selected':''}>Newest</option><option value="score" ${A.crmSort==='score'?'selected':''}>Highest score</option><option value="follow" ${A.crmSort==='follow'?'selected':''}>Follow-up date</option><option value="name" ${A.crmSort==='name'?'selected':''}>Name</option></select>
         <button type="button" class="crm-star-filter ${C.star?'on':''}" data-action="crm-star-filter" aria-pressed="${C.star}" title="Starred only">★</button>
-        ${[A.crmQ,A.crmKind,A.crmStage,A.crmType,A.crmTxn,A.crmHeat,A.crmSrc,A.crmTag,A.crmOwner].some(Boolean)||C.star||A.crmShow!=='active'?'<button type="button" class="adm-link" data-action="crm-clear">Clear filters</button>':''}</form>
+        ${[A.crmQ,A.crmIns,A.crmKind,A.crmStage,A.crmType,A.crmTxn,A.crmHeat,A.crmSrc,A.crmTag,A.crmOwner].some(Boolean)||C.star||A.crmShow!=='active'?'<button type="button" class="adm-link" data-action="crm-clear">Clear filters</button>':''}</form>
       ${sel.size?`<div class="crm-bulk" role="region" aria-label="Bulk actions"><b>${sel.size} selected</b>
         <select data-crm-bulk="status" aria-label="Move selected to stage"><option value="">Move to stage…</option>${MockAPI.LEAD_STATUSES.map(s=>`<option>${s}</option>`).join('')}</select>
         <select data-crm-bulk="transactionType" aria-label="Set transaction type for selected"><option value="">Transaction type…</option>${MockAPI.TRANSACTION_TYPES.map(s=>`<option>${esc(s)}</option>`).join('')}<option value="__none">Clear (blank)</option></select><select data-crm-bulk="assignedTo" aria-label="Assign selected"><option value="">Assign to…</option>${crmOwners().map(s=>`<option>${esc(s)}</option>`).join('')}<option value="__none">Unassign</option></select>
         <button type="button" class="adm-mini ghost" data-action="crm-bulk-task">Add task</button><button type="button" class="adm-mini ghost" data-action="crm-bulk-tag">Add tag</button><button type="button" class="adm-mini ghost" data-action="crm-bulk-archive" data-on="${A.crmShow==='archived'?'0':'1'}">${A.crmShow==='archived'?'Restore':'Archive'}</button><button type="button" class="adm-link" data-action="crm-bulk-clear">Clear selection</button></div>`:''}
-      <p class="crm-count-top">${ls.length} of ${all.length} contacts${ls.length<all.length?' match these filters':''}</p><div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table crm-table"><thead><tr><th class="crm-check"><input type="checkbox" data-crm-all ${allPicked?'checked':''} aria-label="Select all shown contacts"></th><th>Contact ID</th><th>First name</th><th>Middle name</th><th>Last name</th><th>Spouse</th><th>Contact</th><th>Type</th><th>Transaction</th><th>Credit score</th><th>Referred by</th><th>Stage</th><th>Score</th><th>Source</th><th>Last activity</th><th>Next follow-up</th><th>Tags</th></tr></thead><tbody>
+      ${crmInsights()}<p class="crm-count-top">${ls.length} of ${all.length} contacts${ls.length<all.length?' match these filters':''}${A.crmIns?` · <b>${esc(CRM_INSIGHTS.find(x=>x[0]===A.crmIns)?.[1]||'')}</b> <button type="button" class="adm-link" data-action="crm-insight" data-ins="${esc(A.crmIns)}">Show all</button>`:''}</p><div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table crm-table"><thead><tr><th class="crm-check"><input type="checkbox" data-crm-all ${allPicked?'checked':''} aria-label="Select all shown contacts"></th><th>Contact ID</th><th>First name</th><th>Middle name</th><th>Last name</th><th>Spouse</th><th>Contact</th><th>Type</th><th>Transaction</th><th>Credit score</th><th>Referred by</th><th>Stage</th><th>Score</th><th>Source</th><th>Last activity</th><th>Next follow-up</th><th>Tags</th></tr></thead><tbody>
       ${ls.map(l=>`<tr class="${sel.has(l.id)?'picked':''}"><td class="crm-check"><input type="checkbox" data-crm-sel="${esc(l.id)}" ${sel.has(l.id)?'checked':''} aria-label="Select ${esc(l.name||l.email)}"></td>
         <td class="crm-lid" data-sort="${esc(/^L-\d+$/.test(l.id)?String(+l.id.slice(2)).padStart(8,'0'):l.id)}">${esc(l.id)}</td>
         <td data-sort="${esc(String(l.firstName||'').toLowerCase())}"><div class="crm-lead-cell"><button type="button" class="crm-star ${l.starred?'on':''}" data-action="crm-star" data-id="${esc(l.id)}" aria-pressed="${l.starred}" aria-label="${l.starred?'Unstar':'Star'} ${esc(l.name||l.email)}">★</button><button type="button" class="crm-name" data-action="crm-open" data-id="${esc(l.id)}"><b>${esc(l.firstName||(l.lastName?'—':'Unnamed contact'))}</b></button></div></td>
@@ -2395,8 +2437,11 @@
 
   async function crmDo(action,t){const id=t.dataset.id;
     if(action==='crm-view'){C.view=t.dataset.view;C.lead=null;C.data=null;if(t.dataset.sort)A.crmSort=t.dataset.sort;paintAdm();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
-    if(action==='crm-filter'){Object.assign(A,{crmTxn:'',crmQ:'',crmKind:t.dataset.kind||'',crmStage:t.dataset.stage||'',crmType:'',crmSrc:t.dataset.src||'',crmTag:'',crmHeat:t.dataset.heat||'',crmOwner:'',crmShow:'active'});C.star=false;C.view='list';C.lead=null;paintAdm();return true;}
-    if(action==='crm-clear'){Object.assign(A,{crmTxn:'',crmQ:'',crmKind:'',crmStage:'',crmType:'',crmSrc:'',crmTag:'',crmHeat:'',crmOwner:'',crmShow:'active'});C.star=false;paintAdm();return true;}
+    if(action==='crm-filter'){Object.assign(A,{crmIns:t.dataset.ins||'',crmTxn:'',crmQ:'',crmKind:t.dataset.kind||'',crmStage:t.dataset.stage||'',crmType:'',crmSrc:t.dataset.src||'',crmTag:'',crmHeat:t.dataset.heat||'',crmOwner:'',crmShow:'active'});C.star=false;C.view='list';C.lead=null;paintAdm();return true;}
+    if(action==='crm-insight'){A.crmIns=A.crmIns===t.dataset.ins?'':t.dataset.ins;C.sel.clear?.();paintAdm();return true;}
+    if(action==='crm-insight-toggle'){A.crmInsHide=!A.crmInsHide;try{localStorage.setItem('crmInsHide',A.crmInsHide?'1':'');}catch{}paintAdm();return true;}
+    if(action==='crm-stagebar'){A.crmStage=A.crmStage===t.dataset.stage?'':t.dataset.stage;paintAdm();return true;}
+    if(action==='crm-clear'){Object.assign(A,{crmIns:'',crmTxn:'',crmQ:'',crmKind:'',crmStage:'',crmType:'',crmSrc:'',crmTag:'',crmHeat:'',crmOwner:'',crmShow:'active'});C.star=false;paintAdm();return true;}
     if(action==='crm-star-filter'){C.star=!C.star;paintAdm();return true;}
     if(action==='user-lead'){A.tab='leads';C.view='list';C.add=false;C.dupe=null;crmLoad(id);paint();root.scrollTo({top:0,behavior:'instant'});return true;}
     if(action==='crm-open'){C.add=false;C.dupe=null;crmLoad(id);root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
