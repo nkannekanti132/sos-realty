@@ -312,6 +312,9 @@ async function readState(env, request) {
     automation.assumable_review = [];
     rentals.rentals = [];
     teasers = await investorTeasers(env);
+  } else if (isAdmin) {
+    // The admin can preview the page the way visitors without the agreement see it.
+    teasers = await investorTeasers(env).catch(() => null);
   }
   const investorAgreements = await investorAdminState(env, isAdmin);
   let sessionEnded = null;

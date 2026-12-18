@@ -1192,3 +1192,22 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .pd-map.pd-map-live::before,.pd-map.pd-map-live::after{display:none}
 .pd-ll-pin span{display:block;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0a1830;border:3px solid #e8c770;box-shadow:0 4px 10px rgba(0,0,0,.35)}
 @media(max-width:700px){.pd-map.pd-map-live{height:300px}}
+
+/* Assumable properties: table / map */
+.asl-view{display:inline-flex;border:1px solid #d9d2c3;border-radius:999px;overflow:hidden;margin:0 0 12px}
+.asl-view button{border:0;background:#fff;padding:7px 18px;font:inherit;font-weight:600;cursor:pointer;color:#0f1b33}
+.asl-view button.on{background:#0f1b33;color:#fff}
+.asl-map-wrap{margin-bottom:18px}
+.asl-map{height:560px;border-radius:14px;border:1px solid #e4dccb;overflow:hidden;background:#eef0f2}
+.asl-map-note{font-size:.9rem;color:#5b6474;margin:8px 2px 0}
+.asl-area-lbl{background:#0f1b33;color:#fff;border:0;border-radius:999px;padding:2px 8px;font-weight:600;font-size:.78rem;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.asl-area-lbl:before{display:none}
+.asl-pop{display:flex;flex-direction:column;gap:3px;min-width:220px}
+.asl-pop>span{font-size:.85rem;color:#4b5563}
+.asl-pop>button{margin-top:6px;border:0;background:#0f1b33;color:#fff;border-radius:8px;padding:6px 10px;cursor:pointer;font:inherit;font-weight:600}
+.asl-pop-deal{all:unset;display:block;cursor:pointer;border-top:1px solid #eee;padding:6px 2px;font-size:.88rem}
+.asl-pop-deal:hover{background:#faf6ec}
+.asl-pop-deal small{display:block;color:#6b7280}
+.asl-pin{background:transparent;border:0}
+.asl-pin span{display:inline-block;transform:translateX(-50%);margin-left:24px;background:#1f7a52;color:#fff;font-weight:700;font-size:.78rem;padding:3px 7px;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.3);white-space:nowrap;position:relative}
+.asl-pin span:after{content:'';position:absolute;left:50%;bottom:-5px;margin-left:-5px;border:5px solid transparent;border-bottom:0;border-top-color:#1f7a52}
