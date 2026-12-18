@@ -742,3 +742,21 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 /* Search boxes with the magnifying-glass icon: keep the text clear of the icon, whatever other field styles apply. */
 .adm-search input,.studio-overlay .adm-search input,.studio-overlay .studio-field .adm-search input{padding-left:38px!important}
 .lead-search,.studio-overlay .lead-search,.studio-overlay .studio-field .lead-search{padding-left:30px!important;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8473' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center/15px!important}
+
+/* Overview: In escrow / Hot leads */
+.ov-contacts header .ov-n{display:inline-block;min-width:22px;text-align:center;background:#0f1b33;color:#fff;border-radius:999px;font-size:.75rem;padding:1px 7px;margin-right:auto;vertical-align:middle}
+.ov-ct-list{list-style:none;margin:0;padding:0}
+.ov-ct-list li{display:flex;align-items:center;gap:10px;border-top:1px solid #f1ede5}
+.ov-ct-list li:first-child{border-top:0}
+.ov-ct{all:unset;cursor:pointer;flex:1;display:flex;flex-direction:column;padding:8px 6px;border-radius:6px;min-width:0}
+.ov-ct:hover,.ov-ct:focus-visible{background:#faf6ec}
+.ov-ct:focus-visible{outline:2px solid #2563eb}
+.ov-ct b{font-size:.95rem;color:#0f1b33}
+.ov-ct small{font-size:.8rem;color:#6b7280}
+.ov-ct small em.late{color:#b91c1c;font-style:normal;font-weight:600}
+.ov-ct small em.none{color:#9a6b00;font-style:normal}
+.ov-ct-call{font-size:.8rem;color:#1f7a52;white-space:nowrap;text-decoration:none}
+.ov-ct-call:hover{text-decoration:underline}
+.ov-more{margin:6px 0 0}
+
+.ov-contacts>header{display:flex;align-items:center;gap:8px}
