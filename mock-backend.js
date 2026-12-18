@@ -180,6 +180,11 @@
     isEdited(id){const h=homeById(id);return h?DataPorts.db.assumable.isEdited(h.listingKey):false;},
     getLeads(){return remote.on?remote.leads:[];},
     /* Duplicate contacts: merge into one, or remember that a group is not a duplicate. */
+    /* Backups (admin): list saved copies, save one now, read the current rows of one table, restore rows. */
+    async backupList(){const res=await mutate('backup.list',{});return res;},
+    async backupSave(label){return mutate('backup.save',{label});},
+    async backupTable(table){const r=await fetch('/api/backup?table='+encodeURIComponent(table),{credentials:'include',cache:'no-store'});return r.ok?r.json():null;},
+    async backupRestore(table,rows,mode,source){const res=await mutate('backup.restore',{table,rows,mode,source});await pull();return res;},
     getNotDuplicates(){return (DataPorts.remoteState&&DataPorts.remoteState.crm&&DataPorts.remoteState.crm.notDuplicates)||[];},
     async mergeLeads(keep,remove,opts={}){if(!remote.on)return offline;const res=await mutate('lead.merge',{keep,remove});if(opts.pull!==false||!res||res.ok===false)await pull();return res;},
     async notDuplicate(ids,undo){if(!remote.on)return offline;const res=await mutate('lead.notdup',{ids,undo:!!undo});await pull();return res;},

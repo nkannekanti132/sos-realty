@@ -8,6 +8,7 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
+import { buildBackup, saveBackup, listBackups, runBackups, restoreRows, backupSummary } from './backups.js';
 import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropdowns.js';
 import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
@@ -28,7 +29,7 @@ import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
 import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured } from './auth.js';
-import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp } from './crm.js';
+import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp, syncClients } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
 function withSecrets(env) {
@@ -481,6 +482,36 @@ function pickList(list, raw, current, fallback) {
 function owner(user, client) {
   return user ? { column: 'user_id', value: user.id } : { column: 'client_id', value: client };
 }
+/* Backups: GET /api/backup downloads a full copy now; GET /api/backup/file?key= downloads a saved copy. Admins only. */
+async function backupRoute(env, request, url) {
+  const user = await currentUser(env, request);
+  if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
+  const site = /qa/.test(url.hostname) ? 'sos-realty-QA' : 'sos-realty';
+  if (url.pathname === '/api/backup' && url.searchParams.get('table')) {
+    // One table as it is now (used to compare with a backup before restoring). Not saved, not a download.
+    return json(await buildBackup(env, 'Current', user.name || user.email, url.searchParams.get('table')));
+  }
+  if (url.pathname === '/api/backup') {
+    const label = (url.searchParams.get('label') || 'Backup now').slice(0, 80);
+    const b = await buildBackup(env, label, user.name || user.email);
+    // Saved to storage as well when it is connected, so a "Backup now" also shows up in the list.
+    if (env.BACKUPS && url.searchParams.get('save') !== '0') await saveBackup(env, { label, by: user.name || user.email }).catch(() => {});
+    await env.DB.prepare('INSERT INTO audit_log (actor, action, target, old_value, new_value, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(user.name || user.email, 'backup.download', label, '', JSON.stringify(backupSummary(b)), new Date().toISOString()).run().catch(() => {});
+    const name = `${site}-backup-${b.createdAt.slice(0, 16).replace(/[T:]/g, '-')}.json`;
+    return new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+  }
+  if (url.pathname === '/api/backup/file') {
+    if (!env.BACKUPS) return json({ ok: false, error: 'The backup storage is not connected.' }, 404);
+    const key = url.searchParams.get('key') || '';
+    const obj = await env.BACKUPS.get(key);
+    if (!obj) return json({ ok: false, error: 'That backup no longer exists.' }, 404);
+    const body = obj.body.pipeThrough(new DecompressionStream('gzip'));
+    const name = `${site}-${key.replace(/^.*\//, '').replace(/\.gz$/, '')}`;
+    return new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(url.searchParams.get('dl') ? { 'content-disposition': `attachment; filename="${name}"` } : {}) } });
+  }
+  return json({ ok: false, error: 'Not found.' }, 404);
+}
+
 async function mutate(env, request, body) {
   const user = await currentUser(env, request);
   const client = cookie(request, 'sos_client');
@@ -489,6 +520,21 @@ async function mutate(env, request, body) {
   const own = owner(user, client);
   // Bulk import: each row is saved through the normal action below, with the same checks.
   if (action === 'import.rows') return importRows(env, { user, client, admin }, payload, (a, p) => a === 'import.rows' ? json({ ok: false, error: 'Not allowed.' }, 400) : mutate(env, request, { action: a, payload: p }));
+  if (/^backup\./.test(action)) {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const by = user.name || user.email;
+    if (action === 'backup.list') {
+      const last = await env.DB.prepare("SELECT value FROM settings WHERE key = 'backup_last'").first().catch(() => null);
+      return json({ ok: true, configured: !!env.BACKUPS, last: last ? JSON.parse(last.value) : null, items: await listBackups(env) });
+    }
+    if (action === 'backup.save') return json(await saveBackup(env, { label: String(payload.label || 'Snapshot').slice(0, 80), by }));
+    if (action === 'backup.restore') {
+      const res = await restoreRows(env, payload, by);
+      if (res.ok && ['leads', 'closed_homes', 'closed_loans'].includes(payload.table)) await syncClients(env).catch(() => {});
+      return json(res, res.ok ? 200 : 400);
+    }
+    return json({ ok: false, error: 'Unknown backup action.' }, 400);
+  }
   const crmResult = await crmAction(env, { user, client, admin }, action, payload);
   if (crmResult) return crmResult;
   const dealResult = await dealsAction(env, { user, client, admin }, action, payload);
@@ -914,7 +960,8 @@ export default {
     const env = withSecrets(rawEnv);
     ctx.waitUntil((async () => {
       await ensure(env);
-      // Each job runs even if the other fails.
+      // Each job runs even if the other fails. The backup runs first, before the jobs change anything.
+      await runBackups(env, recordErrors).catch(() => {});
       await runScheduled(env).catch(() => {});
       await runGreetings(env).catch(() => {});
       await runBuilderRates(env).catch(() => {});
@@ -959,6 +1006,7 @@ export default {
         }
       }
       if (url.pathname === '/api/reset' && request.method === 'POST') return resetDatabase(env, request);
+      if (url.pathname.startsWith('/api/backup') && request.method === 'GET') return backupRoute(env, request, url);
       return json({ ok: false, error: 'Not found.' }, 404);
     } catch (error) {
       return json({ ok: false, error: error.message || 'Database error.' }, 500);

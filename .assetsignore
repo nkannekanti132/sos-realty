@@ -31,3 +31,8 @@ tests
 dropdowns.js
 inquiries.js
 vendors.js
+backups.js
+builder-rates.js
+lost-loans.js
+price-checks.js
+refi.js
