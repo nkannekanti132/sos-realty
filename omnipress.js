@@ -2538,8 +2538,17 @@
         ${field('dueDate','Due date',`<input type="date" value="${esc(t.dueDate||'')}"><small class="adm-muted tk-repeat-hint">Repeating tasks need a due date (today if left empty). The name gets the period added, e.g. “— Dec 2026”, and marking it Done adds the next one.</small>`)}
         ${field('category','Category',`<select><option value="">—</option>${opt(MockAPI.dd('task.category',t.category),t.category||'')}</select>`)}
         ${field('leadId','Contact',`<select><option value="">Not linked to a contact</option>${(MockAPI.getLeads()||[]).filter(l=>!l.archived||l.id===t.leadId).sort((a,b)=>String(a.name||a.email).localeCompare(String(b.name||b.email))).map(l=>`<option value="${esc(l.id)}" ${l.id===t.leadId?'selected':''}>${esc(l.name||l.email||l.id)}${l.name&&l.email?' · '+esc(l.email):''}${l.contactType==='Client'?' · Client':''}</option>`).join('')}</select>`)}</div></fieldset>
-      ${taskNotesEdit(t)}
+      ${taskNotesEdit(t)}${isNew?'':taskHistory(t)}
       <div class="adm-edit-actions"><button class="studio-btn" type="submit">${isNew?'Add task':'Save task'}</button><button type="button" class="studio-btn secondary" data-action="adm-task-edit" data-id="">Cancel</button>${isNew?'':`<button type="button" class="adm-link danger" data-action="adm-task-del" data-id="${esc(t.id)}">Delete task</button>`}</div></form></td></tr>`;}
+  /* Recently deleted tasks: kept 30 days, restore puts a task back as it was. */
+  function taskTrashPanel(){const ls=MockAPI.getDeletedTasks(),dt=x=>{const d=new Date(x);return isNaN(d)?'':d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});};
+    return `<section class="adm-panel tk-trash"><header><h3>Recently deleted tasks</h3><small class="adm-muted">Kept for 30 days after they are deleted, then removed for good.</small><button type="button" class="adm-link" data-action="task-trash">Close</button></header>
+      ${ls.length?`<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Task</th><th>Status</th><th>Due</th><th>Owner</th><th>Category</th><th>Deleted by</th><th>Deleted</th><th></th></tr></thead><tbody>${ls.map(x=>`<tr><td><b>${esc(x.task)}</b></td><td>${esc(x.status||'—')}</td><td data-sort="${esc(x.dueDate||'')}">${x.dueDate?esc(fmtDate(x.dueDate)):'—'}</td><td>${esc(x.owner||'—')}</td><td>${esc(x.category||'—')}</td><td>${esc(x.deletedBy||'—')}</td><td data-sort="${esc(x.deletedAt)}">${esc(dt(x.deletedAt))}</td><td><button type="button" class="adm-mini" data-action="task-restore" data-id="${esc(x.id)}">Restore</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="adm-muted">No tasks were deleted in the last 30 days.</p>'}</section>`;}
+  /* A task's history from the audit log: created, edited (what changed), notes, deleted and restored. */
+  function taskHistory(t){const ls=(MockAPI.getTaskAudit()||[]).filter(a=>String(a.target||'').startsWith(t.id+' ')).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const what={'task.create':'Created','task.edit':'Edited','task.delete':'Deleted','task.restore':'Restored','task.note.add':'Note added','task.note.edit':'Note edited','task.note.delete':'Note deleted'};
+    const when=x=>{const d=new Date(x);return isNaN(d)?'':d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});};
+    return `<details class="tk-history"><summary>History${ls.length?` (${ls.length})`:''}</summary>${ls.length?`<ul>${ls.map(a=>`<li><b>${esc(what[a.action]||a.action)}</b> · ${esc(when(a.created_at))} · ${esc(a.actor||'')}${a.old_value?`<small>Before: ${esc(a.old_value)}</small>`:''}${a.new_value?`<small>${a.action==='task.edit'?'After: ':''}${esc(a.new_value)}</small>`:''}</li>`).join('')}</ul>`:'<p class="adm-muted">Changes are recorded from Dec 17, 2026 on.</p>'}</details>`;}
   /* Group by category: one header row per category in the fixed category order, then tasks with no or unknown category. Empty groups are left out. */
   function taskGroups(ls,row){const order=[...MockAPI.TASK_CATEGORIES],groups=new Map(order.map(c=>[c,[]])),none=[];
     ls.forEach(t=>{if(groups.has(t.category))groups.get(t.category).push(t);else none.push(t);});
@@ -2563,7 +2572,7 @@
       ${sel('taskOwner','Owner',[['','Any owner'],...L.owners.map(s=>[s,s]),[BLANK,'(Blank)']])}
       ${sel('taskCat','Category',[['','Any category'],...L.cats.map(s=>[s,s]),[BLANK,'(Blank)']])}
       ${sel('taskLead','Contact',[['','Any contact'],['linked','Linked to a contact'],['none','Not linked'],...[...new Set(all.map(t=>t.leadId).filter(Boolean))].map(id=>[id,'Contact: '+((MockAPI.getLeads()||[]).find(l=>l.id===id)?.name||id)])])}
-      <div class="adm-range tk-view" role="group" aria-label="Task view">${[['full','Full view'],['group','Group by category']].map(([v,l])=>`<button type="button" data-action="adm-task-view" data-view="${v}" class="${A.taskView===v?'on':''}" aria-pressed="${A.taskView===v}">${l}</button>`).join('')}</div>${A.taskView==='group'?`<span class="tk-fold"><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="shut">Collapse all</button><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="open">Expand all</button></span>`:''}<button type="button" class="adm-mini" data-action="adm-task-edit" data-id="new">+ Add task</button><button type="button" class="adm-link" data-action="im-open" data-kind="tasks">Import</button><button type="button" class="adm-link" data-action="adm-export" data-coll="tasks">Export CSV</button></form>${imPanel('tasks')}
+      <div class="adm-range tk-view" role="group" aria-label="Task view">${[['full','Full view'],['group','Group by category']].map(([v,l])=>`<button type="button" data-action="adm-task-view" data-view="${v}" class="${A.taskView===v?'on':''}" aria-pressed="${A.taskView===v}">${l}</button>`).join('')}</div>${A.taskView==='group'?`<span class="tk-fold"><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="shut">Collapse all</button><button type="button" class="adm-link" data-action="adm-task-fold" data-fold="open">Expand all</button></span>`:''}<button type="button" class="adm-mini" data-action="adm-task-edit" data-id="new">+ Add task</button><button type="button" class="adm-link" data-action="im-open" data-kind="tasks">Import</button><button type="button" class="adm-link" data-action="adm-export" data-coll="tasks">Export CSV</button><button type="button" class="adm-link" data-action="task-trash" aria-expanded="${!!A.taskTrash}">Recently deleted${MockAPI.getDeletedTasks().length?` (${MockAPI.getDeletedTasks().length})`:''}</button></form>${imPanel('tasks')}${A.taskTrash?taskTrashPanel():''}
       <div class="adm-pipeline">${counts.map(([v,l,n])=>`<button data-action="adm-task-filter" data-st="${A.taskSt===v?'':esc(v)}" class="${A.taskSt===v?'on':''}${v==='overdue'&&n?' late':''}${v==='today'&&n?' today':''}${['nodue','nocat','noowner'].includes(v)?' miss':''}"><b>${n}</b>${esc(l)}</button>`).join('')}</div>
       <div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table tk-table"><thead><tr><th>Task</th><th>Task Description</th><th>Running Notes</th><th>Owner</th><th>Sub-Owner</th><th>Priority</th><th>Frequency</th><th>Status</th><th>Due date</th><th>Category</th><th>Contact</th><th></th></tr></thead><tbody>
       ${editing?taskForm(editing):''}
@@ -2949,6 +2958,42 @@
     box.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const first=[...sel.options].find(o=>o.value&&!keep.has(o.value));if(first&&sel.value!==first.value){sel.value=first.value;sel.dispatchEvent(new Event('change',{bubbles:true}));}}});}
   const autoGrow=el=>{if(!el||!el.isConnected||!el.offsetParent)return;el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';};
   document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('textarea[data-autogrow]'))autoGrow(e.target);},true);
+  /* Unsaved task: typing in a task form marks it; clicking anything outside it (another page, another task, a menu)
+     asks before the typing is thrown away. Save and Cancel inside the form work as before. */
+  const TASK_FORMS='#admTaskForm,#crmTaskForm';
+  const taskNotesPending=f=>String(f.elements.newNote?.value||'').trim()!==''||[...f.querySelectorAll('[name^="note:"]')].some(el=>el.value!==el.defaultValue);
+  const taskDirtyForm=()=>[...document.querySelectorAll(TASK_FORMS)].find(f=>f.isConnected&&(f.id==='crmTaskForm'?String(f.elements.task?.value||'').trim():f.dataset.dirty==='1'||taskNotesPending(f)));
+  /* Auto-save: a task form saves itself about 3 seconds after the last change (a new task once it has a name).
+     Running notes still save with Save, so a half-typed note is never posted. The list refreshes when the form closes. */
+  let taskAutoTimer=null;
+  const taskMark=e=>{const f=e.target.closest&&e.target.closest('#admTaskForm');if(!f||e.target.closest('.lead-search')&&e.type==='input')return;
+    if(String(e.target.name||'').startsWith('note:')||e.target.name==='newNote')return;
+    f.dataset.dirty='1';taskAutoState(f,'');clearTimeout(taskAutoTimer);taskAutoTimer=setTimeout(()=>taskAutoSave(f),3000);};
+  document.addEventListener('input',taskMark,true);document.addEventListener('change',taskMark,true);
+  function taskAutoState(f,msg,bad){let el=f.querySelector('.tk-autosave');if(!el){el=document.createElement('span');el.className='tk-autosave';el.setAttribute('aria-live','polite');f.querySelector('.adm-edit-actions')?.appendChild(el);}el.textContent=msg;el.classList.toggle('bad',!!bad);}
+  async function taskAutoSave(f){if(!f.isConnected||f.dataset.dirty!=='1'||f.dataset.saving==='1')return;
+    const d=Object.fromEntries(new FormData(f));if(!String(d.task||'').trim()){taskAutoState(f,'Type a task name to save it.');return;}
+    Object.keys(d).forEach(k=>{if(k.startsWith('note:')||k==='newNote')delete d[k];});d.leadId=d.leadId||'';
+    f.dataset.saving='1';f.dataset.dirty='';taskAutoState(f,'Saving…');
+    let res;try{res=await MockAPI.saveTask({...d,id:f.dataset.id||undefined});}finally{f.dataset.saving='';}
+    if(!res||res.ok===false){f.dataset.dirty='1';taskAutoState(f,'Not saved: '+(res&&res.error||'no connection. Your typing is still here.'),true);return;}
+    if(!f.dataset.id){f.dataset.id=res.task.id;A.taskEdit=res.task.id;A.taskCopy=null;const sb=f.querySelector('button[type=submit]');if(sb)sb.textContent='Save task';}
+    const c=f.querySelector('.adm-edit-actions [data-action="adm-task-edit"][data-id=""]');if(c)c.textContent='Close';
+    const h=f.querySelector('.tk-history');if(h){const tmp=document.createElement('div');tmp.innerHTML=taskHistory(res.task);h.replaceWith(tmp.firstElementChild);}
+    taskAutoState(f,'Saved '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
+    if(res.next)feedback(`Task done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`);
+    if(f.dataset.dirty==='1'){clearTimeout(taskAutoTimer);taskAutoTimer=setTimeout(()=>taskAutoSave(f),3000);}}
+  document.addEventListener('click',e=>{const f=taskDirtyForm();if(!f)return;const t=e.target.closest&&e.target.closest('button,a,[data-action],[data-tab],[data-go],[data-property]');if(!t)return;
+    const isClose=f.id==='admTaskForm'&&t.matches('.adm-edit-actions [data-action="adm-task-edit"][data-id=""]');
+    if(!isClose&&(f.contains(t)||t.closest('.tbl-frow,.tbl-cols,.w-tools,.w-bar,.lead-search')))return;
+    // Unsaved field changes with a name: save them now, then carry on with the click.
+    if(f.id==='admTaskForm'&&f.dataset.dirty==='1'&&String(f.elements.task?.value||'').trim()&&!taskNotesPending(f)){e.preventDefault();e.stopImmediatePropagation();clearTimeout(taskAutoTimer);
+      taskAutoSave(f).then(()=>{if(f.dataset.dirty!=='1')t.click();});return;}
+    if(isClose&&!taskNotesPending(f)&&f.dataset.dirty!=='1')return;
+    const msg=f.id==='crmTaskForm'?'You typed a task here but did not click Add. Discard it?':taskNotesPending(f)?'You typed a running note but did not save it. Discard the note?':'This task has no name yet, so it was not saved. Discard it?';
+    if(confirm(msg)){f.dataset.dirty='';clearTimeout(taskAutoTimer);if(f.id==='crmTaskForm'&&f.elements.task)f.elements.task.value='';else{f.querySelectorAll('[name^="note:"],[name="newNote"]').forEach(el=>{el.value=el.defaultValue;});if(!isClose){A.taskEdit=null;A.taskCopy=null;}}return;}
+    e.preventDefault();e.stopImmediatePropagation();(f.elements.newNote&&taskNotesPending(f)?f.elements.newNote:f.elements.task||f.querySelector('input,textarea'))?.focus();},true);
+  window.addEventListener('beforeunload',e=>{if(taskDirtyForm()){e.preventDefault();e.returnValue='';}});
   const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
@@ -3027,7 +3072,9 @@
       A.taskCopy={copyOf:src.task,task:src.task,description:src.description||'',owner:src.owner||'',subOwner:src.subOwner||'',priority:src.priority||'3',frequency:src.frequency||'One-time',status:((MockAPI.dd('task.status','')||MockAPI.TASK_STATUSES).find(x=>x!=='Done')||'Not started'),dueDate:src.dueDate||'',category:src.category||'',leadId:src.leadId||''};
       A.taskEdit='new';paintAdm();const f=$('#admTaskForm');taskFormFit();f?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});const n=f?.elements.task;if(n){n.focus({preventScroll:true});n.select();}feedback('Copied. Change what you need, then Save task.');return true;}
     if(action==='adm-task-edit'){A.taskEdit=t.dataset.id||null;A.taskCopy=null;paintAdm();if(A.taskEdit){const f=$('#admTaskForm');taskFormFit();f?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});if(A.taskEdit==='new')f?.elements.task.focus({preventScroll:true});}return true;}
-    if(action==='adm-task-del'){const task=MockAPI.getTasks().find(x=>x.id===t.dataset.id);if(task&&confirm(`Delete the task "${task.task}"?`)){const res=await MockAPI.deleteTask(task.id);A.taskEdit=null;paintAdm();feedback(res&&res.ok===false?res.error:'Task deleted.');}return true;}
+    if(action==='adm-task-del'){const task=MockAPI.getTasks().find(x=>x.id===t.dataset.id);if(task&&confirm(`Delete the task "${task.task}"?\n\nIt moves to Recently deleted, where it can be restored for 30 days.`)){const res=await MockAPI.deleteTask(task.id);A.taskEdit=null;A.taskDirty=false;paintAdm();feedback(res&&res.ok===false?res.error:'Task deleted. It can be restored from Recently deleted for 30 days.');}return true;}
+    if(action==='task-trash'){A.taskTrash=!A.taskTrash;paintAdm();return true;}
+    if(action==='task-restore'){t.disabled=true;const res=await MockAPI.restoreTask(t.dataset.id);paintAdm();feedback(res&&res.ok===false?res.error:`Restored "${res.task?.task||'task'}" to the task list.`);return true;}
     if(action==='adm-del-user'){if(confirm('Remove this user from the database?')){const res=await MockAPI.deleteUser(t.dataset.id);paint();if(res&&res.ok===false)feedback(res.error);}return true;}
     if(action==='adm-coll'){A.coll=t.dataset.coll;paint();return true;}
     if(action==='adm-export'){const d=MockAPI.exportAll()[t.dataset.coll]||[];download(`sos-${t.dataset.coll}.csv`,toCSV(d),'text/csv');feedback(`Exported ${d.length} ${t.dataset.coll} records.`);return true;}
@@ -3079,7 +3126,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(e.type==='change'&&e.target.dataset.userRole){const sel=e.target;MockAPI.updateUser(sel.dataset.userRole,{role:sel.value}).then(res=>{if(res&&res.ok===false){paint();feedback(res.error);}else feedback('Role updated.');});return true;}
     return false;}
   async function admSubmit(f){if(f.id==='admCategoryForm'||f.id==='admFieldForm'){const d=Object.fromEntries(new FormData(f)),res=f.id==='admCategoryForm'?await MockAPI.createCategory(d):await MockAPI.createField(d);if(!res||res.ok===false){feedback(res&&res.error||'The database is not connected.');paint();return true;}paint();feedback(f.id==='admCategoryForm'?'Category added.':'Field added.');return true;}
-    if(f.id==='admTaskForm'){const d=Object.fromEntries(new FormData(f));if(!String(d.task||'').trim()){feedback('A task needs a description.');f.elements.task.focus();return true;}
+    if(f.id==='admTaskForm'){clearTimeout(taskAutoTimer);while(f.dataset.saving==='1')await new Promise(r=>setTimeout(r,100));const d=Object.fromEntries(new FormData(f));if(!String(d.task||'').trim()){feedback('A task needs a description.');f.elements.task.focus();return true;}
       d.leadId=d.leadId||'';
       // Running notes go through their own calls so each keeps its own date and time.
       const noteEdits=Object.keys(d).filter(k=>k.startsWith('note:')).map(k=>[k.slice(5),String(d[k]||'').trim()]),newNote=String(d.newNote||'').trim();

@@ -74,6 +74,8 @@ const SCHEMA = [
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
     category TEXT, lead_id TEXT, running_notes TEXT, next_task_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  // Deleted tasks are kept here for 30 days (whole row, running notes included) so they can be restored.
+  `CREATE TABLE IF NOT EXISTS task_trash (id TEXT PRIMARY KEY, task TEXT, data TEXT NOT NULL, deleted_by TEXT, deleted_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
@@ -280,6 +282,15 @@ async function readState(env, request) {
   // Admin Overview and CRM Dashboard layouts (Customize layout), shared by all admins.
   const layouts = {};
   if (isAdmin) { try { const rs = (await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('layout:overview','layout:crmdash')").all()).results || []; rs.forEach(r => { try { layouts[r.key.slice(7)] = JSON.parse(r.value); } catch {} }); } catch {} }
+  // Recently deleted tasks (kept 30 days; older ones are cleared here) and task history from the audit log.
+  let deletedTasks = [], taskAudit = [];
+  if (isAdmin) { try { taskAudit = (await env.DB.prepare("SELECT actor, action, target, old_value, new_value, created_at FROM audit_log WHERE action LIKE 'task.%' ORDER BY id DESC LIMIT 1000").all()).results || []; } catch { taskAudit = []; } }
+  if (isAdmin) { try {
+    const cut = new Date(Date.now() - 30 * 864e5).toISOString();
+    await env.DB.prepare('DELETE FROM task_trash WHERE deleted_at < ?').bind(cut).run();
+    deletedTasks = ((await env.DB.prepare('SELECT id, task, data, deleted_by, deleted_at FROM task_trash ORDER BY deleted_at DESC LIMIT 200').all()).results || [])
+      .map(r => { let d = {}; try { d = JSON.parse(r.data); } catch {} return { id: r.id, task: r.task, status: d.status || '', dueDate: d.due_date || '', owner: d.owner || '', category: d.category || '', deletedBy: r.deleted_by || '', deletedAt: r.deleted_at }; });
+  } catch { deletedTasks = []; } }
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
@@ -321,6 +332,8 @@ async function readState(env, request) {
     dropdowns,
     adminMenu,
     crmLayout,
+    deletedTasks,
+    taskAudit,
     layouts,
     greetings,
     closedPayments,
@@ -407,6 +420,24 @@ export function nextTaskDue(freq, due, today = vegasDay()) {
   let n = nextDue(freq, due);
   for (let i = 0; n && n < today && i < 1000; i++) n = nextDue(freq, n);
   return n;
+}
+/* Task history for the audit log: a short line per changed field. */
+const TASK_HIST = [['task', 'Task'], ['status', 'Status'], ['due_date', 'Due'], ['owner', 'Owner'], ['sub_owner', 'Sub-owner'], ['priority', 'Priority'], ['category', 'Category'], ['frequency', 'Repeats'], ['lead_id', 'Contact'], ['description', 'Description']];
+function taskDiff(a, b) {
+  const o = [], n = [];
+  for (const [k, label] of TASK_HIST) {
+    const x = a ? String(a[k] ?? '') : '', y = b ? String(b[k] ?? '') : '';
+    if (a && x === y) continue;
+    if (!a && !y) continue;
+    if (k === 'description') { if (a) o.push(label + ': ' + (x ? x.slice(0, 120) : '—')); n.push(label + ': ' + (y ? y.slice(0, 120) : '—')); continue; }
+    if (a) o.push(label + ': ' + (x || '—'));
+    n.push(label + ': ' + (y || '—'));
+  }
+  return [o.join(' · '), n.join(' · ')];
+}
+/* One task's history from the audit log (newest first). */
+async function taskHistoryOf(env, id) {
+  try { return (await env.DB.prepare('SELECT actor, action, target, old_value, new_value, created_at FROM audit_log WHERE target LIKE ? ORDER BY id DESC LIMIT 100').bind(String(id) + ' %').all()).results || []; } catch { return []; }
 }
 function taskOut(r) {
   return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), nextTaskId: r.next_task_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
@@ -620,7 +651,7 @@ async function mutate(env, request, body) {
   }
   if (action === 'task.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    const cur = payload.id ? await env.DB.prepare('SELECT priority, status, category FROM tasks WHERE id = ?').bind(String(payload.id)).first() : null;
+    const cur = payload.id ? await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(String(payload.id)).first() : null;
     const lists = await getDropdowns(env);
     const t = cleanTask(payload, lists, cur || {});
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
@@ -632,6 +663,7 @@ async function mutate(env, request, body) {
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
     await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
+    { const [o, n] = taskDiff(cur, row); if (!cur || o || n) await auditLog(env, user.name || user.email, cur ? 'task.edit' : 'task.create', id + ' · ' + String(row.task).slice(0, 120), cur ? o : null, n).catch(() => {}); }
     // Completed a repeating task: make the next one (once — next_task_id remembers it).
     let next = null;
     const done = row.status === 'Done' && (!cur || cur.status !== 'Done');
@@ -644,8 +676,9 @@ async function mutate(env, request, body) {
         env.DB.prepare('UPDATE tasks SET next_task_id = ? WHERE id = ?').bind(nid, id)
       ]);
       next = taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(nid).first());
+      await auditLog(env, 'Repeating task', 'task.create', nid + ' · ' + String(next.task).slice(0, 120), null, 'Next ' + row.frequency.toLowerCase() + ' task after ' + id + ' was done · Due: ' + due).catch(() => {});
     }
-    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first()), next });
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first()), next, history: await taskHistoryOf(env, id) });
   }
   /* QA only: copy assumable-for-review and turnkey-rental rows (taken from Production) into this database, so QA
      can be tested with realistic data. Refused on any other site, so it can never write into Production. */
@@ -731,12 +764,35 @@ async function mutate(env, request, body) {
       else if (notes[i].text !== body) notes[i] = { ...notes[i], text: body, editedAt: now, editedBy: by };
     }
     await env.DB.prepare('UPDATE tasks SET running_notes = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(notes), now, row.id).run();
-    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(row.id).first()) });
+    await auditLog(env, by, action, row.id + ' · ' + String(row.task).slice(0, 120), null, body ? body.slice(0, 200) : 'Note deleted').catch(() => {});
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(row.id).first()), history: await taskHistoryOf(env, row.id) });
   }
   if (action === 'task.delete') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    await env.DB.prepare('DELETE FROM tasks WHERE id = ?').bind(String(payload.id)).run();
+    const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(String(payload.id)).first();
+    if (row) {
+      const now = new Date().toISOString(), by = user.name || user.email || 'Admin';
+      await env.DB.batch([
+        env.DB.prepare('INSERT OR REPLACE INTO task_trash (id, task, data, deleted_by, deleted_at) VALUES (?, ?, ?, ?, ?)').bind(row.id, row.task, JSON.stringify(row), by, now),
+        env.DB.prepare('DELETE FROM tasks WHERE id = ?').bind(row.id)
+      ]);
+      await auditLog(env, by, 'task.delete', row.id + ' · ' + String(row.task).slice(0, 120), taskDiff(null, row)[1], 'Moved to Recently deleted (kept 30 days)').catch(() => {});
+    }
     return json({ ok: true });
+  }
+  /* Recently deleted tasks: restore puts the task back exactly as it was (running notes included). */
+  if (action === 'task.restore') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const t = await env.DB.prepare('SELECT * FROM task_trash WHERE id = ?').bind(String(payload.id || '')).first();
+    if (!t) return json({ ok: false, error: 'That task is no longer in Recently deleted.' }, 404);
+    if (await env.DB.prepare('SELECT id FROM tasks WHERE id = ?').bind(t.id).first()) return json({ ok: false, error: 'That task is already in the task list.' }, 400);
+    const r = JSON.parse(t.data), cols = Object.keys(r).filter(k => /^[a-z_]+$/.test(k));
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO tasks (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map(k => r[k])),
+      env.DB.prepare('DELETE FROM task_trash WHERE id = ?').bind(t.id)
+    ]);
+    await auditLog(env, user.name || user.email, 'task.restore', t.id + ' · ' + String(t.task).slice(0, 120), 'Deleted by ' + (t.deleted_by || '?') + ' on ' + new Date(t.deleted_at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), 'Restored').catch(() => {});
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(t.id).first()), history: await taskHistoryOf(env, t.id) });
   }
   if (action === 'assumable.scan') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
@@ -792,7 +848,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }

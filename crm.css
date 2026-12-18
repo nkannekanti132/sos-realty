@@ -595,3 +595,14 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 
 .br-cc{display:inline-block;padding:2px 8px;border-radius:999px;background:#eef6ee;color:#2f6b3a;font-size:12px;font-weight:600;white-space:nowrap}
 .pc-table .pc-addr{text-align:left;font-weight:500}
+/* Tasks: recently deleted list and history */
+.tk-trash{margin:0 0 14px}
+.tk-trash header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tk-trash header .adm-link{margin-left:auto}
+.tk-history{margin:10px 0;font-size:13.5px}
+.tk-history summary{cursor:pointer;font-weight:600;color:#4a4334}
+.tk-history ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px;max-height:260px;overflow:auto}
+.tk-history li{padding:6px 8px;background:#faf7f0;border-radius:6px}
+.tk-history li small{display:block;color:#6b6457;margin-top:2px}
+.tk-autosave{margin-left:auto;font-size:13px;color:#2f6b3f}
+.tk-autosave.bad{color:#a12a1b}
