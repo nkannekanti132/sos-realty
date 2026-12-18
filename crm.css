@@ -169,9 +169,12 @@
 .adm-table th[aria-sort=ascending] .th-arrow::after{content:"\25B2"}
 .adm-table th[aria-sort=descending] .th-arrow::after{content:"\25BC"}
 .adm-table th[aria-sort=ascending],.adm-table th[aria-sort=descending]{color:#0a1830}
-.adm-table th .col-grip{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:2;touch-action:none}
-.adm-table th .col-grip::after{content:"";position:absolute;top:25%;bottom:25%;left:4px;width:1px;background:#e0d9ca}
-.adm-table th .col-grip:hover::after,.adm-table th .col-grip:focus-visible::after,.adm-table.is-resizing .col-grip::after{top:0;bottom:0;width:2px;left:3px;background:#c9a24e}
+.adm-table th .col-grip{position:absolute;top:0;right:-7px;width:14px;height:100%;cursor:col-resize;z-index:3;touch-action:none}
+.adm-table th .col-grip::after{content:"";position:absolute;top:6px;bottom:6px;left:6px;width:2px;border-radius:2px;background:#d8cfbb}
+.adm-table th .col-grip::before{content:"";position:absolute;top:50%;left:3px;width:8px;height:14px;margin-top:-7px;border-left:2px dotted transparent;border-right:2px dotted transparent}
+.adm-table th:hover .col-grip::before{border-color:#b9ad93}
+.adm-table th .col-grip:hover::after,.adm-table th .col-grip:focus-visible::after,.adm-table.is-resizing .col-grip::after{top:0;bottom:0;width:3px;left:5px;background:#c9a24e}
+.adm-table th .col-grip:hover::before,.adm-table.is-resizing .col-grip::before{border-color:transparent}
 .adm-table th .col-grip:focus-visible{outline:none}
 .adm-table.is-resized{table-layout:fixed}
 .adm-table.is-resized td,.adm-table.is-resized th{overflow:hidden;text-overflow:ellipsis}
@@ -703,3 +706,6 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .rt-view{line-height:1.45}
 .rt-view li{margin:0}
 .rt-bar,.rt-field>span{font-weight:inherit}
+
+/* A resized column wins over the default min/max widths of task cells. */
+.adm-table.is-resized td,.adm-table.is-resized th{min-width:0!important;max-width:none!important}

@@ -3112,7 +3112,7 @@
     if(plan.data.length<1)return;
     const shown=plan.data.filter(l=>!plan.hidden.has(l)).length,open=TBL.colsOpen===key;
     const bar=document.createElement('div');bar.className='tbl-cols';
-    bar.innerHTML=`<span class="tbl-count" aria-live="polite">${tblCountHtml(table,key)}</span><button type="button" class="adm-mini tbl-cols-btn" aria-expanded="${open}">Columns · ${shown} of ${plan.data.length} shown</button><small class="adm-muted">Drag a column heading to move it.</small>
+    bar.innerHTML=`<span class="tbl-count" aria-live="polite">${tblCountHtml(table,key)}</span><button type="button" class="adm-mini tbl-cols-btn" aria-expanded="${open}">Columns · ${shown} of ${plan.data.length} shown</button><small class="adm-muted">Drag a column heading to move it. Drag the line at its right edge to make it wider or narrower (double-click the line to reset).</small>
       ${open?`<div class="tbl-cols-pop" role="group" aria-label="Choose columns"><ul>${plan.data.map((l,i)=>`<li><label><input type="checkbox" data-col="${esc(l)}" ${plan.hidden.has(l)?'':'checked'}> ${esc(l)}</label><span><button type="button" class="adm-mini" data-move="-1" data-col="${esc(l)}" ${i?'':'disabled'} aria-label="Move ${esc(l)} left">↑</button><button type="button" class="adm-mini" data-move="1" data-col="${esc(l)}" ${i<plan.data.length-1?'':'disabled'} aria-label="Move ${esc(l)} right">↓</button></span></li>`).join('')}</ul>
         <div class="tbl-cols-foot"><button type="button" class="adm-link" data-cols="all">Show all</button><button type="button" class="adm-link" data-cols="ten">First 10</button><button type="button" class="adm-link" data-cols="reset">Reset order and columns</button></div></div>`:''}`;
     host.parentNode.insertBefore(bar,host);
