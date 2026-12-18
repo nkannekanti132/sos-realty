@@ -2226,7 +2226,7 @@
     for(const [k,r] of old){const c=cur.get(k);if(!c)out.deleted.push({k,r});else{const cols=t.columns.filter(x=>!/^(updated_at|last_seen|last_activity)$/.test(x)&&!bkSame(r[x],c[x]));if(cols.length)out.changed.push({k,r,c,cols});else out.same++;}}
     for(const [k,c] of cur)if(!old.has(k))out.added.push({k,c});return out;}
   function admBackups(){const b=BK();if(!b.list){bkLoadList();}const L=b.list||{},items=L.items||[];
-    const steps=`<ol class="bk-steps"><li>Sign in to <b>dash.cloudflare.com</b> and open <b>R2 Object Storage</b> (first time: accept the R2 terms; the free allowance is 10 GB).</li><li>Click <b>Create bucket</b>, name it <code>sos-realty-backups</code>, and create it. Make a second one named <code>sos-realty-qa-backups</code> for the QA site.</li><li>Tell me when they exist. I connect them to the site; the first daily copy is saved the next morning, and you can save one right away from here.</li></ol>`;
+    const steps=`<ol class="bk-steps"><li>Sign in to <b>dash.cloudflare.com</b> and open <b>R2 Object Storage</b> (first time: accept the R2 terms; the free allowance is 10 GB).</li><li>Click <b>Create bucket</b>, name it <code>cherish-realty-backups</code>, and create it. Make a second one named <code>cherish-realty-qa-backups</code> for the QA site.</li><li>Tell me when they exist. I connect them to the site; the first daily copy is saved the next morning, and you can save one right away from here.</li></ol>`;
     const diff=bkDiff(),t=b.file&&b.table?b.file.tables[b.table]:null;
     const list=diff?(b.show==='deleted'?diff.deleted:b.show==='changed'?diff.changed:diff.added):[];
     const q=b.q.toLowerCase(),shown=list.filter(x=>!q||(x.k+' '+bkLabel(x.r||x.c)).toLowerCase().includes(q)).slice(0,300);

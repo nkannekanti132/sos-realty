@@ -37,6 +37,10 @@
       "database_id": "4159729c-fd52-4742-9101-03ad6431b3c6"
     }
   ],
+  // Daily backups and the copies saved before big changes (see backups.js). Kept 90 days.
+  "r2_buckets": [
+    { "binding": "BACKUPS", "bucket_name": "cherish-realty-backups" }
+  ],
   // Branch preview builds use the live database too. Edits made while testing a preview change real data.
   // Previews do not inherit top-level bindings or vars, so send_email and vars must be declared here too.
   "previews": {
@@ -89,6 +93,10 @@
           "binding": "DB",
           "database_name": "sos-realty-qa"
         }
+      ],
+      // QA backups go to their own bucket, never the production one.
+      "r2_buckets": [
+        { "binding": "BACKUPS", "bucket_name": "cherish-realty-qa-backups" }
       ]
     }
   }
