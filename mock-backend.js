@@ -179,6 +179,10 @@
     async resetListing(id){const h=homeById(id);if(!h)return {ok:false,error:'That listing is not in the admin list.'};if(!remote.on)return offline;const res=await DataPorts.db.assumable.reset(h.listingKey);if(!res||res.ok===false){await pull();return res||offline;}rebuild();return {ok:true};},
     isEdited(id){const h=homeById(id);return h?DataPorts.db.assumable.isEdited(h.listingKey):false;},
     getLeads(){return remote.on?remote.leads:[];},
+    /* Duplicate contacts: merge into one, or remember that a group is not a duplicate. */
+    getNotDuplicates(){return (DataPorts.remoteState&&DataPorts.remoteState.crm&&DataPorts.remoteState.crm.notDuplicates)||[];},
+    async mergeLeads(keep,remove,opts={}){if(!remote.on)return offline;const res=await mutate('lead.merge',{keep,remove});if(opts.pull!==false||!res||res.ok===false)await pull();return res;},
+    async notDuplicate(ids,undo){if(!remote.on)return offline;const res=await mutate('lead.notdup',{ids,undo:!!undo});await pull();return res;},
     /* ---------- Assumable review, configuration and automation ---------- */
     isAdminSession(){return remote.on&&remote.session?.role==='admin';},
     getReview(){return this.isAdminSession()?remote.review:[];},

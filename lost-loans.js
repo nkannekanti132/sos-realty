@@ -1,4 +1,4 @@
-import { nextLeadId } from './crm.js';
+import { nextLeadId, findLeadByName } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { LOAN_TYPES, LOAN_PURPOSES, OCCUPANCY_TYPES, HOUSE_STRUCTURES, RATE_TYPES, buydownRates, fixBuydown, check } from './closed-loans.js';
 import { getDropdowns } from './dropdowns.js';
@@ -115,6 +115,7 @@ export async function lostLoansAction(env, ctx, action, payload) {
   if (c.error) return json({ ok: false, error: c.error }, 400);
   const r = c.row, stmts = [];
   let leadId = text(d.leadId, 60);
+  if (!leadId) leadId = (await findLeadByName(env, text(d.firstName, 60), text(d.lastName, 80))) || '';
   if (leadId) {
     const lead = await env.DB.prepare('SELECT id, status FROM leads WHERE id = ?').bind(leadId).first();
     if (!lead) return json({ ok: false, error: 'That contact no longer exists. Pick another contact.' }, 400);

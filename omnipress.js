@@ -2143,7 +2143,7 @@
     return ls.sort(by[A.crmSort]||by.activity);}
 
   function crmNav(){const n=crmAll().filter(l=>!l.archived).length;
-    return `<div class="crm-top"><div class="crm-nav" role="tablist" aria-label="CRM views">${[['dashboard','Dashboard'],['list',`Contacts <b>${n}</b>`],['pipeline','Pipeline']].map(([v,l])=>`<button type="button" role="tab" aria-selected="${!C.lead&&C.view===v}" class="${!C.lead&&C.view===v?'on':''}" data-action="crm-view" data-view="${v}">${l}</button>`).join('')}</div>
+    return `<div class="crm-top"><div class="crm-nav" role="tablist" aria-label="CRM views">${[['dashboard','Dashboard'],['list',`Contacts <b>${n}</b>`],['pipeline','Pipeline'],...(crmDupGroups().length||C.view==='dups'?[['dups',`Possible duplicates <b class="${crmDupGroups().length?'warn':''}">${crmDupGroups().length}</b>`]]:[])].map(([v,l])=>`<button type="button" role="tab" aria-selected="${!C.lead&&C.view===v}" class="${!C.lead&&C.view===v?'on':''}" data-action="crm-view" data-view="${v}">${l}</button>`).join('')}</div>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="crm-add">+ Add contact</button><button type="button" class="adm-mini ghost" data-action="crm-import">Import</button><button type="button" class="adm-mini ghost" data-action="adm-export" data-coll="leads">Export CSV</button><button type="button" class="adm-link danger crm-wipe-btn" data-action="crm-wipe">Delete all contacts</button></div></div>
       ${C.wipe?crmWipePanel():''}${C.add?crmAddForm():''}${C.imports?crmImportPanel():''}`;}
   /* Delete all contacts: shows what will go, then needs DELETE typed to do it. */
@@ -2210,6 +2210,45 @@
         ${rfCrmPanel()}
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
+
+  /* ---------- Possible duplicates ----------
+     Contacts with the same first word of the first name and last word of the last name. Groups marked
+     "Not a duplicate" stay hidden until another contact with that name appears. */
+  const crmWords=x=>String(x||'').toLowerCase().normalize('NFKD').replace(/[^a-z ]/g,' ').trim().split(/\s+/).filter(Boolean);
+  const crmNameKey=l=>{const f=crmWords(l.firstName),la=crmWords(l.lastName);return f.length&&la.length?f[0]+'|'+la[la.length-1]:'';};
+  const crmEdit=(a,b)=>{if(Math.abs(a.length-b.length)>2)return 9;const d=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t;}}return d[b.length];};
+  const crmLeadNum=id=>/^L-\d+$/.test(id)?+id.slice(2):1e9;
+  let crmDupCache=null;
+  function crmDupGroups(){const leads=crmAll(),loans=MockAPI.getClosedLoans(),homes=MockAPI.getClosed(),tasks=MockAPI.getTasks(),nd=MockAPI.getNotDuplicates();
+    if(crmDupCache&&crmDupCache.src[0]===leads&&crmDupCache.src[1]===loans&&crmDupCache.src[2]===homes&&crmDupCache.src[3]===nd&&crmDupCache.src[4]===tasks)return crmDupCache.out;
+    const g={};leads.filter(l=>!l.archived).forEach(l=>{const k=crmNameKey(l);if(k)(g[k]=g[k]||[]).push(l);});const skip=new Set(nd);
+    const out=Object.values(g).filter(v=>v.length>1).map(v=>{
+      const recs=v.map(l=>({l,loans:loans.filter(r=>r.leadId===l.id).map(r=>r.id),homes:homes.filter(r=>r.leadId===l.id).map(r=>r.id),tasks:tasks.filter(t=>t.leadId===l.id).length,
+        mid:(()=>{const w=crmWords([l.firstName,l.middleName,l.lastName].join(' ')).filter(x=>x!=='and');return w.slice(1,-1).filter(x=>x!==w[w.length-1]);})()}));
+      // Suggested keeper: has an email or phone, then the oldest ID.
+      recs.sort((a,b)=>(!!(b.l.email||b.l.phone))-(!!(a.l.email||a.l.phone))||crmLeadNum(a.l.id)-crmLeadNum(b.l.id));
+      const why=[];const mids=recs.map(r=>r.mid).filter(m=>m.length);
+      for(let i=0;i<mids.length;i++)for(let j=i+1;j<mids.length;j++)if(!mids[i].some(a=>mids[j].some(b=>crmEdit(a,b)<=2))&&!why.length)why.push('Middle names differ');
+      const em=recs.map(r=>String(r.l.email||'').toLowerCase()).filter(Boolean),ph=recs.map(r=>String(r.l.phone||'').replace(/\D/g,'').slice(-10)).filter(Boolean);
+      if(new Set(em).size>1&&new Set(ph).size>1)why.push('Different email and phone');
+      const ids=v.map(l=>l.id).sort();return {key:ids.join(','),ids,recs,why,name:[recs[0].l.firstName,recs[0].l.lastName].join(' ')};
+    }).filter(x=>!skip.has(x.key)).sort((a,b)=>(a.why.length-b.why.length)||a.name.localeCompare(b.name));
+    crmDupCache={src:[leads,loans,homes,nd,tasks],out};return out;}
+  function crmDups(){const gs=crmDupGroups(),ok=gs.filter(x=>!x.why.length),C2=C.dup||(C.dup={keep:{},busy:null});
+    const rec=(x,r)=>{const l=r.l,keep=(C2.keep[x.key]||x.recs[0].l.id)===l.id;
+      return `<tr class="${keep?'keep':''}"><td><label class="crm-dup-keep"><input type="radio" name="keep-${esc(x.key)}" data-dup-keep="${esc(x.key)}" value="${esc(l.id)}" ${keep?'checked':''}> ${keep?'<b>Keep</b>':'Merge in'}</label></td>
+        <td><button type="button" class="crm-name" data-action="crm-open" data-id="${esc(l.id)}">${esc(l.id)}</button></td><td>${esc([l.firstName,l.middleName,l.lastName].filter(Boolean).join(' ').replace(/\s+/g,' '))}</td>
+        <td>${l.email?esc(l.email):'<span class="adm-muted">—</span>'}</td><td>${l.phone?esc(l.phone):'<span class="adm-muted">—</span>'}</td><td>${esc(l.status)}</td><td>${l.contactType==='Client'?'<span class="crm-reg crm-client">Client</span>':'Lead'}</td>
+        <td>${[...r.loans,...r.homes].map(esc).join(', ')||'<span class="adm-muted">—</span>'}</td><td>${r.tasks||'<span class="adm-muted">0</span>'}</td><td>${esc(String(l.source||'—').replace(/-/g,' '))}</td><td>${esc(crmDate(l.submittedAt))}</td></tr>`;};
+    return `<section class="crm-panel crm-dups-head"><header><h3>Possible duplicates</h3><span class="adm-muted">${gs.length} group${gs.length===1?'':'s'} with the same first and last name</span></header>
+      <p>Merging keeps one contact (its ID does not change) and moves the closed homes and loans, tasks, notes, refi tracking and spouse links from the others onto it. Blank details are filled from the others; a different email or phone is saved as a note. Then the other contacts are deleted. A contact that ends up with a closing becomes a Client.</p>
+      ${C2.busy?`<p class="crm-dup-busy" role="status">${esc(C2.busy)}</p>`:ok.length?`<button type="button" class="adm-mini" data-action="crm-dup-all">Merge all ${ok.length} suggested group${ok.length===1?'':'s'}</button> <span class="adm-muted">${gs.length-ok.length?`${gs.length-ok.length} flagged group${gs.length-ok.length===1?' is':'s are'} left for you to check one at a time.`:''}</span>`:''}
+      ${C2.result?`<p class="crm-dup-done">${esc(C2.result)}</p>`:''}</section>
+      ${gs.map(x=>`<section class="crm-panel crm-dup ${x.why.length?'flag':''}"><header><h3>${esc(x.name)}</h3><span class="adm-muted">${x.recs.length} contacts</span>${x.why.map(w=>`<span class="crm-dup-why">${esc(w)}: check before merging</span>`).join('')}
+        <span class="crm-dup-acts"><button type="button" class="adm-mini" data-action="crm-dup-merge" data-key="${esc(x.key)}" ${C2.busy?'disabled':''}>Merge into ${esc(C2.keep[x.key]||x.recs[0].l.id)}</button><button type="button" class="adm-mini ghost" data-action="crm-dup-not" data-key="${esc(x.key)}" ${C2.busy?'disabled':''}>Not a duplicate</button></span></header>
+        <div class="adm-table-wrap"><table class="adm-table crm-dup-table" data-noenh="1"><thead><tr><th></th><th>ID</th><th>Name</th><th>Email</th><th>Phone</th><th>Stage</th><th>Lead / Client</th><th>Closings</th><th>Tasks</th><th>Source</th><th>Added</th></tr></thead><tbody>${x.recs.map(r=>rec(x,r)).join('')}</tbody></table></div></section>`).join('')||'<p class="crm-empty">No possible duplicates. Every contact has a different first and last name.</p>'}
+      ${MockAPI.getNotDuplicates().length?`<p class="adm-foot">${MockAPI.getNotDuplicates().length} group${MockAPI.getNotDuplicates().length===1?' is':'s are'} marked Not a duplicate. <button type="button" class="adm-link" data-action="crm-dup-unhide">Show them again</button></p>`:''}`;}
+  async function crmDupMerge(x,opts){const keep=(C.dup.keep[x.key]||x.recs[0].l.id),remove=x.ids.filter(id=>id!==keep);return MockAPI.mergeLeads(keep,remove,opts);}
 
   /* ---------- Contacts list: insights ----------
      Counted over the contacts the other filters show; click one to narrow the list to it, click again to undo. */
@@ -2430,7 +2469,7 @@
       const r=over.getBoundingClientRect(),after=e.clientY>r.bottom-r.height/3||(e.clientY>=r.top+r.height/3&&e.clientX>r.left+r.width/2);board.insertBefore(drag,after?over.nextElementSibling:over);});
     board.addEventListener('dragend',async()=>{if(!drag)return;drag.classList.remove('w-dragging');drag=null;await save();paintBoard();});}
   function admLeads(){if(MockAPI.getLeads()==null||DataPorts.mode!=='database')return `<p class="crm-empty big">The CRM needs the database. Start the site with the local server and sign in as an admin.</p>`;
-    return crmNav()+(C.lead?crmLeadPage():C.view==='pipeline'?crmPipeline():C.view==='list'?crmList():`<div class="w-screen" data-screen="crmdash">${crmDashboard()}</div>`);}
+    return crmNav()+(C.lead?crmLeadPage():C.view==='pipeline'?crmPipeline():C.view==='dups'?crmDups():C.view==='list'?crmList():`<div class="w-screen" data-screen="crmdash">${crmDashboard()}</div>`);}
 
   async function crmLoad(id,{quiet=false}={}){C.lead=id;if(!quiet){C.data=null;C.loading=true;paintAdm();}const res=await MockAPI.leadDetail(id);C.loading=false;if(C.lead!==id)return;C.data=res&&res.ok!==false?res:null;if(!C.data&&res&&res.error)feedback(res.error);paintAdm();}
   const crmDone=(res,msg)=>{feedback(res&&res.ok===false?res.error:msg);return !(res&&res.ok===false);};
@@ -2438,6 +2477,16 @@
   async function crmDo(action,t){const id=t.dataset.id;
     if(action==='crm-view'){C.view=t.dataset.view;C.lead=null;C.data=null;if(t.dataset.sort)A.crmSort=t.dataset.sort;paintAdm();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     if(action==='crm-filter'){Object.assign(A,{crmIns:t.dataset.ins||'',crmTxn:'',crmQ:'',crmKind:t.dataset.kind||'',crmStage:t.dataset.stage||'',crmType:'',crmSrc:t.dataset.src||'',crmTag:'',crmHeat:t.dataset.heat||'',crmOwner:'',crmShow:'active'});C.star=false;C.view='list';C.lead=null;paintAdm();return true;}
+    if(action==='crm-dup-merge'){const x=crmDupGroups().find(g=>g.key===t.dataset.key);if(!x)return true;const keep=C.dup.keep[x.key]||x.recs[0].l.id;
+      if(!confirm(`Merge ${x.ids.filter(i=>i!==keep).join(', ')} into ${keep}? The other contact${x.ids.length>2?'s are':' is'} deleted after everything is moved to ${keep}.`))return true;
+      C.dup.busy=`Merging into ${keep}…`;paintAdm();const res=await crmDupMerge(x);C.dup.busy=null;delete C.dup.keep[x.key];
+      C.dup.result=res&&res.ok?`Merged ${res.removed.join(', ')} into ${res.keep}.${res.notes&&res.notes.length?' Saved as a note: '+res.notes.join('; ')+'.':''}`:'';feedback(res&&res.ok?C.dup.result:(res&&res.error)||'The merge did not go through.');paintAdm();return true;}
+    if(action==='crm-dup-all'){const list=crmDupGroups().filter(g=>!g.why.length);if(!list.length)return true;
+      if(!confirm(`Merge ${list.length} groups? In each group the contact marked Keep stays and the others (${list.reduce((n,g)=>n+g.ids.length-1,0)} contacts) are deleted after their closings, tasks and notes move to it. Flagged groups are skipped.`))return true;
+      let done=0,removed=0;const fails=[];for(const x of list){C.dup.busy=`Merging ${done+1} of ${list.length}: ${x.name}…`;paintAdm();const res=await crmDupMerge(x,{pull:false});done++;if(res&&res.ok)removed+=res.removed.length;else fails.push(`${x.name}: ${res&&res.error||'failed'}`);}
+      await MockAPI.refresh();C.dup.busy=null;C.dup.keep={};C.dup.result=`Merged ${list.length-fails.length} groups; ${removed} duplicate contacts removed.${fails.length?' Not merged: '+fails.join('; '):''}`;feedback(C.dup.result);paintAdm();return true;}
+    if(action==='crm-dup-not'){const x=crmDupGroups().find(g=>g.key===t.dataset.key);if(!x)return true;const res=await MockAPI.notDuplicate(x.ids);feedback(res&&res.ok?`${x.name}: marked as not a duplicate.`:(res&&res.error)||'Not saved.');paintAdm();return true;}
+    if(action==='crm-dup-unhide'){for(const k of MockAPI.getNotDuplicates())await MockAPI.notDuplicate(k.split(','),true);paintAdm();return true;}
     if(action==='crm-insight'){A.crmIns=A.crmIns===t.dataset.ins?'':t.dataset.ins;C.sel.clear?.();paintAdm();return true;}
     if(action==='crm-insight-toggle'){A.crmInsHide=!A.crmInsHide;try{localStorage.setItem('crmInsHide',A.crmInsHide?'1':'');}catch{}paintAdm();return true;}
     if(action==='crm-stagebar'){A.crmStage=A.crmStage===t.dataset.stage?'':t.dataset.stage;paintAdm();return true;}
@@ -2823,6 +2872,7 @@
   document.addEventListener('drop',e=>{const it=e.target.closest&&e.target.closest('.adm-arr-item');if(!it||navDragFrom==null)return;e.preventDefault();const r=it.getBoundingClientRect(),after=e.clientY>r.top+r.height/2,items=navCurrent();
     let to=+it.dataset.navI+(after?1:0);const [m]=items.splice(navDragFrom,1);if(navDragFrom<to)to--;items.splice(to,0,m);navDragFrom=null;navSave(items);paint();});
   document.addEventListener('dragend',()=>{navDragFrom=null;$$('.adm-arr-item').forEach(x=>x.classList.remove('dragging','drop-before','drop-after'));});
+  document.addEventListener('change',e=>{const k=e.target.closest&&e.target.closest('[data-dup-keep]');if(!k)return;(C.dup||(C.dup={keep:{}})).keep[k.dataset.dupKeep]=k.value;paintAdm();});
   document.addEventListener('change',e=>{const h=e.target.closest&&e.target.closest('[data-nav-h]');if(!h)return;const items=navCurrent(),i=+h.dataset.navH,v=h.value.replace(/\s+/g,' ').trim();if(!v){items.splice(i,1);}else items[i]='h:'+v.slice(0,40);navSave(items);paint();});
   function adminView(){const u=MockAPI.currentUser();if(!u)return authView('The admin dashboard needs an admin sign-in. Use the admin account below.');
     if(u.role!=='admin')return `<section class="acct"><div class="adm-denied"><h1>Admins only.</h1><p>You are signed in as ${esc(u.email)}, which is a buyer account.</p><button class="studio-btn" data-action="sign-out">Sign out and switch account</button></div></section>`;
@@ -3076,7 +3126,7 @@
     document.body.appendChild(el);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFresh>10000)freshen();});
   setInterval(()=>{if(Date.now()-lastFresh>=60000)freshen();},15000);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
