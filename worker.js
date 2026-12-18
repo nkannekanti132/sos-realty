@@ -653,7 +653,27 @@ async function mutate(env, request, body) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const cur = payload.id ? await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(String(payload.id)).first() : null;
     const lists = await getDropdowns(env);
-    const t = cleanTask(payload, lists, cur || {});
+    /* Two laptops on one task: the page sends only the fields it changed (fields) and the values it started from
+       (orig). Other fields keep what is in the database now, so a change made elsewhere is not overwritten. If the
+       same field was changed elsewhere since this page loaded it, nothing is saved and the latest task comes back. */
+    let input = payload;
+    if (cur && Array.isArray(payload.fields)) {
+      const COL = { task: 'task', description: 'description', owner: 'owner', subOwner: 'sub_owner', priority: 'priority', frequency: 'frequency', status: 'status', dueDate: 'due_date', category: 'category', leadId: 'lead_id' };
+      const LABEL = { task: 'Task', description: 'Description', owner: 'Owner', subOwner: 'Sub-owner', priority: 'Priority', frequency: 'Repeats', status: 'Status', dueDate: 'Due date', category: 'Category', leadId: 'Contact' };
+      const norm = v => String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim();
+      const fields = payload.fields.filter(k => COL[k]), orig = payload.orig || {};
+      const clash = fields.filter(k => norm(cur[COL[k]]) !== norm(orig[k]) && norm(cur[COL[k]]) !== norm(payload[k]));
+      if (clash.length) {
+        const last = await env.DB.prepare("SELECT actor, created_at FROM audit_log WHERE target LIKE ? AND action IN ('task.edit','task.create') ORDER BY id DESC LIMIT 1").bind(cur.id + ' %').first().catch(() => null);
+        const when = last ? new Date(last.created_at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+        return json({ ok: false, conflict: true, fields: clash.map(k => LABEL[k]),
+          error: `${clash.map(k => LABEL[k]).join(', ')} ${clash.length === 1 ? 'was' : 'were'} changed ${last ? 'by ' + last.actor + ' on ' + when : 'on another device'} after this page opened the task, so your change to ${clash.length === 1 ? 'it' : 'them'} was not saved. The latest version is shown now.`,
+          task: taskOut(cur) }, 409);
+      }
+      input = { id: cur.id };
+      for (const [k, c] of Object.entries(COL)) input[k] = fields.includes(k) ? payload[k] : cur[c];
+    }
+    const t = cleanTask(input, lists, cur || {});
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
     // Repeating tasks always have a due date, and their name ends with that date's period.
     const repeats = t.frequency !== 'One-time';
@@ -661,7 +681,7 @@ async function mutate(env, request, body) {
     t.task = taskWithPeriod(t.task, t.frequency, repeats ? t.dueDate : '').slice(0, 500);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
+    await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, input.leadId ? String(input.leadId) : null, now, now, t.description || null, 'description' in input ? 1 : 0, 'leadId' in input ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
     { const [o, n] = taskDiff(cur, row); if (!cur || o || n) await auditLog(env, user.name || user.email, cur ? 'task.edit' : 'task.create', id + ' · ' + String(row.task).slice(0, 120), cur ? o : null, n).catch(() => {}); }
     // Completed a repeating task: make the next one (once — next_task_id remembers it).

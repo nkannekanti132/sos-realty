@@ -107,7 +107,7 @@
   const remote={on:false,users:null,leads:null,favorites:null,searches:null,alerts:null,events:null,tasks:[],session:null,review:[],flags:[],gmail:null,autoErrors:[],audit:[],dnc:[]};
   /* Assumable review, feature flags, Gmail status and automation errors. The Worker sends the full set only to an admin session. */
   const takeAutomation=s=>{remote.review=s.assumable_review||[];remote.flags=s.flags||[];remote.gmail=s.gmail||null;remote.autoErrors=s.automation_errors||[];remote.audit=s.audit_log||[];remote.dnc=s.do_not_contact||[];remote.feed=s.feed||null;remote.greetings=s.greetings||null;remote.payments=s.closedPayments||[];remote.loanPays=s.loanPayments||[];remote.rentals=s.rentals||[];remote.rentalScan=s.rentalScan||null;remote.siteMenu=s.siteMenu||null;remote.investor=s.investor||null;remote.teasers=s.investorTeasers||null;remote.agreements=s.investorAgreements||[];};
-  const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));return (!r.ok||data.ok===false)?{ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
+  const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));return (!r.ok||data.ok===false)?{...(data&&typeof data==='object'?data:{}),ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
   /* Dropdown lists from Admin → Dropdowns (admins only; others keep the built-in lists). The older list names
      (MockAPI.LOAN_TYPES …) are kept in step so every form and filter uses the maintained lists. */
   const DD_PROPS={'task.priority':'TASK_PRIORITIES','task.status':'TASK_STATUSES','task.category':'TASK_CATEGORIES','task.owner':'TASK_OWNERS',
@@ -228,6 +228,10 @@
     async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});await pull();return res;},
     /* Recently deleted tasks (30 days) and restoring one. */
     getDeletedTasks(){return this.isAdminSession()?(remote.deletedTasks||[]):[];},
+    /* Save only what changed on an existing task (with the values this page started from), so a change made on
+       another device to other fields is kept. A clash on the same field comes back as {conflict:true}. */
+    async patchTask(task,changes){const keys=Object.keys(changes).filter(k=>String(changes[k]??'')!==String(task[k]??''));if(!task||!task.id||!keys.length)return {ok:true,task,unchanged:true};
+      return this.saveTask({id:task.id,...Object.fromEntries(keys.map(k=>[k,changes[k]])),fields:keys,orig:Object.fromEntries(keys.map(k=>[k,task[k]??'']))});},
     getTaskAudit(){return this.isAdminSession()?(remote.taskAudit||[]):[];},
     mergeTaskHistory(id,h){if(!id||!Array.isArray(h))return;remote.taskAudit=[...h,...(remote.taskAudit||[]).filter(x=>!String(x.target||'').startsWith(id+' '))];},
     async restoreTask(id){if(!remote.on)return offline;const res=await mutate('task.restore',{id});await pull();return res;},

@@ -2431,7 +2431,12 @@
       C.wipe={done:res};C.lead=null;C.sel=new Set();feedback(`${res.deleted} contact${res.deleted===1?'':'s'} deleted.`);paintAdm();return;}
     if(f.id==='crmAddForm'){const res=await MockAPI.createLead({...d,tags:d.tags});if(res&&res.duplicateId){C.dupe=res.duplicateId;C.draft=d;paintAdm();$('#crmAddForm [name=email]')?.focus();return;}if(crmDone(res,'Contact added.')){C.add=false;C.dupe=null;C.draft={};crmLoad(res.id);}else{C.draft=d;}return;}
     if(f.id==='crmNoteForm'){const res=await MockAPI.addNote(C.lead,{kind:C.kind,body:d.body,outcome:d.outcome||'',nextFollowUp:d.nextFollowUp||''});if(crmDone(res,'Logged.'))crmLoad(C.lead,{quiet:true});return;}
-    if(f.id==='crmDetailsForm'){const res=await MockAPI.updateLead(C.lead,{firstName:d.firstName,middleName:d.middleName||'',lastName:d.lastName,spouseId:d.spouseId||'',dateOfBirth:d.dateOfBirth||'',referredBy:d.referredBy||'',creditScore:d.creditScore||'',creditScoreDate:d.creditScoreDate||'',email:d.email,phone:d.phone,type:d.type,transactionType:d.transactionType||'',assignedTo:d.assignedTo,nextFollowUp:d.nextFollowUp||null,tags:d.tags});if(crmDone(res,'Details saved.'))crmLoad(C.lead,{quiet:true});return;}
+    if(f.id==='crmDetailsForm'){const all={firstName:d.firstName,middleName:d.middleName||'',lastName:d.lastName,spouseId:d.spouseId||'',dateOfBirth:d.dateOfBirth||'',referredBy:d.referredBy||'',creditScore:d.creditScore||'',creditScoreDate:d.creditScoreDate||'',email:d.email,phone:d.phone,type:d.type,transactionType:d.transactionType||'',assignedTo:d.assignedTo,nextFollowUp:d.nextFollowUp||null,tags:d.tags};
+      // Send only what changed here, so edits made to other fields on another device are kept.
+      const was=crmAll().find(x=>x.id===C.lead)||{},same=(a,b)=>String(Array.isArray(a)?a.join(','):a??'').trim()===String(Array.isArray(b)?b.join(','):b??'').trim();
+      const patch=f.dataset.orig?Object.fromEntries(Object.entries(all).filter(([k,v])=>!same(v,JSON.parse(f.dataset.orig)[k]))):all;
+      if(!Object.keys(patch).length){feedback('No changes to save.');return;}
+      const res=await MockAPI.updateLead(C.lead,patch);if(crmDone(res,'Details saved.'))crmLoad(C.lead,{quiet:true});return;}
     if(f.id==='crmProfileForm'){const res=await MockAPI.updateLead(C.lead,{profile:d});if(crmDone(res,'Saved.'))crmLoad(C.lead,{quiet:true});return;}
     if(f.id==='crmTaskForm'){const l=C.data?.lead;const res=await MockAPI.saveTask({task:d.task,dueDate:d.dueDate,owner:d.owner,priority:'2',category:'Homes',leadId:C.lead});if(crmDone(res,'Task added.'))crmLoad(C.lead,{quiet:true});return;}}
 
@@ -2442,7 +2447,7 @@
     if(el.matches('[data-crm-txn]')){if(e.type!=='change')return true;const id=el.dataset.crmTxn,v=el.value;el.disabled=true;
       MockAPI.updateLead(id,{transactionType:v}).then(res=>{el.disabled=false;el.classList.toggle('empty',!v);if(res&&res.ok===false){feedback(res.error||'Not saved.');paintAdm();}else feedback(v?`Transaction type set to ${v}.`:'Transaction type cleared.');});return true;}
     if(el.matches('[data-crm-bulk]')){if(e.type!=='change'||!el.value)return true;const k=el.dataset.crmBulk,v=el.value==='__none'?'':el.value;MockAPI.bulkLeads(C.sel,{[k]:v}).then(res=>{crmDone(res,`Updated ${C.sel.size} contacts.`);paintAdm();});return true;}
-    if(el.matches('[data-crm-task]')){if(e.type!=='change')return true;const task=MockAPI.getTasks().find(x=>x.id===el.dataset.crmTask)||C.data?.tasks.find(x=>x.id===el.dataset.crmTask);if(task)MockAPI.saveTask({...task,status:el.checked?'Done':'Not started',leadId:C.lead}).then(res=>{crmDone(res,el.checked?'Task done.':'Task reopened.');crmLoad(C.lead,{quiet:true});});return true;}
+    if(el.matches('[data-crm-task]')){if(e.type!=='change')return true;const task=MockAPI.getTasks().find(x=>x.id===el.dataset.crmTask)||C.data?.tasks.find(x=>x.id===el.dataset.crmTask);if(task)MockAPI.patchTask(task,{status:el.checked?'Done':'Not started'}).then(res=>{crmDone(res,el.checked?'Task done.':'Task reopened.');crmLoad(C.lead,{quiet:true});});return true;}
     if(el.id==='crmImportFile'){if(e.type!=='change')return true;const file=el.files&&el.files[0];el.value='';crmImport(file);return true;}
     if(e.type==='change'&&el.dataset.lead&&C.lead===el.dataset.lead){MockAPI.setLeadStatus(el.dataset.lead,el.value);feedback('Stage updated.');setTimeout(()=>crmLoad(C.lead,{quiet:true}),400);return true;}
     return false;}
@@ -2971,12 +2976,21 @@
     f.dataset.dirty='1';taskAutoState(f,'');clearTimeout(taskAutoTimer);taskAutoTimer=setTimeout(()=>taskAutoSave(f),3000);};
   document.addEventListener('input',taskMark,true);document.addEventListener('change',taskMark,true);
   function taskAutoState(f,msg,bad){let el=f.querySelector('.tk-autosave');if(!el){el=document.createElement('span');el.className='tk-autosave';el.setAttribute('aria-live','polite');f.querySelector('.adm-edit-actions')?.appendChild(el);}el.textContent=msg;el.classList.toggle('bad',!!bad);}
+  const TASK_KEYS=['task','description','owner','subOwner','priority','frequency','status','dueDate','category','leadId'];
+  const taskFormVals=f=>{const d=Object.fromEntries(new FormData(f));d.leadId=d.leadId||'';return Object.fromEntries(TASK_KEYS.filter(k=>k in d||k==='leadId').map(k=>[k,d[k]??'']));};
+  /* What to send for an existing task: only the fields changed since the form opened (or last saved). */
+  function taskPayload(f){const now=taskFormVals(f);if(!f.dataset.id)return now;let orig={};try{orig=JSON.parse(f.dataset.orig||'{}');}catch{}
+    const fields=Object.keys(now).filter(k=>String(now[k]??'').trim()!==String(orig[k]??'').trim());
+    return {id:f.dataset.id,...Object.fromEntries(fields.map(k=>[k,now[k]])),fields,orig:Object.fromEntries(fields.map(k=>[k,orig[k]??'']))};}
+  async function taskConflict(f,res){feedback(res.error);clearTimeout(taskAutoTimer);if(f)f.dataset.dirty='';await MockAPI.refresh?.();A.taskEdit=res.task?.id||A.taskEdit;paintAdm();}
   async function taskAutoSave(f){if(!f.isConnected||f.dataset.dirty!=='1'||f.dataset.saving==='1')return;
-    const d=Object.fromEntries(new FormData(f));if(!String(d.task||'').trim()){taskAutoState(f,'Type a task name to save it.');return;}
-    Object.keys(d).forEach(k=>{if(k.startsWith('note:')||k==='newNote')delete d[k];});d.leadId=d.leadId||'';
+    const d=taskFormVals(f);if(!String(d.task||'').trim()){taskAutoState(f,'Type a task name to save it.');return;}
+    const pl=taskPayload(f);if(f.dataset.id&&!pl.fields.length){f.dataset.dirty='';taskAutoState(f,'');return;}
     f.dataset.saving='1';f.dataset.dirty='';taskAutoState(f,'Saving…');
-    let res;try{res=await MockAPI.saveTask({...d,id:f.dataset.id||undefined});}finally{f.dataset.saving='';}
+    let res;try{res=await MockAPI.saveTask(pl);}finally{f.dataset.saving='';}
+    if(res&&res.conflict){await taskConflict(f,res);return;}
     if(!res||res.ok===false){f.dataset.dirty='1';taskAutoState(f,'Not saved: '+(res&&res.error||'no connection. Your typing is still here.'),true);return;}
+    f.dataset.orig=JSON.stringify(Object.fromEntries(TASK_KEYS.map(k=>[k,res.task[k]??''])));
     if(!f.dataset.id){f.dataset.id=res.task.id;A.taskEdit=res.task.id;A.taskCopy=null;const sb=f.querySelector('button[type=submit]');if(sb)sb.textContent='Save task';}
     const c=f.querySelector('.adm-edit-actions [data-action="adm-task-edit"][data-id=""]');if(c)c.textContent='Close';
     const h=f.querySelector('.tk-history');if(h){const tmp=document.createElement('div');tmp.innerHTML=taskHistory(res.task);h.replaceWith(tmp.firstElementChild);}
@@ -2994,7 +3008,20 @@
     if(confirm(msg)){f.dataset.dirty='';clearTimeout(taskAutoTimer);if(f.id==='crmTaskForm'&&f.elements.task)f.elements.task.value='';else{f.querySelectorAll('[name^="note:"],[name="newNote"]').forEach(el=>{el.value=el.defaultValue;});if(!isClose){A.taskEdit=null;A.taskCopy=null;}}return;}
     e.preventDefault();e.stopImmediatePropagation();(f.elements.newNote&&taskNotesPending(f)?f.elements.newNote:f.elements.task||f.querySelector('input,textarea'))?.focus();},true);
   window.addEventListener('beforeunload',e=>{if(taskDirtyForm()){e.preventDefault();e.returnValue='';}});
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  /* Two laptops, one account: the admin page reloads the latest data when you come back to it and every minute
+     while it is open, so it does not keep working from an old copy. It waits while you are typing or a form is open. */
+  let lastFresh=Date.now(),freshening=false;
+  const adminBusy=()=>{const ov=document.querySelector('#studioOverlay');if(!ov)return true;const ae=document.activeElement;
+    if(ae&&ov.contains(ae)&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!ae.closest('.tbl-frow,.adm-filters,.crm-filters'))return true;
+    if(taskDirtyForm()||ov.querySelector('#admTaskForm,#admEditForm,#admClosedForm,#admLoanForm,#admVendorForm,#admPartnerForm,#crmAddForm,.w-edit,.adm-nav-arrange'))return true;
+    return [...ov.querySelectorAll('form textarea, form input[type=text], form input:not([type])')].some(el=>!el.closest('.tbl-frow,.adm-filters,.crm-filters')&&el.value!==el.defaultValue);};
+  async function freshen(){if(freshening||document.hidden||state.route!=='admin'||!MockAPI.isAdminSession?.())return;freshening=true;
+    try{await MockAPI.refresh();lastFresh=Date.now();if(!adminBusy()){const sc=root?.scrollTop||0,body=document.querySelector('#admBody'),bs=body?.scrollTop||0;paintAdm();if(root)root.scrollTop=sc;const b2=document.querySelector('#admBody');if(b2)b2.scrollTop=bs;}}
+    catch{}finally{freshening=false;}}
+  window.addEventListener('focus',()=>{if(Date.now()-lastFresh>10000)freshen();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFresh>10000)freshen();});
+  setInterval(()=>{if(Date.now()-lastFresh>=60000)freshen();},15000);
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
@@ -3112,7 +3139,7 @@
     if(e.target.closest('[data-flag-form]')){A.cfgDirty.add(e.target.closest('[data-flag-form]').dataset.flagForm);e.target.removeAttribute('aria-invalid');return true;}
     const tmf=e.target.closest('#cfgTestMail');if(tmf){const t=A.testMail||(A.testMail={});const n=e.target.name;t[n]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(n==='kind'&&e.type==='change')paint();return true;}
     const rf=e.target.closest('#admReviewFilters,#admCfgFilters');if(rf){if(e.type==='change'&&e.target.type==='text'||A[e.target.name]===e.target.value)return true;A[e.target.name]=e.target.value;paint();const el=$(`#${rf.id} [name="${e.target.name}"]`);el?.focus();if(el?.setSelectionRange&&el.type==='text')el.setSelectionRange(el.value.length,el.value.length);return true;}
-if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks().find(x=>x.id===e.target.dataset.taskStatus);if(task)MockAPI.saveTask({...task,status:e.target.value}).then(res=>{paintAdm();feedback(res&&res.ok===false?res.error:res&&res.next?`Marked done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`:`Marked ${e.target.value.toLowerCase()}.`);});return true;}
+if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks().find(x=>x.id===e.target.dataset.taskStatus);if(task)MockAPI.patchTask(task,{status:e.target.value}).then(res=>{paintAdm();feedback(res&&res.ok===false?res.error:res&&res.next?`Marked done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`:`Marked ${e.target.value.toLowerCase()}.`);});return true;}
     const f=e.target.closest('#admListFilters,#admLeadFilters,#admUserFilters,#admTaskFilters');
     // The search box already updated on typing; its change event (fired when it loses focus, e.g. on a click on Edit) must not redraw the table under the click.
     if(f&&e.type==='change'&&e.target.name==='q'&&A[e.target.name]===e.target.value)return true;
@@ -3131,7 +3158,8 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
       // Running notes go through their own calls so each keeps its own date and time.
       const noteEdits=Object.keys(d).filter(k=>k.startsWith('note:')).map(k=>[k.slice(5),String(d[k]||'').trim()]),newNote=String(d.newNote||'').trim();
       Object.keys(d).forEach(k=>{if(k.startsWith('note:')||k==='newNote')delete d[k];});
-      const res=await MockAPI.saveTask({...d,id:f.dataset.id||undefined});if(!res||res.ok===false){feedback(res&&res.error||'The database is not connected.');return true;}
+      const pl=taskPayload(f);const res=f.dataset.id&&!pl.fields.length?{ok:true,task:MockAPI.getTasks().find(x=>x.id===f.dataset.id)}:await MockAPI.saveTask(pl);
+      if(res&&res.conflict){await taskConflict(f,res);return true;}if(!res||res.ok===false||!res.task){feedback(res&&res.error||'The database is not connected.');return true;}
       const before=(MockAPI.getTasks().find(x=>x.id===res.task.id)||res.task).runningNotes||[];
       for(const [noteId,text] of noteEdits){const n=before.find(x=>x.id===noteId);if(!n||n.text===text)continue;const r=await MockAPI.taskNote(text?'edit':'delete',{id:res.task.id,noteId,text});if(r&&r.ok===false){feedback(r.error);return true;}}
       if(newNote){const r=await MockAPI.taskNote('add',{id:res.task.id,text:newNote});if(r&&r.ok===false){feedback(r.error);return true;}}
