@@ -1,5 +1,5 @@
 /**
- * Readable record IDs: closed loans M-0001, M-0002, …; closed homes H-0001, H-0002, ….
+ * Readable record IDs: closed loans M-0001, M-0002, …; closed homes H-0001, H-0002, …; lost loans X-0001, X-0002, ….
  * A new record gets one more than the highest number in use.
  */
 
@@ -7,7 +7,9 @@ export const ID_KINDS = {
   closed_loans: { prefix: 'M', refs: [['closed_loan_payments', 'closed_loan_id']], greeting: 'Loan anniversary',
     once: 'once_closed_loan_ids_M_2026_12_12' },
   closed_homes: { prefix: 'H', refs: [['closed_home_payments', 'closed_home_id']], greeting: 'Home anniversary',
-    once: 'once_closed_home_ids_H_2026_12_12' }
+    once: 'once_closed_home_ids_H_2026_12_12' },
+  // Lost Clients (loans that closed with another lender): X-0001, X-0002, … Never renumbered.
+  lost_loans: { prefix: 'X', refs: [['refi_tracking', 'ref_id']], greeting: 'Lost loan' }
 };
 
 export async function nextRecordId(env, table) {

@@ -31,6 +31,7 @@
 .crm-heat.h-warm{background:#fff2d9;color:#8a5a00}
 .crm-heat.h-cold{background:#eef1f6;color:#41506a}
 .crm-reg.crm-client{background:#e2f1ef;color:#1d5c63}
+.crm-reg.crm-escrow{background:#fdf0d9;color:#8a5a00}
 .crm-tag{display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:#f3ead8;color:#7a5a1e;font:600 11px 'DM Sans',sans-serif}
 .crm-due{font-size:13px;white-space:nowrap}
 .crm-due.today{color:#8a5a00;font-weight:700}
@@ -39,7 +40,7 @@
 .crm-avatar{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#0a1830;color:#f3e2bf;font:700 12px 'DM Sans',sans-serif}
 .crm-avatar.big{width:56px;height:56px;font-size:18px}
 /* Dashboard */
-.crm-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.crm-kpis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;margin-bottom:16px}
 .crm-kpi{all:unset;box-sizing:border-box;display:block;padding:14px 16px;border-radius:14px;background:#fff;border:1px solid #e6e1d5;cursor:pointer}
 .crm-kpi:hover{border-color:#c9a24e}
 .crm-kpi span{display:block;font:700 11px 'DM Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#6b6457}
@@ -422,3 +423,174 @@
 .adm-filters .lead-search{display:inline-block;width:auto;min-width:200px;margin:0 4px 0 0}
 .lead-search-n{display:block;margin-top:2px}
 .adm-filters .lead-search-n{display:inline;margin:0 6px}
+/* "Showing N of M" above every admin table */
+.tbl-count{font-size:14px;color:#4a4334;margin-right:6px}
+.tbl-count b{color:#0a1830;font-size:15px}
+.crm-panel header .crm-add-task{margin-left:10px;white-space:nowrap}
+/* Task boxes for open tasks missing a due date, category or owner */
+.adm-pipeline button.miss{border-style:dashed;border-color:#cdbf9c}
+.adm-pipeline button.miss.on{border-style:solid}
+/* Contact screen: customizable layout */
+.crm-lead-body{position:relative}
+.w-bar{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 10px;font-size:13.5px}
+.crm-lead-body .crm-lead-main,.crm-lead-body .crm-lead-aside{min-height:60px}
+.crm-panel.w-edit{outline:2px dashed #c9a557;outline-offset:2px;cursor:grab}
+.crm-panel.w-edit.w-hidden{opacity:.45}
+.crm-panel.w-dragging{opacity:.35}
+.w-tools{display:flex;align-items:center;gap:4px;margin:-4px 0 8px;padding:4px 6px;background:#fbf6ea;border-radius:8px}
+.w-tools .w-grip{cursor:grab;color:#8a6d2c;font-weight:700;letter-spacing:-2px;margin-right:6px}
+.w-tools button{border:1px solid #e0d3b0;background:#fff;border-radius:6px;padding:2px 8px;font-size:12.5px;cursor:pointer}
+.w-tools .w-hide{margin-left:auto}
+.crm-lead-body.w-on .crm-lead-main,.crm-lead-body.w-on .crm-lead-aside{outline:1px dashed #e0d3b0}
+.crm-lead-top{grid-column:1/-1;display:grid;gap:16px}
+.crm-lead-top:empty{display:none}
+.crm-lead-body.w-on .crm-lead-top,.crm-lead-top:has(.w-edit){min-height:40px}
+.crm-panel.w-plain{background:none;border:0;box-shadow:none;padding:0}
+.crm-panel.w-plain .crm-stats{margin:0}
+.crm-panel.w-plain.w-edit{padding:6px}
+.w-tools .w-name{font-size:12.5px;color:#4a4334;margin-right:6px}
+.crm-lead-body.w-on .crm-lead-top:empty{display:block;min-height:56px;border:1px dashed #d9c89c;border-radius:12px;background:#fffaf0}
+.crm-lead-body.w-on .crm-lead-top:empty::before{content:"Full-width area: drop a panel here";display:block;padding:18px;color:#8a7a52;font-size:13px;text-align:center}
+.crm-lead-main .crm-stats,.crm-lead-aside .crm-stats{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+/* Overview / CRM Dashboard: customizable grid */
+.w-board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;align-items:start;margin-bottom:16px}
+.w-board>[data-w]{min-width:0;margin:0}
+.w-board>.w-plain>.adm-kpis,.w-board>.w-plain>.crm-kpis{margin:0}
+.w-screen .w-bar{margin-bottom:10px}
+.w-tools .w-widths{display:inline-flex;gap:2px;margin-left:8px}
+.w-tools .w-widths button.on{background:#0a1830;color:#fff;border-color:#0a1830}
+@media(max-width:900px){.w-board>[data-w]{grid-column:1/-1!important}}
+.w-board>.w-plain>.tk-pri-boxes{margin:0}
+/* ===== Refi Opportunities, Today's Rates, Lost Clients ===== */
+.crm-kpis{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.crm-kpis.rf-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.crm-kpi.on{border-color:#c9a24e;box-shadow:inset 0 0 0 1px #c9a24e;background:#fffaf0}
+#lsResults .ch-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.rf-st{display:inline-block;padding:2px 9px;border-radius:999px;font:700 12px 'DM Sans',sans-serif;white-space:nowrap;background:#eef1f6;color:#4a5468}
+.rf-st.rf-hot{background:#fde4dc;color:#b23a17}
+.rf-st.rf-warm{background:#fdf0d9;color:#8a5a00}
+.rf-st.rf-watch{background:#e2f1ef;color:#1d5c63}
+.rf-st.rf-unknown{background:#f1efe9;color:#7a7366}
+.crm-reg.rf-reg{border:0;cursor:pointer;margin-left:4px}
+.crm-reg.rf-reg.rf-hot{background:#fde4dc;color:#b23a17}
+.crm-reg.rf-reg.rf-warm{background:#fdf0d9;color:#8a5a00}
+.rf-why{display:block;margin-top:3px;max-width:180px;white-space:normal}
+.rf-table td{vertical-align:top}
+.rf-table small.ch-id{display:block;margin-top:2px}
+.rf-table small.rf-good{color:#1f7a52;font-weight:700}
+.rf-table .rf-good{color:#1f7a52}
+.rf-table tr.rf-dnc td{opacity:.5}
+.rf-table tr.rf-dnc td.rf-flags,.rf-table tr.rf-dnc td.rf-act-col{opacity:1}
+.rf-table tr.rf-hid td{background:#faf9f6}
+.rf-flags{min-width:120px}
+.rf-flag{display:inline-block;margin:0 4px 4px 0;padding:1px 7px;border-radius:6px;font:600 11px 'DM Sans',sans-serif;background:#eef1f6;color:#4a5468;cursor:help;white-space:nowrap}
+.rf-flag.rf-f-stepup{background:#fde4dc;color:#b23a17}
+.rf-flag.rf-f-mi{background:#e7f3ec;color:#1f7a52}
+.rf-flag.rf-f-season{background:#f3ead8;color:#7a5a1e}
+.rf-flag.rf-f-dnc{background:#2b2b2b;color:#fff}
+.rf-act-col{min-width:150px}
+.rf-mark{display:block;margin-top:6px;max-width:150px;font-size:12px;padding:4px 6px}
+.rf-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fffaf0;border-color:#e8d4a6}
+.rf-banner p{margin:0}
+.rf-banner div{display:flex;gap:8px;align-items:center}
+.rf-cell{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;text-decoration:none}
+.rf-cell small{color:#1f7a52;font-size:11px}
+.rf-ov-big{all:unset;cursor:pointer;display:block;margin:2px 0 8px;font:500 15px/1.4 'DM Sans',sans-serif;color:#0a1830}
+.rf-ov-big b{font:500 24px 'Playfair Display',serif}
+.rf-ov-list li{gap:10px}
+.rf-ov-list li span{display:block}
+.rf-ov-list li span .rf-st{display:inline-block;width:auto;margin:0 4px 0 0;padding:1px 7px;font-size:11px}
+.rf-ov-foot{margin:8px 0 0;font-size:12px}
+.rf-mini li>.rf-st{margin-left:auto}
+.rt-lead{margin:0;max-width:640px}
+.rt-table td.rt-over{font-weight:700;color:#7a5a1e}
+.rt-in{display:flex;align-items:center;gap:6px}
+.rt-in input{flex:1;min-width:0}
+.rt-in em{font-style:normal;font-size:12px;color:#7a7366;white-space:nowrap}
+#admRateHist select{font-size:13px}
+@media(max-width:1100px){.crm-kpis.rf-kpis,#lsResults .ch-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ===== Assumption vs new loan comparison ===== */
+button.inv-home.inv-open{all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left}
+button.inv-home.inv-open:hover b,button.inv-home.inv-open:focus-visible b{color:#8a5a00;text-decoration:underline}
+button.inv-home.inv-open:focus-visible{outline:2px solid #c9a24e;outline-offset:3px;border-radius:8px}
+.inv-home small.inv-more{color:#8a5a00;font-weight:600;font-size:12px}
+.asl-good{color:#1f7a52}.asl-bad{color:#b23a17}
+td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
+.asl-cmp{all:unset;cursor:pointer;display:block}.asl-cmp small{display:block;color:#6b6457;font-size:12px}
+.asl-cmp:hover b{text-decoration:underline}
+.cmp-box{background:#fff;border:1px solid #e6e1d6;border-radius:14px;padding:22px 24px;margin-top:18px}
+.cmp-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.cmp-head h2{margin:0}
+.cmp-say{margin:10px 0 14px;font-size:15px;line-height:1.5;color:#0a1830}
+.cmp-wrap{overflow-x:auto}
+.cmp-table{width:100%;border-collapse:collapse;font:14px 'DM Sans',sans-serif;color:#1f2937}
+.cmp-table th,.cmp-table td{padding:9px 12px;border-bottom:1px solid #efe9dc;text-align:right;white-space:nowrap}
+.cmp-table thead th{background:#f6efe0;color:#0a1830;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.cmp-table thead th small{display:block;text-transform:none;letter-spacing:0;font-weight:500;color:#6b6457}
+.cmp-table tbody th{text-align:left;font-weight:600;color:#0a1830}
+.cmp-table td.cmp-c,.cmp-table thead th:last-child{text-align:left;white-space:normal;color:#6b6457;font-size:12.5px;min-width:180px}
+.cmp-table tr.total th,.cmp-table tr.total td{background:#e7f3ec;font-weight:700}
+.cmp-table tr.diff td:nth-child(4),.cmp-table tr.total td:nth-child(4){font-weight:700}
+.cmp-note{margin:12px 0 0;font-size:12.5px;color:#6b6457;line-height:1.5}
+.asd-head{margin-top:8px}
+.cfg-num{display:flex;align-items:center;gap:6px;flex:1}
+.cfg-num input{max-width:140px}
+.cfg-num em{font-style:normal;font-size:13px;color:#6b6457;white-space:nowrap}
+@media(max-width:760px){.cmp-box{padding:18px 14px}.cmp-table th,.cmp-table td{padding:8px}}
+.cmp-table tr.section th{background:#f6efe0;text-align:left;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#8a5a00}
+.cmp-table tr.section td{background:#f6efe0}
+.cmp-eq{font-size:14px;color:#1f2937;margin-top:-6px}
+/* ===== Price Changes: data checks ===== */
+#pcResults .ch-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.ch-kpis .pc-kpi{all:unset;box-sizing:border-box;background:#fff;border:1px solid #e6e1d5;border-radius:12px;padding:12px 16px;cursor:pointer}
+.ch-kpis .pc-kpi:hover{border-color:#c9a24e}
+.ch-kpis .pc-kpi span{display:block;font:700 10.5px 'DM Sans',sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#6b6457}
+.ch-kpis .pc-kpi b{display:inline-block;margin-top:4px;font:500 24px/1.1 'Playfair Display',serif;color:#0a1830}
+.ch-kpis .pc-kpi small{display:block;color:#7a7366;font-size:11.5px}
+.pc-checks{display:inline-flex;flex-wrap:wrap;gap:4px;cursor:help}
+.pc-chk{display:inline-block;padding:1px 8px;border-radius:999px;font:700 11px 'DM Sans',sans-serif;white-space:nowrap}
+.pc-chk.typo{background:#fdf0d9;color:#8a5a00}
+.pc-chk.verify{background:#fde4dc;color:#b23a17}
+.pc-chk.relist{background:#e2ecf6;color:#24507a}
+.pc-why{display:block;margin-top:4px;max-width:260px;white-space:normal;color:#7a7366;font-size:11.5px;line-height:1.35}
+.pc-table td.pc-typo{color:#9a9384;text-decoration:line-through;text-decoration-color:#c99a3e}
+.pc-table td.pc-typo b{color:#9a9384}
+.pc-typo-tag{display:block;text-decoration:none;color:#8a5a00;font-weight:700;font-size:11px}
+.pc-table tr.pc-row-typo td{background:#fffcf4}
+@media(max-width:1100px){#pcResults .ch-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* ===== Price Changes: review controls (admin) and public page ===== */
+.pc-rev{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:6px;font-size:11.5px}
+.pc-rev span{flex-basis:100%;color:#7a7366}
+.pc-rev.wait span{color:#8a5a00;font-weight:600}
+.pc-rev.hid span{color:#b23a17;font-weight:600}
+.pc-rev.ok span{color:#1f7a52}
+.pc-rev .adm-mini{padding:3px 9px;font-size:11.5px}
+.pc-rev .adm-link{font-size:11.5px}
+.ch-kpis .pc-kpi.on{border-color:#c9a24e;background:#fffaf0}
+.pcp-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:18px 0 8px}
+.pcp-f{display:flex;flex-direction:column;gap:4px;font:600 12px 'DM Sans',sans-serif;color:#6b6457;letter-spacing:.03em}
+.pcp-f input,.pcp-f select{padding:10px 12px;border:1px solid #d9d3c4;border-radius:10px;font:15px 'DM Sans',sans-serif;color:#0a1830;background:#fff;min-width:180px}
+.pcp-q{flex:1;min-width:240px}.pcp-q input{width:100%;box-sizing:border-box}
+.pcp-count{margin:6px 0 10px;color:#6b6457}
+.pcp-home{all:unset;cursor:pointer;display:block}.pcp-home b{display:block;color:#0a1830}.pcp-home:hover b{text-decoration:underline}
+.pcp-home small{display:block;color:#6b6457;font-size:12.5px}
+.pcp-home small.pcp-relist{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:999px;background:#e2ecf6;color:#24507a;font-weight:700;font-size:11px}
+.pcp-table td small{display:block;font-size:12px}
+.pcp-down{color:#b23a17}.pcp-up{color:#1f7a52}
+.pcp-more{text-align:center;margin:16px 0}
+/* ===== Builder Rate Offers ===== */
+.br-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.br-table tr.br-new td{background:#fffcf4}
+.br-table tr.br-ended td,.br-src-table tr.br-ended td{opacity:.6}
+.br-title a{color:#0a1830;font-weight:600}
+.br-y1{color:#1f7a52;font-weight:700}
+.br-cond{max-width:260px;font-size:12px}
+.br-url a{font-size:12.5px;word-break:break-all}
+.br-src-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.br-src-form input[name=builder],.br-src-form input[name=lender]{flex:1;min-width:160px}
+.br-src-form input[name=url]{flex:2;min-width:260px}
+.br-src-form input{padding:8px 10px;border:1px solid #d9d3c4;border-radius:9px;font:14px 'DM Sans',sans-serif}
+.late{color:#b23a17}
+@media(max-width:1100px){.br-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.br-cc{display:inline-block;padding:2px 8px;border-radius:999px;background:#eef6ee;color:#2f6b3a;font-size:12px;font-weight:600;white-space:nowrap}

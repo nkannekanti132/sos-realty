@@ -79,6 +79,32 @@ export const FLAGS = [
   { key: 'verified_definition', group: 'Assumable Listings', name: 'Verified — definition', type: 'longtext',
     def: 'Details like Current Interest Rate, Remaining Loan Balance and terms, Monthly Payment are verified.',
     info: 'The text shown in the ⓘ next to the Verified tag, in the admin portal and on the website.' },
+  // Assumption vs a new loan (the comparison on the Assumable properties pages and its PDF).
+  { key: 'compare_rate', group: 'Assumable Comparison', name: '30-year new loan rate', type: 'number', def: '7.000', min: 0.5, max: 20, step: 0.001, unit: '%',
+    info: 'Today’s rate for a new 30-year loan. Each assumable loan is compared with a new loan at this rate: the monthly payment, the down payment and the difference.' },
+  { key: 'compare_term', group: 'Assumable Comparison', name: 'New loan term', type: 'number', def: '30', min: 5, max: 40, step: 1, unit: 'years',
+    info: 'The term of the new loan in the comparison.' },
+  { key: 'compare_down_pct', group: 'Assumable Comparison', name: 'New loan down payment', type: 'number', def: '25', min: 0, max: 100, step: 0.5, unit: '%',
+    info: 'Down payment for the new loan, as a percent of the list price. Loan-to-value is 100% minus this.' },
+  { key: 'compare_taxes', group: 'Assumable Comparison', name: 'Property taxes per month', type: 'number', def: '200', min: 0, max: 10000, step: 1, unit: '$',
+    info: 'Used when the listing has no annual tax amount. Taxes are the same for both, so they do not change the difference.' },
+  { key: 'compare_insurance', group: 'Assumable Comparison', name: 'Homeowners insurance per month', type: 'number', def: '200', min: 0, max: 10000, step: 1, unit: '$',
+    info: 'The same for both, so it does not change the difference. The seller’s current insurance amount may be lower.' },
+  { key: 'compare_mi_pct', group: 'Assumable Comparison', name: 'Mortgage insurance (new loan)', type: 'number', def: '0.5', min: 0, max: 3, step: 0.01, unit: '% a year',
+    info: 'Added to the new loan only when its down payment is under 20%, as a percent of the loan amount per year. Approximate. 0 leaves it out.' },
+  { key: 'compare_disclaimer', group: 'Assumable Comparison', name: 'Comparison disclaimer', type: 'longtext',
+    def: 'Estimates for comparison only, not a loan offer or a commitment to lend. Taxes, insurance and mortgage insurance are approximate. An assumption needs the loan servicer’s approval of the buyer, and the new loan rate depends on credit, the lender and the market on the day you lock.',
+    info: 'Shown under the comparison and printed on the PDF.' },
+  // Admin → Review → Builder Rate Offers.
+  { key: 'builder_rates_daily', group: 'Builder Rate Offers', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
+    info: 'Yes = every morning the site reads each builder’s offer page and adds any new rate offers as New, for you to verify. You can always scan by hand.' },
+  { key: 'builder_rates_model', group: 'Builder Rate Offers', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
+    info: 'The Workers AI model that reads builder pages. If it fails, the site tries its standard models.' },
+  // Admin → Price Changes.
+  { key: 'relist_days', group: 'Price Changes', name: 'Relisted: look back', type: 'number', def: '180', min: 7, max: 730, step: 1, unit: 'days',
+    info: 'An active listing is shown as Relisted when the same address was Withdrawn, Canceled or Expired within this many days before it came back on the market. Its price change is then measured from the earlier listing.' },
+  { key: 'price_check_pct', group: 'Price Changes', name: 'Unusual change: flag at', type: 'number', def: '50', min: 10, max: 95, step: 1, unit: '%',
+    info: 'A price change this large (up or down) that is not a clear typo is flagged "Verify price" so you can check it. Prices off by a factor of 10, 100 or 1,000 are always flagged as a likely typo.' },
   { key: 'review_and_send_email', group: 'Agent Emails', name: 'Review and Send Email', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'An email to the listing agent is created automatically when a listing is detected. Yes = it is saved as a draft in the Gmail account below for you to review and send. No = it is sent directly.',
     confirmText: 'Emails will go to listing agents without review. Continue?' },
@@ -330,6 +356,13 @@ export function validateFlag(key, raw) {
     const out = u.toString();
     return out.length > 500 ? { error: f.name + ' link must be 500 characters or fewer.' } : { value: out };
   }
+  if (f.type === 'number') {
+    const t = value.replace(/[$,%\s]/g, '');
+    const n = Number(t);
+    if (t === '' || !Number.isFinite(n)) return { error: f.name + ' must be a number.' };
+    if (n < f.min || n > f.max) return { error: `${f.name} must be between ${f.min} and ${f.max}.` };
+    return { value: String(n) };
+  }
   if (f.type === 'longtext') {
     const v = value.replace(/\r\n/g, '\n').trim();
     if (!v) return f.optional ? { value: '' } : { error: f.name + ' cannot be empty.' };
@@ -398,6 +431,25 @@ export function phrasePattern(text) {
   return new RegExp(list.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|'), 'i');
 }
 
+/* Solar noise: wording like "solar lease assumption", "solar is assumable" or "take over the solar payments"
+   is about the panels, not the mortgage. A match counts as solar-only when the text around it (about 90
+   characters each side) mentions solar and says nothing about a loan. Such a match is skipped and the
+   search carries on, so a listing that also says "VA assumable loan at 2.25%" is still flagged. */
+const SOLAR_WORDS = /\bsolar\b|\bppa\b|power\s+purchase|\bpanels?\b|\bsunrun\b|\bsunpower\b|\bvivint\b|\btesla\s+energy\b|\bphotovoltaic\b/i;
+const LOAN_WORDS = /\bloans?\b|\bmortgages?\b|\bva\b|\bfha\b|\busda\b|\bconventional\b|\binterest\s+rate\b|\bnote\s+rate\b|\bfinancing\b|\bpiti\b|\bprincipal\b/i;
+export function solarOnly(text, index, length) {
+  const around = text.slice(Math.max(0, index - 90), Math.min(text.length, index + length + 90));
+  return SOLAR_WORDS.test(around) && !LOAN_WORDS.test(around);
+}
+function firstRealMatch(re, t) {
+  const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+  for (let m = g.exec(t); m; m = g.exec(t)) {
+    if (!m[0]) { g.lastIndex++; continue; }
+    if (!solarOnly(t, m.index, m[0].length)) return m;
+  }
+  return null;
+}
+
 function matchField(text, extras) {
   const t = normalizeRemarks(text);
   if (!t) return null;
@@ -408,7 +460,7 @@ function matchField(text, extras) {
     extras && extras.related && { type: 'Related term', rank: 3, re: extras.related }
   ].filter(Boolean);
   for (const p of steps) {
-    const m = p.re.exec(t);
+    const m = firstRealMatch(p.re, t);
     if (m) return { type: p.type, rank: p.rank, term: m[0], snippet: snippetAround(t, m.index, m[0].length) };
   }
   return null;
@@ -439,7 +491,10 @@ function hashText(s) {
 }
 
 /* ---------- Scan and review queue ---------- */
-const ACTIVE = new Set(['Active', 'Coming Soon', 'Active Under Contract']);
+// Listing statuses the scan treats as on the market. The MLS sends StandardStatus without spaces
+// (ComingSoon, ActiveUnderContract); the spaced forms are kept for older rows. Pending is included to match
+// the website's for-sale search, so an assumable home that goes under contract stays in Assumable.
+const ACTIVE = new Set(['Active', 'ComingSoon', 'Coming Soon', 'ActiveUnderContract', 'Active Under Contract', 'Pending']);
 const POSTED = new Set(['Posted', 'Posted automatically']);
 const AUTO_POST_TYPES = new Set(['Exact', 'Misspelling']);
 const EMAILS_PER_RUN = 20;
@@ -465,6 +520,16 @@ function cleanListing(l) {
 export async function automationMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(assumable_review)').all()).results.map(c => c.name);
   if (cols.length && !cols.includes('loan_hints')) await env.DB.prepare('ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT').run();
+  /* One time (Dec 16, 2026): Coming Soon, Under Contract and Pending listings were skipped because of the status
+     spellings above. Forget the last scan time once, so the next feed pull re-reads every on-market listing. */
+  const ONCE = 'once_rescan_statuses_2026_12_16';
+  if (!(await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(ONCE).first())) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM settings WHERE key = '_trestle_last_scan'"),
+      env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+        .bind(ONCE, 'full rescan requested', 'One-time update: rescan listing statuses', new Date().toISOString())
+    ]);
+  }
 }
 
 /**
@@ -510,13 +575,16 @@ function cleanLoan(l) {
   const program = String(l.program || '').trim().slice(0, 40);
   const rate = num(l.rate), balance = num(l.balance), down = num(l.down), term = num(l.term);
   const rental = ['Yes', 'No', 'Not known'].includes(l.rental) ? l.rental : '';
+  const nonVa = ['Yes', 'No', 'Not known'].includes(l.nonVa) ? l.nonVa : 'Not known';
+  const payment = num(l.payment);
+  if (payment != null && (payment <= 0 || payment > 100000)) return { error: 'Monthly payment (PITI) must be a dollar amount, or blank if not known.' };
   if (!program) return { error: 'Choose the loan program.' };
   if (rate == null || rate <= 0 || rate > 20) return { error: 'Enter the assumable interest rate, a percent like 2.875.' };
   if (balance == null || balance <= 0) return { error: 'Enter the remaining balance in dollars.' };
   if (down == null || down < 0) return { error: 'Enter the down payment required in dollars (0 if none).' };
   if (!rental) return { error: 'Choose the rental restrictions (Yes, No or Not known).' };
   if (term == null || !Number.isInteger(term) || term < 1 || term > 480) return { error: 'Enter the balance loan term in whole months, 1 to 480.' };
-  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term };
+  return { program, rate: Number(rate.toFixed(3)), balance: Math.round(balance), down: Math.round(down), rental, term, nonVa, payment: payment == null ? null : Math.round(payment * 100) / 100 };
 }
 /* What a listing is still missing before it can be posted, or [] when it is ready. */
 async function postingGaps(env, row) {
@@ -577,7 +645,11 @@ export async function scanListings(env, listings, source) {
           continue;
         }
         let status = row.review_status;
-        if (!active && status !== 'Off market') status = 'Off market';
+        // A listing that only ever matched related wording (e.g. a solar lease) and no longer matches at all is
+        // closed automatically, unless someone has already reviewed it.
+        const autoReject = !m && status === 'New' && row.match_type === 'Related term' && !row.reviewed_by;
+        if (autoReject) status = 'Rejected';
+        else if (!active && status !== 'Off market') status = 'Off market';
         else if (active && status === 'Off market') status = 'New';
         else if (m && status === 'Rejected' && row.remarks_hash !== hash) status = 'New';
         await env.DB.prepare(`UPDATE assumable_review SET mls_number = ?, address = ?, city = ?, list_price = ?, mls_status = ?, agent_name = ?,
@@ -588,6 +660,8 @@ export async function scanListings(env, listings, source) {
             m ? m.matchType : null, m ? m.matchedField : null, m ? m.matchedTerm : null, m ? m.snippet : null,
             m ? 0 : 1, hash, status, now, l.key).run();
         if (row.remarks_hash !== hash || row.loan_hints == null) await env.DB.prepare('UPDATE assumable_review SET loan_hints = ? WHERE listing_key = ?').bind(JSON.stringify(extractLoanHints(l.pub, l.agent)), l.key).run();
+        if (autoReject) await env.DB.prepare('UPDATE assumable_review SET reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE listing_key = ?')
+          .bind('No assumable loan wording (solar or related wording only)', 'Automatic', now, l.key).run();
         if (status !== row.review_status) await audit(env, source, 'assumable.status', l.key, row.review_status, status);
         summary.updated++;
       } catch (err) {
@@ -635,13 +709,15 @@ export function fill(template, vars) {
 async function loanFacts(env, row) {
   let hints = {};
   try { hints = JSON.parse(row.loan_hints || '{}') || {}; } catch {}
-  const d = await env.DB.prepare('SELECT interest_rate, remaining_balance, balance_loan_term, rental_restrictions FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first().catch(() => null);
+  const d = await env.DB.prepare('SELECT * FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first().catch(() => null);
   const f = { ...hints };
   if (d) {
     if (d.interest_rate != null && d.interest_rate !== '') f.rate = Number(d.interest_rate) + '%';
     if (d.remaining_balance != null && d.remaining_balance !== '') f.balance = '$' + Math.round(Number(d.remaining_balance)).toLocaleString('en-US');
     if (d.balance_loan_term != null && d.balance_loan_term !== '') f.term = d.balance_loan_term + ' years';
     if (d.rental_restrictions && d.rental_restrictions !== 'Not known') f.rental = d.rental_restrictions;
+    if (d.non_va_buyers && d.non_va_buyers !== 'Not known') f.nonVa = d.non_va_buyers;
+    if (d.monthly_payment != null && d.monthly_payment !== '') { f.payment = '$' + Number(d.monthly_payment).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); f.paymentNote = 'PITI'; }
   }
   return f;
 }
@@ -658,7 +734,7 @@ export function loanTableRows(f) {
     ['Monthly Payment (PITI)', confirm(f.payment ? f.payment + (f.paymentNote && f.paymentNote !== 'PITI' ? ' ' + f.paymentNote : '') : ''), 'PITI = Principal + Interest + Property Taxes + Insurance. MI = Mortgage Insurance or Private Mortgage Insurance. Please note if MI is included.'],
     ['Loan Servicer', '', ''],
     ['Assumption Fee and Seller Requirements', '', 'Any fees, timelines or conditions from the servicer or the seller'],
-    ...(va ? [['Non-VA Buyer Acceptable?', '', 'For VA loans: is the seller willing to let a non-VA buyer assume the loan?']] : []),
+    ...(va ? [['Non-VA Buyer Acceptable?', confirm(f.nonVa), 'For VA loans: is the seller willing to let a non-VA buyer assume the loan?']] : []),
     ['Any Rental Restrictions?', confirm(f.rental), 'Does the HOA have any rental restrictions?']
   ];
 }
@@ -782,11 +858,11 @@ export async function reviewAction(env, user, payload) {
           const loan = cleanLoan(payload.loan);
           if (loan.error) return { ok: false, error: loan.error };
           await ensureLoanRow(env, key);
-          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ? WHERE listing_key = ?')
-            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, key).run();
+          await env.DB.prepare('UPDATE assumable_data SET interest_rate = ?, remaining_balance = ?, down_payment_required = ?, rental_restrictions = ?, balance_loan_term = ?, non_va_buyers = ?, monthly_payment = ? WHERE listing_key = ?')
+            .bind(loan.rate, loan.balance, loan.down, loan.rental, loan.term, loan.nonVa, loan.payment, key).run();
           const fid = await loanProgramField(env);
           if (fid) await env.DB.prepare('INSERT INTO custom_values (listing_key, field_id, value) VALUES (?, ?, ?) ON CONFLICT(listing_key, field_id) DO UPDATE SET value = excluded.value').bind(key, fid, loan.program).run();
-          await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · ${loan.term} mo`);
+          await audit(env, user.name, 'assumable.loan', key, null, `${loan.program} ${loan.rate}% · $${loan.balance} · down $${loan.down} · rentals ${loan.rental} · non-VA buyers ${loan.nonVa} · ${loan.term} mo`);
         }
         await env.DB.prepare('UPDATE assumable_review SET verified = ?, verified_by = ?, verified_at = ? WHERE listing_key = ?').bind(on ? 1 : null, user.name, now, key).run();
         await audit(env, user.name, 'assumable.verified', key, row.verified ? 'On' : 'Off', on ? 'On' : 'Off');
@@ -1125,13 +1201,14 @@ function catalogOrder(sort, status) {
 /** City, status, price, and beds from the search page. A listing key looks up that home with no page cap. */
 function catalogFilter(params) {
   const key = (params.get('key') || '').trim();
-  const listingId = (params.get('listingId') || '').trim();
+  // One or more MLS numbers (comma or space separated), e.g. from the MLS # box on the search page.
+  const listingIds = (params.get('listingId') || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => /^[A-Za-z0-9-]{1,20}$/.test(x)).slice(0, 20);
   const keys = (params.get('keys') || '').split(',').map(part => part.trim()).filter(Boolean).slice(0, 20);
-  if (key || listingId || keys.length) {
+  if (key || listingIds.length || keys.length) {
     const ors = [];
     if (key) ors.push("ListingKey eq '" + key.replace(/'/g, "''") + "'");
     keys.forEach(item => ors.push("ListingKey eq '" + item.replace(/'/g, "''") + "'"));
-    if (listingId) ors.push("ListingId eq '" + listingId.replace(/'/g, "''") + "'");
+    listingIds.forEach(id => ors.push("ListingId eq '" + id + "'"));
     return '(' + ors.join(' or ') + ") and PropertyType eq 'Residential'";
   }
   const city = params.get('city') || '';
@@ -1151,6 +1228,21 @@ function catalogFilter(params) {
   if (minBeds > 0) parts.push('BedroomsTotal ge ' + minBeds);
   if (minBaths > 0) parts.push('BathroomsTotalInteger ge ' + minBaths);
   if (days > 0) parts.push('DaysOnMarket le ' + days);
+  // "More filters": living area, lot (acres), year built, garage, stories, HOA and home type.
+  const num = k => { const v = Number(params.get(k)); return Number.isFinite(v) && v > 0 ? v : 0; };
+  [['minSqft', 'LivingArea ge '], ['maxSqft', 'LivingArea le '], ['minLot', 'LotSizeAcres ge '], ['maxLot', 'LotSizeAcres le '],
+    ['minYear', 'YearBuilt ge '], ['maxYear', 'YearBuilt le '], ['garage', 'GarageSpaces ge ']]
+    .forEach(([k, expr]) => { const v = num(k); if (v) parts.push(expr + v); });
+  const stories = num('stories');
+  if (stories === 1) parts.push('Stories eq 1');
+  else if (stories >= 2) parts.push('Stories ge 2');
+  const hoa = params.get('hoa');
+  if (hoa === 'yes') parts.push('AssociationFee gt 0');
+  else if (hoa === 'no') parts.push('(AssociationFee eq null or AssociationFee eq 0)');
+  const type = params.get('type');
+  if (type === 'Townhome') parts.push("PropertySubType eq 'Townhouse'");
+  else if (type === 'Condo') parts.push("PropertySubType eq 'Condominium'");
+  else if (type === 'House') parts.push("PropertySubType ne 'Townhouse' and PropertySubType ne 'Condominium'");
   return parts.join(' and ');
 }
 
@@ -1253,8 +1345,8 @@ export async function priceChanges(env) {
   const FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,PreviousListPrice,PriceChangeTimestamp,UnparsedAddress,City,DaysOnMarket,ListAgentFullName';
   const ACTIVE_NOW = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract')";
   const base = [ACTIVE_NOW, "PropertyType eq 'Residential'", VALLEY].join(' and ');
-  const get = async (filter, order, top, skip) => {
-    const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
+  const get = async (filter, order, top, skip, fields = FIELDS) => {
+    const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
     const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
     if (!res.ok) { const e = new Error('Trestle answered ' + res.status); e.status = res.status; throw e; }
     const d = await res.json();
@@ -1272,14 +1364,60 @@ export async function priceChanges(env) {
         if (page.value.length < PAGE || rows.length >= total) break;
       }
       const status = st => ({ ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[st] || st);
-      return { ok: true, live: true, total, capped: total > rows.length, onlyChanged: filter !== base,
-        rows: rows.map(r => ({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice,
-          PreviousListPrice: r.PreviousListPrice, PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName })) };
+      const out = rows.map(r => ({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice,
+        PreviousListPrice: r.PreviousListPrice, PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName }));
+      // Relisted: the same address was Withdrawn, Canceled or Expired shortly before it came back. Never stops the report.
+      const relist = await relistedListings(env, get, base, FIELDS, out, status).catch(err => ({ error: 'Relisted listings could not be read (' + (err.message || err) + ').' }));
+      return { ok: true, live: true, total, capped: total > rows.length, onlyChanged: filter !== base, rows: out,
+        relistDays: relist.days || null, relistCount: relist.count || 0, relistError: relist.error || '' };
     } catch (err) {
       if (err.status !== 400) return { ok: false, error: 'Could not read price changes from Trestle (' + (err.message || err) + ').' };
     }
   }
   return { ok: false, error: 'Trestle did not accept the price change request.' };
+}
+
+/* Normalized address + city, so a relist of the same home matches its earlier listing. */
+export function addressKey(address, city) {
+  const a = String(address || '').toLowerCase().replace(/[.,#]/g, ' ').replace(/\b(unit|apt|ste|suite)\b/g, ' ').replace(/\b(street)\b/g, 'st').replace(/\b(avenue)\b/g, 'ave').replace(/\b(drive)\b/g, 'dr')
+    .replace(/\b(road)\b/g, 'rd').replace(/\b(court)\b/g, 'ct').replace(/\b(lane)\b/g, 'ln').replace(/\b(boulevard)\b/g, 'blvd').replace(/\b(parkway)\b/g, 'pkwy').replace(/\b(circle)\b/g, 'cir').replace(/\s+/g, ' ').trim();
+  return a ? a + '|' + String(city || '').toLowerCase().trim() : '';
+}
+/* Match active listings with an earlier Withdrawn / Canceled / Expired listing of the same address. Adds Relist to the rows in
+   place (and active listings that came back recently with no price change of their own). Returns { days, count }. */
+export async function relistedListings(env, get, base, FIELDS, out, status, today = new Date()) {
+  const flags = await readFlags(env);
+  const days = Math.max(7, Math.min(730, Number(flags.relist_days) || 180));
+  const since = new Date(today.getTime() - days * 864e5).toISOString();
+  const OFF = "(StandardStatus eq 'Withdrawn' or StandardStatus eq 'Canceled' or StandardStatus eq 'Expired')";
+  const offFields = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,UnparsedAddress,City,StatusChangeTimestamp,OffMarketDate';
+  const pull = async (filter, order, fields) => { const all = []; for (let skip = 0; skip < 6000; skip += 1000) { const p = await get(filter, order, 1000, skip, fields); all.push(...p.value); if (p.value.length < 1000) break; } return all; };
+  const off = await pull([OFF, "PropertyType eq 'Residential'", VALLEY, 'StatusChangeTimestamp ge ' + since].join(' and '), 'StatusChangeTimestamp desc', offFields);
+  if (!off.length) return { days, count: 0 };
+  const prior = new Map();
+  for (const o of off) {
+    const k = addressKey(o.UnparsedAddress, o.City); if (!k) continue;
+    const when = String(o.OffMarketDate || o.StatusChangeTimestamp || '').slice(0, 10);
+    (prior.get(k) || prior.set(k, []).get(k)).push({ ListingKey: o.ListingKey, ListingId: o.ListingId, StandardStatus: o.StandardStatus, ListPrice: o.ListPrice, OriginalListPrice: o.OriginalListPrice, OffDate: when });
+  }
+  // Active listings that came back on the market recently (they may have no price change of their own).
+  const have = new Set(out.map(r => r.ListingKey));
+  const recent = await pull(base + ' and OnMarketDate ge ' + since.slice(0, 10), 'OnMarketDate desc', FIELDS + ',OnMarketDate').catch(() => []);
+  for (const r of recent) if (!have.has(r.ListingKey) && prior.has(addressKey(r.UnparsedAddress, r.City))) {
+    have.add(r.ListingKey);
+    out.push({ ListingKey: r.ListingKey, ListingId: r.ListingId, StandardStatus: status(r.StandardStatus), ListPrice: r.ListPrice, OriginalListPrice: r.OriginalListPrice, PreviousListPrice: r.PreviousListPrice,
+      PriceChangeTimestamp: r.PriceChangeTimestamp, UnparsedAddress: r.UnparsedAddress, City: r.City, DaysOnMarket: r.DaysOnMarket, ListAgentFullName: r.ListAgentFullName, OnMarketDate: r.OnMarketDate });
+  }
+  let count = 0;
+  for (const r of out) {
+    const list = prior.get(addressKey(r.UnparsedAddress, r.City)); if (!list) continue;
+    // Back on the market: OnMarketDate, or today less Days on Market. The earlier listing must have gone off market by then (3 days' grace).
+    const back = String(r.OnMarketDate || (r.DaysOnMarket != null ? new Date(today.getTime() - Number(r.DaysOnMarket) * 864e5).toISOString() : '')).slice(0, 10);
+    const cands = list.filter(p => p.ListingKey !== r.ListingKey && p.OffDate && (!back || p.OffDate <= new Date(Date.parse(back + 'T12:00:00Z') + 3 * 864e5).toISOString().slice(0, 10)))
+      .sort((a, b) => b.OffDate.localeCompare(a.OffDate));
+    if (cands.length) { r.Relist = cands[0]; if (back) r.BackOnMarket = back; count++; }
+  }
+  return { days, count };
 }
 
 /** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */
@@ -1298,7 +1436,7 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     if (!tok.access_token) throw new Error('Trestle sign-in failed: ' + (tok.error_description || tok.error || 'no token'));
     const last = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_scan'").first();
     const started = new Date().toISOString();
-    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon'";
+    const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Pending'";
     // OData wants spaces as %20, not "+".
     let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(TRESTLE_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$top=1000';
     const all = [];
@@ -1330,7 +1468,11 @@ export async function automationState(env, isAdmin) {
   const review = await env.DB.prepare('SELECT * FROM assumable_review ORDER BY first_detected_at DESC').all();
   // The public site only learns which listings are posted and verified. No remarks, no agent details.
   const publicRows = review.results.map(r => ({ listing_key: r.listing_key, review_status: r.review_status, verified: !!r.verified }));
+  const cmpNum = k => { const n = Number(flags[k]); return Number.isFinite(n) ? n : Number(FLAG_BY_KEY[k].def); };
   const out = { assumable_review: publicRows, site_flags: { verified_definition: flags.verified_definition,
+    // Assumption vs new loan comparison (public: it is shown to every visitor).
+    compare: { rate: cmpNum('compare_rate'), term: cmpNum('compare_term'), downPct: cmpNum('compare_down_pct'), taxes: cmpNum('compare_taxes'),
+      insurance: cmpNum('compare_insurance'), miPct: cmpNum('compare_mi_pct'), disclaimer: flags.compare_disclaimer || '' },
     social: { facebook: flags.social_facebook, instagram: flags.social_instagram, linkedin: flags.social_linkedin, youtube: flags.social_youtube },
     // Which sign-in buttons to show (switched on in Configuration and the keys are present).
     signin: { google: flags.signin_google === 'Yes' && !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
@@ -1345,7 +1487,7 @@ export async function automationState(env, isAdmin) {
   const metaBy = Object.fromEntries(meta.results.map(r => [r.key, r]));
   out.assumable_review = review.results.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
   out.flags = FLAGS.map(f => ({
-    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null, optional: !!f.optional,
+    key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null, optional: !!f.optional, min: f.min ?? null, max: f.max ?? null, step: f.step ?? null, unit: f.unit || '',
     value: flags[f.key], updatedBy: metaBy[f.key] ? metaBy[f.key].updated_by : null, updatedAt: metaBy[f.key] ? metaBy[f.key].updated_at : null
   }));
   out.gmail = await gmailStatus(env, flags);

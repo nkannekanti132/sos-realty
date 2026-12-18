@@ -82,16 +82,17 @@ export function fixBuydown(v) {
   return s;
 }
 
+/* Year 1-4 rates: the note rate minus each year's buydown step (2-1 → 2, 1, 0, 0; 3-2-1; 4-3-2-1). */
 export function buydownRates(noteRate, buydown) {
-  if (noteRate == null || noteRate === '') return [null, null, null];
+  if (noteRate == null || noteRate === '') return [null, null, null, null];
   const r = Number(noteRate), b = String(buydown || '').trim().toLowerCase();
   let steps = [];
   if (b && !/^(none|no|n\/a|permanent|perm|0)$/.test(b)) {
-    const m = b.match(/^(\d+(?:\.\d+)?)(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*buy\s*-?down)?$/);
-    if (!m) return [null, null, null];
-    steps = [m[1], m[2], m[3]].map(x => (x == null ? 0 : Number(x)));
+    const m = b.match(/^(\d+(?:\.\d+)?)(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*[-/]\s*(\d+(?:\.\d+)?))?(?:\s*buy\s*-?down)?$/);
+    if (!m) return [null, null, null, null];
+    steps = [m[1], m[2], m[3], m[4]].map(x => (x == null ? 0 : Number(x)));
   }
-  return [0, 1, 2].map(i => Math.max(0, Math.round((r - (steps[i] || 0)) * 1000) / 1000));
+  return [0, 1, 2, 3].map(i => Math.max(0, Math.round((r - (steps[i] || 0)) * 1000) / 1000));
 }
 
 const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
@@ -113,7 +114,7 @@ const loanOut = r => {
     leadName: r.lead_name || '', leadEmail: r.lead_email || '', leadMissing: r.lead_exists == null, updatedAt: r.updated_at };
   for (const [key, col, kind] of FIELDS) o[key] = NUMERIC.has(kind) ? (r[col] != null ? Number(r[col]) : null) : (r[col] || '');
   o.ltv = currentLtv(o);
-  [o.rate1, o.rate2, o.rate3] = buydownRates(o.interestRate, o.buydown);
+  [o.rate1, o.rate2, o.rate3, o.rate4] = buydownRates(o.interestRate, o.buydown);
   const d = o.closingDate || o.fundingDate;
   o.year = d ? Number(d.slice(0, 4)) : null;
   return o;
@@ -161,7 +162,7 @@ function clean(d, lists = {}, cur = {}) {
 }
 
 /* One field: { v } or { error }. Money may be typed with $, commas and cents (rounded to whole dollars). */
-function check(kind, key, raw, name, extra, maxDate) {
+export function check(kind, key, raw, name, extra, maxDate) {
     let v = null;
     if (kind === 'text') v = key === 'buydown' ? fixBuydown(text(raw, extra)) : text(raw, extra);
     else if (!raw) v = NUMERIC.has(kind) ? null : '';

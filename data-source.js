@@ -648,20 +648,23 @@
     remaining_balance: null,
     down_payment_required: null,
     rental_restrictions: 'Not known',
-    balance_loan_term: null
+    balance_loan_term: null,
+    non_va_buyers: 'Not known',
+    monthly_payment: null
   });
 
   const applyColumn = (row, k, v, replace) => {
     const blank = v === undefined || v === '' || v === null;
     if (blank && !replace) return;
     if (blank) {
-      if (k === 'rental_restrictions') row.rental_restrictions = 'Not known';
+      if (k === 'rental_restrictions' || k === 'non_va_buyers') row[k] = 'Not known';
       else row[k] = null;
       return;
     }
     if (k === 'interest_rate') row.interest_rate = Number(Number(v).toFixed(3));
-    else if (k === 'remaining_balance' || k === 'down_payment_required' || k === 'balance_loan_term') row[k] = Number(v);
+    else if (k === 'remaining_balance' || k === 'down_payment_required' || k === 'balance_loan_term' || k === 'monthly_payment') row[k] = Number(v);
     else if (k === 'rental_restrictions') row.rental_restrictions = ['Yes','No','Not known'].includes(v) ? v : 'Not known';
+    else if (k === 'non_va_buyers') row.non_va_buyers = ['Yes','No','Not known'].includes(v) ? v : 'Not known';
   };
   const SiteDatabase = {
     /** Full tables. The admin database screen reads this. */
@@ -825,6 +828,11 @@
         // Down payment required is calculated: list price minus remaining balance (the stored figure is used only without a balance).
         downPayment: row ? (row.remaining_balance != null && row.remaining_balance !== '' && Number(p.ListPrice) > 0 ? Math.max(0, Math.round(Number(p.ListPrice) - Number(row.remaining_balance))) : row.down_payment_required) : null,
         rentalRestrictions: row ? (row.rental_restrictions || 'Not known') : null,
+        nonVaBuyers: row ? (row.non_va_buyers || 'Not known') : null,
+        // The seller's actual payment (PITI), when known.
+        monthlyPayment: row && row.monthly_payment != null && row.monthly_payment !== '' ? Number(row.monthly_payment) : null,
+        // Annual property taxes from the MLS (used by the assumption vs new loan comparison).
+        taxAnnual: p.TaxAnnualAmount != null && Number(p.TaxAnnualAmount) > 0 ? Number(p.TaxAnnualAmount) : null,
         loanTermMonths: row && row.balance_loan_term != null ? row.balance_loan_term : null,
         yearsLeft: row && row.balance_loan_term != null ? row.balance_loan_term / 12 : null,
         loanType,

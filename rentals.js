@@ -156,7 +156,7 @@ const AI_SYSTEM = 'You read US real estate MLS listing remarks for an investor s
   + 'A home that was rented before but will be delivered vacant is NOT leased. A home offered "for lease" is NOT leased. Answer with JSON only, no other text: '
   + '{"leased": true|false, "monthly_rent": number|null, "lease_end": "YYYY-MM-DD"|null, "confidence": "high"|"medium"|"low", "reason": "one short sentence"}';
 
-function aiText(res) {
+export function aiText(res) {
   if (!res) return '';
   if (typeof res === 'string') return res;
   if (res.choices && res.choices[0] && res.choices[0].message) return String(res.choices[0].message.content || '');

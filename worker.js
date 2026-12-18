@@ -21,6 +21,10 @@ import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, lo
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
+import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
+import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
+import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
+import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
 import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured } from './auth.js';
@@ -41,7 +45,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS assumable_data (
     unique_id TEXT PRIMARY KEY, listing_key TEXT UNIQUE NOT NULL, interest_rate REAL,
     remaining_balance REAL, down_payment_required REAL, rental_restrictions TEXT NOT NULL DEFAULT 'Not known',
-    balance_loan_term INTEGER)`,
+    balance_loan_term INTEGER, non_va_buyers TEXT NOT NULL DEFAULT 'Not known', monthly_payment REAL)`,
   `CREATE TABLE IF NOT EXISTS custom_categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, badge TEXT, note TEXT)`,
   `CREATE TABLE IF NOT EXISTS custom_fields (
@@ -69,7 +73,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY, task TEXT NOT NULL, owner TEXT, sub_owner TEXT, priority TEXT NOT NULL DEFAULT '3',
     frequency TEXT NOT NULL DEFAULT 'One-time', status TEXT NOT NULL DEFAULT 'Not started', due_date TEXT,
-    category TEXT, lead_id TEXT, running_notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    category TEXT, lead_id TEXT, running_notes TEXT, next_task_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   ...AUTOMATION_SCHEMA,
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
@@ -78,6 +82,10 @@ const SCHEMA = [
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
   ...CLOSED_LOANS_SCHEMA,
+  ...LOST_LOANS_SCHEMA,
+  ...REFI_SCHEMA,
+  ...PRICE_REVIEW_SCHEMA,
+  ...BUILDER_RATES_SCHEMA,
   ...GREETINGS_SCHEMA,
   ...PAYMENTS_SCHEMA,
   ...LOAN_PAYMENTS_SCHEMA,
@@ -186,9 +194,17 @@ async function migrate(env) {
   if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
   // Running notes: a JSON list of { id, text, at, by, editedAt, editedBy }, oldest first.
   if (!cols.results.some(c => c.name === 'running_notes')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN running_notes TEXT').run();
+  // Repeating tasks: the task made when this one was completed, so marking it Done twice never makes two.
+  if (!cols.results.some(c => c.name === 'next_task_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN next_task_id TEXT').run();
+  // Non-VA buyers accepted (Dec 2026): Yes / No / Not known, on every assumable loan.
+  const adCols = (await env.DB.prepare('PRAGMA table_info(assumable_data)').all()).results;
+  if (adCols.length && !adCols.some(c => c.name === 'non_va_buyers')) await env.DB.prepare("ALTER TABLE assumable_data ADD COLUMN non_va_buyers TEXT NOT NULL DEFAULT 'Not known'").run();
+  // The seller's actual monthly payment (PITI: principal, interest, taxes, insurance and any MI).
+  if (adCols.length && !adCols.some(c => c.name === 'monthly_payment')) await env.DB.prepare('ALTER TABLE assumable_data ADD COLUMN monthly_payment REAL').run();
   await crmMigrate(env);
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
+  await lostLoansMigrate(env);
   await closedMigrate(env);
   await recordIdsMigrate(env);
   await authMigrate(env);
@@ -251,10 +267,19 @@ async function readState(env, request) {
   const realtorPartners = await partnersState(env, isAdmin);
   const vendors = await vendorsState(env, isAdmin).catch(() => []);
   const closedLoans = await closedLoansState(env, isAdmin);
+  const lostLoans = await lostLoansState(env, isAdmin);
+  const refi = await refiState(env, isAdmin).catch(() => null);
+  const builderRates = await builderRatesState(env, isAdmin).catch(() => null);
   const dropdowns = isAdmin ? await dropdownsState(env) : null;
   // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
   let adminMenu = null;
   if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'admin_menu'").first(); adminMenu = r ? JSON.parse(r.value) : null; } catch { adminMenu = null; } }
+  // Contact screen layout (which panel sits where, and which are hidden), shared by all admins.
+  let crmLayout = null;
+  if (isAdmin) { try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'crm_layout'").first(); crmLayout = r ? JSON.parse(r.value) : null; } catch { crmLayout = null; } }
+  // Admin Overview and CRM Dashboard layouts (Customize layout), shared by all admins.
+  const layouts = {};
+  if (isAdmin) { try { const rs = (await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('layout:overview','layout:crmdash')").all()).results || []; rs.forEach(r => { try { layouts[r.key.slice(7)] = JSON.parse(r.value); } catch {} }); } catch {} }
   const greetings = await greetingsState(env, isAdmin);
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
@@ -278,7 +303,7 @@ async function readState(env, request) {
     mode: 'database',
     user: publicUser(user),
     smsReady: smsConfigured(env),
-    assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term) })),
+    assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term), non_va_buyers: r.non_va_buyers || 'Not known', monthly_payment: num(r.monthly_payment) })),
     custom_categories: categories.results,
     custom_fields: fields.results.map(r => ({ ...r, category_id: r.category_id || null })),
     custom_values: valueRows,
@@ -290,8 +315,13 @@ async function readState(env, request) {
     closedHomes,
     realtorPartners, vendors, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
     closedLoans,
+    lostLoans,
+    refi,
+    builderRates,
     dropdowns,
     adminMenu,
+    crmLayout,
+    layouts,
     greetings,
     closedPayments,
     loanPayments,
@@ -330,8 +360,56 @@ async function tasksContactMigrate(env) {
   await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
     .bind('once_tasks_contact_2026_12_15', JSON.stringify({ linkedByName: n(linked), keptInDescription: n(kept) }), 'One-time update: task Client column removed', now).run();
 }
+/* Repeating (period) tasks. Every repeating task has a due date (today if none was given) and its name ends with
+   the period that date falls in, after " — ":
+     Daily "Dec 15, 2026" · Weekly "Week of Dec 14, 2026" (Monday) · Semi-monthly "Dec 1–15, 2026" / "Dec 16–31, 2026"
+     Monthly "Dec 2026" · Quarterly "Q4 2026" · Yearly "2026"
+   Marking one Done keeps it as the record for that period and creates the next one: same details and contact,
+   status back to the first status, no running notes, due one period later (moved on past any periods already
+   gone, so the new task is never overdue the day it is made). */
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PERIOD_SUFFIX = / — (?:(?:Week of )?[A-Z][a-z]{2} \d{1,2}(?:–\d{1,2})?, \d{4}|[A-Z][a-z]{2} \d{4}|Q[1-4] \d{4}|\d{4})$/;
+const ymd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const isoDay = d => d.toISOString().slice(0, 10);
+const monthEnd = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const vegasDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+export function taskPeriodLabel(freq, due) {
+  if (!due || freq === 'One-time') return '';
+  const d = ymd(due), y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate(), mon = MONTH_ABBR[m];
+  if (freq === 'Daily') return `${mon} ${day}, ${y}`;
+  if (freq === 'Weekly') { const w = new Date(d); w.setUTCDate(day - ((d.getUTCDay() + 6) % 7)); return `Week of ${MONTH_ABBR[w.getUTCMonth()]} ${w.getUTCDate()}, ${w.getUTCFullYear()}`; }
+  if (freq === 'Semi-monthly') return day <= 15 ? `${mon} 1–15, ${y}` : `${mon} 16–${monthEnd(y, m)}, ${y}`;
+  if (freq === 'Monthly') return `${mon} ${y}`;
+  if (freq === 'Quarterly') return `Q${Math.floor(m / 3) + 1} ${y}`;
+  if (freq === 'Yearly') return String(y);
+  return '';
+}
+export function taskWithPeriod(name, freq, due) {
+  const base = String(name || '').replace(PERIOD_SUFFIX, '').trim(), label = taskPeriodLabel(freq, due);
+  return label ? `${base} — ${label}` : base;
+}
+const addMonths = (d, n) => {
+  const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate(), last = day === monthEnd(y, m);
+  const t = new Date(Date.UTC(y, m + n, 1)), ty = t.getUTCFullYear(), tm = t.getUTCMonth();
+  return new Date(Date.UTC(ty, tm, last ? monthEnd(ty, tm) : Math.min(day, monthEnd(ty, tm))));
+};
+function nextDue(freq, due) {
+  const d = ymd(due), y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
+  if (freq === 'Daily') return isoDay(new Date(d.getTime() + 864e5));
+  if (freq === 'Weekly') return isoDay(new Date(d.getTime() + 7 * 864e5));
+  if (freq === 'Semi-monthly') return day <= 15 ? isoDay(new Date(Date.UTC(y, m, Math.min(day + 15, monthEnd(y, m))))) : isoDay(new Date(Date.UTC(y, m + 1, Math.max(1, day - 15))));
+  if (freq === 'Monthly') return isoDay(addMonths(d, 1));
+  if (freq === 'Quarterly') return isoDay(addMonths(d, 3));
+  if (freq === 'Yearly') return isoDay(addMonths(d, 12));
+  return '';
+}
+export function nextTaskDue(freq, due, today = vegasDay()) {
+  let n = nextDue(freq, due);
+  for (let i = 0; n && n < today && i < 1000; i++) n = nextDue(freq, n);
+  return n;
+}
 function taskOut(r) {
-  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, task: r.task, description: r.description || '', owner: r.owner || '', subOwner: r.sub_owner || '', priority: r.priority, frequency: r.frequency, status: r.status, dueDate: r.due_date || '', category: r.category || '', leadId: r.lead_id || '', runningNotes: taskNotes(r), nextTaskId: r.next_task_id || '', createdAt: r.created_at, updatedAt: r.updated_at };
 }
 function taskNotes(r) {
   try { const a = JSON.parse(r && r.running_notes || '[]'); return Array.isArray(a) ? a.filter(n => n && n.id && n.text) : []; } catch { return []; }
@@ -383,6 +461,15 @@ async function mutate(env, request, body) {
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
   if (loanResult) return loanResult;
+  const lostResult = await lostLoansAction(env, { user, client, admin }, action, payload);
+  if (lostResult) return lostResult;
+  const refiResult = await refiAction(env, { user, client, admin }, action, payload);
+  if (refiResult) return refiResult;
+  // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).
+  const pricesResult = await pricesAction(env, { user, client, admin }, action, payload);
+  if (pricesResult) return pricesResult;
+  const brResult = await builderRatesAction(env, { user, client, admin }, action, payload);
+  if (brResult) return brResult;
   const greetResult = await greetingsAction(env, { user, client, admin }, action, payload);
   if (greetResult) return greetResult;
   const payResult = await paymentsAction(env, { user, client, admin }, action, payload);
@@ -406,7 +493,8 @@ async function mutate(env, request, body) {
       const rate = row.interest_rate == null || row.interest_rate === '' ? null : Number(Number(row.interest_rate).toFixed(3));
       const amount = v => v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v);
       const rental = ['Yes', 'No', 'Not known'].includes(row.rental_restrictions) ? row.rental_restrictions : 'Not known';
-      await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term').bind(row.unique_id || ('AD-' + key), key, rate, amount(row.remaining_balance), amount(row.down_payment_required), rental, amount(row.balance_loan_term)).run();
+      const nonVa = ['Yes', 'No', 'Not known'].includes(row.non_va_buyers) ? row.non_va_buyers : 'Not known';
+      await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term, non_va_buyers, monthly_payment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term, non_va_buyers = excluded.non_va_buyers, monthly_payment = excluded.monthly_payment').bind(row.unique_id || ('AD-' + key), key, rate, amount(row.remaining_balance), amount(row.down_payment_required), rental, amount(row.balance_loan_term), nonVa, amount(row.monthly_payment)).run();
     }
     if (Array.isArray(payload.values)) {
       await env.DB.prepare('DELETE FROM custom_values WHERE listing_key = ?').bind(key).run();
@@ -425,10 +513,11 @@ async function mutate(env, request, body) {
     Object.entries(patch).forEach(([k, v]) => {
       if (v === undefined || v === '' || v === null) return;
       if (k === 'interest_rate') row.interest_rate = Number(Number(v).toFixed(3));
-      else if (k === 'remaining_balance' || k === 'down_payment_required' || k === 'balance_loan_term') row[k] = Number(v);
+      else if (k === 'remaining_balance' || k === 'down_payment_required' || k === 'balance_loan_term' || k === 'monthly_payment') row[k] = Number(v);
       else if (k === 'rental_restrictions') row.rental_restrictions = ['Yes', 'No', 'Not known'].includes(v) ? v : 'Not known';
+      else if (k === 'non_va_buyers') row.non_va_buyers = ['Yes', 'No', 'Not known'].includes(v) ? v : 'Not known';
     });
-    await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term').bind(row.unique_id, key, row.interest_rate, row.remaining_balance, row.down_payment_required, row.rental_restrictions || 'Not known', row.balance_loan_term).run();
+    await env.DB.prepare('INSERT INTO assumable_data (unique_id, listing_key, interest_rate, remaining_balance, down_payment_required, rental_restrictions, balance_loan_term, non_va_buyers, monthly_payment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET interest_rate = excluded.interest_rate, remaining_balance = excluded.remaining_balance, down_payment_required = excluded.down_payment_required, rental_restrictions = excluded.rental_restrictions, balance_loan_term = excluded.balance_loan_term, non_va_buyers = excluded.non_va_buyers, monthly_payment = excluded.monthly_payment').bind(row.unique_id, key, row.interest_rate, row.remaining_balance, row.down_payment_required, row.rental_restrictions || 'Not known', row.balance_loan_term, row.non_va_buyers || 'Not known', row.monthly_payment ?? null).run();
     return json({ ok: true });
   }
   /* Admin → Configuration → Remove demo records: deletes rows tied to the built-in sample homes (listing keys
@@ -532,13 +621,31 @@ async function mutate(env, request, body) {
   if (action === 'task.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const cur = payload.id ? await env.DB.prepare('SELECT priority, status, category FROM tasks WHERE id = ?').bind(String(payload.id)).first() : null;
-    const t = cleanTask(payload, await getDropdowns(env), cur || {});
+    const lists = await getDropdowns(env);
+    const t = cleanTask(payload, lists, cur || {});
     if (!t.task) return json({ ok: false, error: 'A task needs a description.' }, 400);
+    // Repeating tasks always have a due date, and their name ends with that date's period.
+    const repeats = t.frequency !== 'One-time';
+    if (repeats && !t.dueDate) t.dueDate = vegasDay();
+    t.task = taskWithPeriod(t.task, t.frequency, repeats ? t.dueDate : '').slice(0, 500);
     const now = new Date().toISOString();
     const id = payload.id ? String(payload.id) : 'T-' + crypto.randomUUID();
     await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET task = excluded.task, description = CASE WHEN ? = 1 THEN excluded.description ELSE tasks.description END, owner = excluded.owner, sub_owner = excluded.sub_owner, priority = excluded.priority, frequency = excluded.frequency, status = excluded.status, due_date = excluded.due_date, category = excluded.category, lead_id = CASE WHEN ? = 1 THEN excluded.lead_id ELSE tasks.lead_id END, updated_at = excluded.updated_at').bind(id, t.task, t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, payload.leadId ? String(payload.leadId) : null, now, now, t.description || null, 'description' in payload ? 1 : 0, 'leadId' in payload ? 1 : 0).run();
     const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
-    return json({ ok: true, task: taskOut(row) });
+    // Completed a repeating task: make the next one (once — next_task_id remembers it).
+    let next = null;
+    const done = row.status === 'Done' && (!cur || cur.status !== 'Done');
+    if (repeats && done && !(row.next_task_id && await env.DB.prepare('SELECT id FROM tasks WHERE id = ?').bind(row.next_task_id).first())) {
+      const due = nextTaskDue(row.frequency, row.due_date || vegasDay());
+      const nid = 'T-' + crypto.randomUUID(), firstStatus = (lists['task.status'] || TASK_STATUSES).find(s => s !== 'Done') || 'Not started';
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(nid, taskWithPeriod(row.task, row.frequency, due).slice(0, 500), row.owner, row.sub_owner, row.priority, row.frequency, firstStatus, due, row.category, row.lead_id, row.description, now, now),
+        env.DB.prepare('UPDATE tasks SET next_task_id = ? WHERE id = ?').bind(nid, id)
+      ]);
+      next = taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(nid).first());
+    }
+    return json({ ok: true, task: taskOut(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first()), next });
   }
   /* QA only: copy assumable-for-review and turnkey-rental rows (taken from Production) into this database, so QA
      can be tested with realistic data. Refused on any other site, so it can never write into Production. */
@@ -568,10 +675,28 @@ async function mutate(env, request, body) {
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, copied: stmts.length, removed: remove.length });
   }
-  if (action === 'prices.pull') {
+  if (action === 'layout.save' || action === 'layout.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    const res = await priceChanges(env);
-    return json(res, res.ok ? 200 : 502);
+    const screen = String(payload && payload.screen || '');
+    if (!['overview', 'crmdash'].includes(screen)) return json({ ok: false, error: 'Unknown screen.' }, 400);
+    if (action === 'layout.reset') { await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind('layout:' + screen).run(); return json({ ok: true }); }
+    const ids = v => (Array.isArray(v) ? v : []).map(x => String(x).slice(0, 40)).filter(x => /^[a-z0-9-]{1,40}$/.test(x)).slice(0, 40);
+    const lay = payload && payload.layout || {}, span = {};
+    Object.entries(lay.span || {}).forEach(([k, v]) => { if (/^[a-z0-9-]{1,40}$/.test(k) && [2, 3, 4, 6].includes(Number(v))) span[k] = Number(v); });
+    const layout = { order: ids(lay.order), span, hidden: ids(lay.hidden) };
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+      .bind('layout:' + screen, JSON.stringify(layout), user ? user.name : 'Admin', new Date().toISOString()).run();
+    return json({ ok: true, layout });
+  }
+  if (action === 'crmlayout.save' || action === 'crmlayout.reset') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    if (action === 'crmlayout.reset') { await env.DB.prepare("DELETE FROM settings WHERE key = 'crm_layout'").run(); return json({ ok: true }); }
+    const ids = v => (Array.isArray(v) ? v : []).map(x => String(x).slice(0, 40)).filter(x => /^[a-z0-9-]{1,40}$/.test(x)).slice(0, 40);
+    const lay = payload && payload.layout || {};
+    const layout = { top: ids(lay.top), left: ids(lay.left), right: ids(lay.right), hidden: ids(lay.hidden) };
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('crm_layout', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+      .bind(JSON.stringify(layout), user ? user.name : 'Admin', new Date().toISOString()).run();
+    return json({ ok: true, layout });
   }
   if (action === 'adminmenu.save' || action === 'adminmenu.reset') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
@@ -667,7 +792,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','favorites','saved_searches','alerts','events','leads','tasks','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -707,6 +832,7 @@ export default {
       // Each job runs even if the other fails.
       await runScheduled(env).catch(() => {});
       await runGreetings(env).catch(() => {});
+      await runBuilderRates(env).catch(() => {});
     })());
   },
   async fetch(request, rawEnv) {

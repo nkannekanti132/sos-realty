@@ -47,7 +47,10 @@ export const DROPDOWNS = [
   { key: 'home.buydown', table: 'Closed Homes', label: 'Buydown', open: true, def: BUYDOWNS, use: ['closed_homes', 'buydown'] },
   { key: 'home.loanTerm', table: 'Closed Homes', label: 'Loan Term (years)', open: true, def: TERMS, use: ['closed_homes', 'loan_term'], numeric: true, note: 'Whole years, 1 to 50.' },
   { key: 'home.rateType', table: 'Closed Homes', label: 'Fixed/ARM', def: ['Fixed', 'ARM'], use: ['closed_homes', 'rate_type'] },
-  { key: 'home.lender', table: 'Closed Homes', label: 'Lender', open: true, use: ['closed_homes', 'lender'] }
+  { key: 'home.lender', table: 'Closed Homes', label: 'Lender', open: true, use: ['closed_homes', 'lender'] },
+
+  { key: 'lost.reason', table: 'Lost Clients', label: 'Why we lost it', def: ['Rate', 'Fees / closing costs', 'Went with another lender', 'Realtor referral elsewhere', 'Credit / qualification', 'Timing', 'Stopped responding', 'Other'], use: ['lost_loans', 'lost_reason'] },
+  { key: 'lost.lender', table: 'Lost Clients', label: 'Lender they went with', open: true, use: ['lost_loans', 'lender'] }
 ];
 const BY_KEY = Object.fromEntries(DROPDOWNS.map(d => [d.key, d]));
 const PREFIX = 'dropdown:';
