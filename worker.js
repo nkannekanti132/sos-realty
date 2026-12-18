@@ -317,6 +317,10 @@ async function readState(env, request) {
     teasers = await investorTeasers(env).catch(() => null);
   }
   const investorAgreements = await investorAdminState(env, isAdmin);
+  // License and ID numbers shown on the admin Overview.
+  const AGENT_IDS = { realtorPublicId: '253612', stateLicense: 'S.0199103', licenseExpires: '2028-02-29' };
+  const idsRow = isAdmin ? await env.DB.prepare("SELECT value FROM settings WHERE key = 'agent_ids'").first().catch(() => null) : null;
+  let agentIds = null; if (isAdmin) { try { agentIds = { ...AGENT_IDS, ...(idsRow ? JSON.parse(idsRow.value) : {}) }; } catch { agentIds = AGENT_IDS; } }
   // Words added to the spelling dictionary (shared by everyone who signs in as admin).
   const spellRow = isAdmin ? await env.DB.prepare("SELECT value FROM settings WHERE key = 'spell_words'").first().catch(() => null) : null;
   let spellWords = []; try { spellWords = spellRow ? JSON.parse(spellRow.value) : []; } catch {}
@@ -330,6 +334,7 @@ async function readState(env, request) {
     user: publicUser(user),
     sessionEnded,
     spellWords,
+    agentIds,
     smsReady: smsConfigured(env),
     assumable_data: assumableRows.map(r => ({ unique_id: r.unique_id, listing_key: r.listing_key, interest_rate: num(r.interest_rate), remaining_balance: num(r.remaining_balance), down_payment_required: num(r.down_payment_required), rental_restrictions: r.rental_restrictions || 'Not known', balance_loan_term: num(r.balance_loan_term), non_va_buyers: r.non_va_buyers || 'Not known', monthly_payment: num(r.monthly_payment) })),
     custom_categories: categories.results,
@@ -536,6 +541,14 @@ async function mutate(env, request, body) {
   const own = owner(user, client);
   // Bulk import: each row is saved through the normal action below, with the same checks.
   if (action === 'import.rows') return importRows(env, { user, client, admin }, payload, (a, p) => a === 'import.rows' ? json({ ok: false, error: 'Not allowed.' }, 400) : mutate(env, request, { action: a, payload: p }));
+  if (action === 'agentids.save') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const t = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+    const v = { realtorPublicId: t(payload.realtorPublicId, 40), stateLicense: t(payload.stateLicense, 40), licenseExpires: t(payload.licenseExpires, 10) };
+    if (v.licenseExpires && (!/^\d{4}-\d{2}-\d{2}$/.test(v.licenseExpires) || isNaN(Date.parse(v.licenseExpires + 'T12:00:00Z')))) return json({ ok: false, error: 'Enter the expiry as a date.' }, 400);
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('agent_ids', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(JSON.stringify(v), user.name || user.email, new Date().toISOString()).run();
+    return json({ ok: true, agentIds: v });
+  }
   if (action === 'spell.add' || action === 'spell.remove') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const word = String(payload.word || '').trim().toLowerCase().slice(0, 60);
