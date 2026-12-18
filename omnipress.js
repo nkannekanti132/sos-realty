@@ -76,7 +76,7 @@
     const money=s=>{let n=parseFloat(s.replace(/[$,\s]/g,''));if(/m/.test(s))n*=1e6;else if(/k/.test(s))n*=1e3;return Math.round(n);};
     if((m=t.match(/(\d)\s*\+?\s*-?\s*(?:bed|bd|br\b)/)))r.minBeds=m[1];
     if((m=t.match(/(\d)(?:\.\d)?\s*\+?\s*-?\s*(?:bath|ba\b)/)))r.minBaths=m[1];
-    if((m=t.match(/(?:under|below|less than)\s*(\d(?:\.\d+)?)\s*%/)))r.maxRate=m[1];
+
     if((m=t.match(/(?:under|below|less than|up to|max(?:imum)?|<)\s*(\$?\s*[\d.,]+\s*[km]?)(?![\d.,]*\s*%)/)))r.maxPrice=money(m[1]);
     if((m=t.match(/(?:over|above|more than|at least|min(?:imum)?|from|>)\s*(\$?\s*[\d.,]+\s*[km]?)/)))r.minPrice=money(m[1]);
     communities.forEach(c=>{if(t.includes(c.name.toLowerCase()))r.city=c.name;});
@@ -90,7 +90,7 @@
     if(feats.length)r.features=[...new Set(feats)];
     if((m=t.match(/(\d)\s*-?\s*(?:car|garage)/)))r.garage=m[1];
     if((m=t.match(/(mountain|strip|lake|golf|city) views?/)))r.view=m[1][0].toUpperCase()+m[1].slice(1);
-    if(/assumable|va loan|fha loan/.test(t))r.assumableOnly=true;if(/\bfha\b/.test(t))r.loanType='FHA';else if(/\bva\b/.test(t))r.loanType='VA';
+
     if(/open house/.test(t))r.openOnly=true;
     if(/virtual tour/.test(t))r.tourOnly=true;
     if(/new listing|just listed|newest/.test(t))r.newOnly=true;
@@ -123,8 +123,12 @@
   /* Interest rates always show 3 decimals (6.500%). */
   const rate3=n=>n==null||n===''||Number.isNaN(Number(n))?'—':Number(n).toFixed(3)+'%';
   const pct=rate3;
+  /* Buy pages are standard real estate searches: every home shows today's 30-year rate with 20% down, assumable or not. */
+  const BUY_ROUTES=['search','advanced','map','new-listings','open-houses','sold'];
+  const onBuy=()=>BUY_ROUTES.includes(state.route);
+  const stdLoan=h=>({assumable:false,rate:TODAY_RATE,pay:pmt(Math.max(0,Number(h.price)||0)*0.8,TODAY_RATE,30),today:null,cash:Math.round((Number(h.price)||0)*0.2)});
   const cards=(ls,compact=false)=>ls.length?ls.map(h=>{
-    const saved=fav().includes(h.id),L=loanOf(h),sold=h.status==='Sold';
+    const saved=fav().includes(h.id),L=onBuy()?stdLoan(h):loanOf(h),sold=h.status==='Sold';
     return `<article class="hf-card ${L.assumable?'is-assumable':''}" data-hf="${h.id}"><button class="hf-card-img" data-property="${h.id}" aria-label="View ${esc(h.name)}"><img src="${esc(h.image)}" alt="Architectural illustration of ${esc(h.name)}" loading="lazy"><span class="hf-chips">${L.assumable?`<b class="hf-chip loan">${esc(h.loanType)}</b>`:''}<b class="hf-chip status st-${esc(String(h.status||'Active').toLowerCase())}"><i></i>${esc(h.status||'Active')}</b>${L.assumable?'<b class="hf-chip gold">Assumable</b>':''}${verifiedChip(h)}${h.newConstruction?`<b class="hf-chip new-build">New build${h.buildStatus&&h.buildStatus!=='Move-in ready'?' · '+esc(h.buildStatus.toLowerCase()):''}</b>`:''}${h.openHouse?`<b class="hf-chip open" title="Open house">Open · ${esc(String(h.openHouse).replace('Demo ',''))}</b>`:''}${h.virtualTour?'<b class="hf-chip">▶ Tour</b>':''}</span></button>
       <div class="hf-card-body"><div class="hf-price"><strong>${usd(h.price)}</strong>${L.assumable?`<span>${usd(L.cash)} equity gap</span>`:sold?`<span class="muted">Sold ${esc(h.soldDate||'')}</span>`:''}</div>
       ${sold?'':`<div class="hf-terms"><div><small>${L.assumable?'RATE':'TODAY’S RATE'}</small><b class="${L.assumable?'hot':''}">${pct(L.rate)}</b>${L.assumable?`<s>${pct(TODAY_RATE)} today</s>`:'<em>new loan, 30 yr</em>'}</div><div><small>${L.assumable?'PAYMENT':'EST. PAYMENT'}</small><b>${usd(Math.round(L.pay))}<i>/mo</i></b>${L.assumable?`<s>${usd(Math.round(L.today))} today</s>`:'<em>with 20% down</em>'}</div></div>`}
@@ -165,9 +169,9 @@
       </div>
       <fieldset class="studio-feature-checks"><legend>Property features</legend>${FEATURES.map(x=>`<label><input type="checkbox" name="features" value="${esc(x)}" ${feats.includes(x)?'checked':''}> ${esc(x)}</label>`).join('')}</fieldset>
      </details>
-     <div class="filter-aux"><div class="studio-checks"><label><input name="featuredOnly" type="checkbox" ${f.featuredOnly?'checked':''}> Featured</label><label><input name="openOnly" type="checkbox" ${f.openOnly?'checked':''}> Open houses</label><label><input name="tourOnly" type="checkbox" ${f.tourOnly?'checked':''}> Virtual tour</label><label><input name="newOnly" type="checkbox" ${f.newOnly?'checked':''}> Just listed</label><label><input name="assumableOnly" type="checkbox" ${f.assumableOnly?'checked':''}> Assumable loan</label></div><div class="studio-actions"><button class="studio-btn secondary" type="button" data-action="clear-filters">Clear</button><button class="studio-btn" type="submit">Find my homes ↗</button></div></div></form>`;
+     <div class="filter-aux"><div class="studio-checks"><label><input name="featuredOnly" type="checkbox" ${f.featuredOnly?'checked':''}> Featured</label><label><input name="openOnly" type="checkbox" ${f.openOnly?'checked':''}> Open houses</label><label><input name="tourOnly" type="checkbox" ${f.tourOnly?'checked':''}> Virtual tour</label><label><input name="newOnly" type="checkbox" ${f.newOnly?'checked':''}> Just listed</label></div><div class="studio-actions"><button class="studio-btn secondary" type="button" data-action="clear-filters">Clear</button><button class="studio-btn" type="submit">Find my homes ↗</button></div></div></form>`;
   }
-  const sortOptions=()=>[['recommended','Recommended'],['rate','Lowest rate'],['payment','Lowest payment'],['featured','Featured'],['newest','Newest listed'],['price-asc','Price: low to high'],['price-desc','Price: high to low'],['size','Largest first'],['mls','Listing number'],['sold','Sold date']].map(([v,l])=>`<option value="${v}" ${state.sort===v?'selected':''}>${l}</option>`).join('');
+  const sortOptions=()=>[['recommended','Recommended'],['payment','Lowest payment'],['featured','Featured'],['newest','Newest listed'],['price-asc','Price: low to high'],['price-desc','Price: high to low'],['size','Largest first'],['mls','Listing number'],['sold','Sold date']].map(([v,l])=>`<option value="${v}" ${state.sort===v?'selected':''}>${l}</option>`).join('');
   function resultsToolbar(count,view){return `<div class="studio-listing-toolbar"><span>${count} ${count===1?'HOME':'HOMES'} · MOCK TRESTLE</span><div class="studio-view-toggle" role="group" aria-label="Results view"><button data-go="search" class="${view==='list'?'active':''}" aria-pressed="${view==='list'}">▦ List</button><button data-go="map" class="${view==='map'?'active':''}" aria-pressed="${view==='map'}">⌖ Map</button></div><label> SORT BY <select id="studioSort">${sortOptions()}</select></label></div>`;}
   function pager(total){const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));if(pages<2)return '';const p=Math.min(state.page||1,pages);
     return `<nav class="studio-pager" aria-label="Results pages"><button data-page="${p-1}" ${p===1?'disabled':''} aria-label="Previous page">←</button>${Array.from({length:pages},(_,i)=>`<button data-page="${i+1}" class="${i+1===p?'active':''}" aria-current="${i+1===p?'page':'false'}">${i+1}</button>`).join('')}<button data-page="${p+1}" ${p===pages?'disabled':''} aria-label="Next page">→</button></nav>`;}
@@ -181,7 +185,7 @@
     ${resultsToolbar(all.length,'list')}
     <div class="studio-listing-grid">${cards(ls)}</div>${pager(all.length)}${route==='sold'?'':saveSearchBar()}<p class="studio-disclaimer">${route==='sold'?(DataPorts.liveFeed?'Sold records come from the Trestle feed.':'Sold records come from the sample Trestle feed. They are not actual transaction records.'):(DataPorts.liveFeed?'Prices and photos come from the live Trestle feed. Assumable rates and balances come from the database.':'Prices, photos, and open-house times come from the sample Trestle feed. Assumable rates and balances come from the database.')}</p>`;
   }
-  function sortHomes(a,b){switch(state.sort){case 'price-asc':return a.price-b.price;case 'price-desc':return b.price-a.price;case 'size':return b.sqft-a.sqft;case 'newest':return (a.daysOnSite||0)-(b.daysOnSite||0);case 'mls':return String(a.reference).localeCompare(String(b.reference));case 'sold':return String(b.soldDate||'').localeCompare(String(a.soldDate||''));case 'rate':return (loanOf(a).rate-loanOf(b).rate)||a.price-b.price;case 'payment':return loanOf(a).pay-loanOf(b).pay;case 'featured':return (b.featured-a.featured)||a.id-b.id;default:return (Number(!!b.assumable)-Number(!!a.assumable))||((a.assumableRate||9)-(b.assumableRate||9))||(b.featured-a.featured)||a.id-b.id;}}
+  function sortHomes(a,b){switch(state.sort){case 'price-asc':return a.price-b.price;case 'price-desc':return b.price-a.price;case 'size':return b.sqft-a.sqft;case 'newest':return (a.daysOnSite||0)-(b.daysOnSite||0);case 'mls':return String(a.reference).localeCompare(String(b.reference));case 'sold':return String(b.soldDate||'').localeCompare(String(a.soldDate||''));case 'payment':return stdLoan(a).pay-stdLoan(b).pay;case 'featured':return (b.featured-a.featured)||a.id-b.id;default:return (Number(!!b.assumable)-Number(!!a.assumable))||((a.assumableRate||9)-(b.assumableRate||9))||(b.featured-a.featured)||a.id-b.id;}}
   function filterResults(f={}){
     const st=f.status||'',kw=String(f.keyword||'').toLowerCase(),feats=f.features||[],has=(v,s)=>String(v||'').toLowerCase().includes(String(s).toLowerCase());
     const pool=st==='Sold'?MockAPI.soldListings:st==='any'?[...MockAPI.listings,...MockAPI.soldListings]:MockAPI.listings.filter(h=>!st||h.status===st);
@@ -192,8 +196,8 @@
       &&(!f.minYear||h.year>=Number(f.minYear))&&(!f.maxYear||h.year<=Number(f.maxYear))&&(!f.garage||h.garage>=Number(f.garage))&&(!f.stories||(Number(f.stories)===1?h.stories===1:h.stories>=2))
       &&(!f.hoa||(f.hoa==='yes'?h.hoa>0:!h.hoa))&&(!f.view||(h.views||[]).includes(f.view))&&(!f.subdivision||has(h.subdivision,f.subdivision))&&(!f.school||has(h.school,f.school))
       &&(!f.days||(h.daysOnSite!=null&&h.daysOnSite<=Number(f.days)))&&(!f.type||h.type===f.type)&&feats.every(x=>(h.features||[]).includes(x))
-      &&(!f.loanType||(h.assumable&&(f.loanType==='any'||h.loanType===f.loanType)))&&(!f.maxRate||(h.assumable&&h.assumableRate<Number(f.maxRate)))&&(!f.maxPayment||loanOf(h).pay<=Number(f.maxPayment))&&(!f.maxCash||loanOf(h).cash<=Number(f.maxCash))
-      &&(!f.openOnly||h.openHouse)&&(!f.newOnly||h.newListing)&&(!f.featuredOnly||h.featured)&&(!f.assumableOnly||h.assumable)&&(!f.tourOnly||h.virtualTour)).sort(sortHomes);
+      &&(!f.maxPayment||stdLoan(h).pay<=Number(f.maxPayment))
+      &&(!f.openOnly||h.openHouse)&&(!f.newOnly||h.newListing)&&(!f.featuredOnly||h.featured)&&(!f.tourOnly||h.virtualTour)).sort(sortHomes);
   }
   function filterBar(advanced=false){const f=state.filters,feats=f.features||[];
     const sel=(k,v)=>String(f[k]??'')===String(v)?'selected':'',chk=(k,v)=>String(f[k]??'')===String(v)?'checked':'';
@@ -209,14 +213,10 @@
     const moreCount=['q','status','type','keyword','days','minSqft','maxSqft','minLot','maxLot','minYear','maxYear','garage','stories','hoa','view','subdivision','school','featuredOnly','openOnly','tourOnly','newOnly'].filter(k=>f[k]).length+feats.length;
     return `<form id="studioSearchForm" class="hf-bar" aria-label="Search filters">
       <label class="hf-loc"><span aria-hidden="true">⌖</span><select name="city" class="hf-auto" aria-label="Location"><option value="">Las Vegas Valley · all areas</option>${communities.map(c=>`<option value="${esc(c.name)}" ${c.name===f.city?'selected':''}>${esc(c.name)}, NV</option>`).join('')}</select><label class="hf-mls"><span class="sr-only">MLS number</span><input name="mls" value="${esc(f.mls||'')}" placeholder="MLS #" inputmode="numeric" autocomplete="off" title="One or more MLS numbers, separated by commas. Press Enter to search."></label></label>
-      <div class="hf-switch" role="group" aria-label="Show all homes or only assumable homes"><button type="button" data-action="show-all-homes" class="${assumOn?'':'on'}">All homes</button><button type="button" data-action="only-assumable" class="assum ${assumOn?'on':''}">Assumable</button></div>
-      ${pop('loanType,assumableOnly','Loan type',loanLabel,radios('loanType',[['','Any home'],['any','Any assumable'],['FHA','FHA assumable'],['VA','VA assumable']])+'<p class="hf-hint">FHA and VA loans can often pass to a qualified buyer, rate included.</p>')}
-      ${pop('maxRate','Interest rate',f.maxRate?`Rate under ${f.maxRate}%`:'',radios('maxRate',[['','Any rate'],['2.75','Under 2.75%'],['3','Under 3%'],['3.5','Under 3.5%'],['4','Under 4%']])+`<p class="hf-hint">Compared with about ${pct(TODAY_RATE)} on a new 30-year loan today.</p>`)}
       ${pop('minPrice,maxPrice,maxPayment','Payment & price',payLabel,`<div class="hf-two">${field('minPrice','MIN PRICE',`<select class="hf-auto"><option value="">No min</option>${opts('minPrice',priceList('minPrice'),usd)}</select>`)}${field('maxPrice','MAX PRICE',`<select class="hf-auto"><option value="">No max</option>${opts('maxPrice',priceList('maxPrice'),usd)}</select>`)}</div><span class="hf-sub">Max monthly payment (principal &amp; interest)</span>`+radios('maxPayment',[['','Any'],['2500','$2,500'],['3000','$3,000'],['3500','$3,500'],['4500','$4,500'],['6000','$6,000']]),'')}
-      ${pop('maxCash','Cash needed',f.maxCash?`Under ${short(+f.maxCash)} cash`:'',radios('maxCash',[['','Any'],['125000','$125K'],['200000','$200K'],['300000','$300K'],['500000','$500K']])+'<p class="hf-hint">For assumable homes this is the equity gap: price minus the loan you take over. Other homes assume 20% down.</p>')}
       ${pop('minBeds,minBaths','Beds & baths',bbLabel,'<span class="hf-sub">Bedrooms</span>'+radios('minBeds',[['','Any'],['2','2+'],['3','3+'],['4','4+'],['5','5+']])+'<span class="hf-sub">Bathrooms</span>'+radios('minBaths',[['','Any'],['2','2+'],['3','3+'],['4','4+']]))}
       ${pop('q,status,type,keyword,days,minSqft,maxSqft,minLot,maxLot,minYear,maxYear,garage,stories,hoa,view,subdivision,school,featuredOnly,openOnly,tourOnly,newOnly,features','More filters',moreCount?`More filters · ${moreCount}`:'',`
-        <label class="studio-smart hf-smart"><span>DESCRIBE IT</span><input name="q" value="${esc(f.q||'')}" placeholder="Try: 4-bedroom VA assumable under $700K in Henderson" aria-label="Describe the home you want in plain words"></label>
+        <label class="studio-smart hf-smart"><span>DESCRIBE IT</span><input name="q" value="${esc(f.q||'')}" placeholder="Try: 4-bedroom with a pool under $700K in Henderson" aria-label="Describe the home you want in plain words"></label>
         <div class="hf-more-grid">
         ${field('status','STATUS',`<select><option value="">Active &amp; pending</option>${opts('status',['Active','Pending','Sold'])}<option value="any" ${sel('status','any')}>Any status</option></select>`)}
         ${field('type','PROPERTY TYPE',`<select><option value="">Any type</option>${opts('type',TYPES)}</select>`)}
@@ -230,7 +230,7 @@
         ${field('subdivision','SUBDIVISION',`<input placeholder="e.g. Aliante" value="${esc(f.subdivision||'')}">`)}
         ${field('school','SCHOOLS',`<input placeholder="District or school" value="${esc(f.school||'')}">`)}
         </div>
-        <div class="hf-toggles"><label><input name="assumableOnly" type="checkbox" ${f.assumableOnly?'checked':''}> Assumable only</label><label><input name="featuredOnly" type="checkbox" ${f.featuredOnly?'checked':''}> Featured</label><label><input name="openOnly" type="checkbox" ${f.openOnly?'checked':''}> Open houses</label><label><input name="tourOnly" type="checkbox" ${f.tourOnly?'checked':''}> Virtual tour</label><label><input name="newOnly" type="checkbox" ${f.newOnly?'checked':''}> Just listed</label></div>
+        <div class="hf-toggles"><label><input name="featuredOnly" type="checkbox" ${f.featuredOnly?'checked':''}> Featured</label><label><input name="openOnly" type="checkbox" ${f.openOnly?'checked':''}> Open houses</label><label><input name="tourOnly" type="checkbox" ${f.tourOnly?'checked':''}> Virtual tour</label><label><input name="newOnly" type="checkbox" ${f.newOnly?'checked':''}> Just listed</label></div>
         <fieldset class="studio-feature-checks hf-feats"><legend>Property features</legend>${FEATURES.map(x=>`<label><input type="checkbox" name="features" value="${esc(x)}" ${feats.includes(x)?'checked':''}> ${esc(x)}</label>`).join('')}</fieldset>`,'more')}
       <button type="button" class="hf-save" data-action="save-search">🔔 Save search</button>
     </form>`;
@@ -245,8 +245,8 @@
   function finderView(route){
     const f=state.filters,live=!!DataPorts.liveFeed,ready=live&&state.market&&state.market.key===marketKey();
     const all=live?(ready?state.market.homes:[]):filterResults(f),assum=all.filter(h=>h.assumable),minRate=assum.length?Math.min(...assum.map(h=>h.assumableRate)):null;
-    const total=live?(ready?state.market.total:null):all.length,place=f.city?`${f.city}, NV`:'the Las Vegas Valley',assumMode=f.assumableOnly||f.loanType;
-    const shown=live&&ready?all.filter(h=>(!f.keyword||`${h.name} ${h.city} ${h.description||''} ${h.subdivision||''}`.toLowerCase().includes(String(f.keyword).toLowerCase()))&&(!f.assumableOnly||h.assumable)&&(!f.loanType||(h.assumable&&(f.loanType==='any'||h.loanType===f.loanType)))):all;
+    const total=live?(ready?state.market.total:null):all.length,place=f.city?`${f.city}, NV`:'the Las Vegas Valley',assumMode=false;
+    const shown=live&&ready?all.filter(h=>(!f.keyword||`${h.name} ${h.city} ${h.description||''} ${h.subdivision||''}`.toLowerCase().includes(String(f.keyword).toLowerCase()))):all;
     const saleWord=route==='sold'?'sold':marketOpen()?'with an upcoming open house':'for sale';
     const countText=live?(total==null?'Loading homes from Trestle…':`${Number(total).toLocaleString()} ${total===1?'home':'homes'} ${saleWord}`):`${all.length} ${all.length===1?'home':'homes'}`;
     const mapLabel=live?(mapShowsAll()?(state.pins&&state.pins.key===pinKey()?(state.pins.done?`${(state.pins.homes||[]).length.toLocaleString()} homes on the map`:`Loading the map…`):'Loading the map…'):`${shown.length} on this page`):`${all.length} ${all.length===1?'home':'homes'} on the map`;
@@ -3148,7 +3148,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(action==='delete-search'){MockAPI.removeSavedSearch(t.dataset.id);paint();return;}
     if(action==='apply-saved'){const saved=MockAPI.getSavedSearches().find(x=>String(x.id)===String(t.dataset.id));if(saved){const {id,createdAt,...rest}=saved;state.filters=rest;open('advanced');}return;}
     if(action==='toggle-alert'){MockAPI.toggleAlert(t.dataset.id);paint();return;}
-    if(action==='filter-community'){state.filters={city:t.dataset.city,...(state.cdAssumable?{assumableOnly:true}:{})};open('search');return;}
+    if(action==='filter-community'){if(state.cdAssumable){open('assumable-loans');return;}state.filters={city:t.dataset.city};open('search');return;}
     if(action==='inquiry'){const h=MockAPI.listings.find(x=>x.id===Number(t.dataset.id));open('contact');const f=$('#studioLeadForm');if(f&&h){f.elements.intent.value='tour';f.elements.message.value=`I would like to learn about homes similar to ${h.name} in ${h.city}.`;}return;}
     if(action.startsWith('inv-')&&await invDo(action,t))return;
     if(action==='tr-sort'){const k=t.dataset.key;state.trDir=state.trSort===k?-(state.trDir||-1):(k==='price'||k==='grm'||k==='leaseEnd'?1:-1);state.trSort=k;paint();return;}
@@ -3168,7 +3168,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(action==='as-sort'){const k=t.dataset.key;state.asDir=state.asSort===k?-(state.asDir||1):1;state.asSort=k;paint();return;}
     if(action==='as-verified'){state.asVerified=!state.asVerified;paint();return;}
     if(action==='as-program'){state.asProgram=t.dataset.program||'';paint();return;}
-    if(action==='assumable-report'){open('search',{filters:{assumableOnly:true}});return;}
+    if(action==='assumable-report'){open('assumable-loans');return;}
     if(action==='account-mode'){const em=$('#studioAuthForm [name=email]')?.value?.trim();if(em)state.authEmail=em;state.accountMode=t.dataset.mode;state.authMsg='';paint();return;}
     if(action==='auth-back'){state.authStep=null;state.accountMode='in';paint();(state.authEmail?$('#studioAuthForm [name=password]'):$('#studioAuthForm [name=email]'))?.focus();return;}
     if(action==='auth-go-signin'){state.authStep=null;state.accountMode='in';if(t.dataset.email)state.authEmail=t.dataset.email;state.authMsg='You already have an account with this email. Sign in below, or tap “Forgot password?” if you do not remember your password.';paint();root?.scrollTo({top:0});$('#studioAuthForm [name=password]')?.focus({preventScroll:true});return;}
