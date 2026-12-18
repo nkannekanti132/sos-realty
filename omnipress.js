@@ -2792,7 +2792,7 @@
   function richEditor(name,value,labelId,ph){return `<div class="rt-wrap"><div class="rt-bar" role="toolbar" aria-label="Text formatting">${RT_BTNS.map(([c,l,tip])=>c==='|'?'<span class="rt-sep"></span>':`<button type="button" class="rt-btn" data-rt="${c}" title="${tip}" aria-label="${tip}">${l}</button>`).join('')}</div>
     <div class="rt-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${labelId}" data-ph="${esc(ph)}">${richHTML(value)}</div><input type="hidden" name="${name}" value="${esc(value)}"></div>`;}
   function taskForm(t){const isNew=!t.id,L=taskLists(),opt=(list,v)=>list.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('');
-    return `<tr class="adm-edit-row"><td colspan="12"><form class="adm-edit" id="admTaskForm" data-id="${esc(t.id||'')}"><fieldset><legend>${isNew?(t.copyOf?'New task (copied from “'+esc(t.copyOf)+'”)':'New task'):'Edit task'}</legend>${A.taskFrom?(()=>{const ld=crmAll().find(x=>x.id===A.taskFrom);return `<p class="tk-from"><button type="button" class="adm-link" data-action="adm-task-edit" data-id="">← Back to ${esc(ld?(ld.name||[ld.firstName,ld.lastName].filter(Boolean).join(' ')):'the contact')}</button></p>`;})():''}
+    return `<tr class="adm-edit-row"><td colspan="12"><form class="adm-edit" id="admTaskForm" data-id="${esc(t.id||'')}"><fieldset><legend class="tk-legend"><span>${isNew?(t.copyOf?'New task (copied from “'+esc(t.copyOf)+'”)':'New task'):'Edit task'}</span><span class="tk-head-acts"><button class="studio-btn" type="submit">${isNew?'Add task':'Save task'}</button><button type="button" class="studio-btn secondary" data-action="adm-task-edit" data-id="">Cancel</button><span class="tk-autosave tk-autosave-top" aria-hidden="true"></span></span></legend>${A.taskFrom?(()=>{const ld=crmAll().find(x=>x.id===A.taskFrom);return `<p class="tk-from"><button type="button" class="adm-link" data-action="adm-task-edit" data-id="">← Back to ${esc(ld?(ld.name||[ld.firstName,ld.lastName].filter(Boolean).join(' ')):'the contact')}</button></p>`;})():''}
       <div class="adm-edit-grid tk-grid">${field('task','Task',`<input required maxlength="500" value="${esc(t.task||'')}" placeholder="What needs to be done?">`)}
         <div class="studio-field rt-field"><span id="tkDescLbl">Task Description</span>${richEditor('description',t.description||'','tkDescLbl','Details, steps, links or notes (optional)')}</div>
         ${field('owner','Owner',`<select><option value="">—</option>${opt(MockAPI.dd('task.owner',t.owner),t.owner||'')}</select>`)}
@@ -3236,7 +3236,9 @@
     if(String(e.target.name||'').startsWith('note:')||e.target.name==='newNote')return;
     f.dataset.dirty='1';taskAutoState(f,'');clearTimeout(taskAutoTimer);taskAutoTimer=setTimeout(()=>taskAutoSave(f),3000);};
   document.addEventListener('input',taskMark,true);document.addEventListener('change',taskMark,true);
-  function taskAutoState(f,msg,bad){let el=f.querySelector('.tk-autosave');if(!el){el=document.createElement('span');el.className='tk-autosave';el.setAttribute('aria-live','polite');f.querySelector('.adm-edit-actions')?.appendChild(el);}el.textContent=msg;el.classList.toggle('bad',!!bad);}
+  function taskAutoState(f,msg,bad){let el=f.querySelector('.adm-edit-actions .tk-autosave');if(!el){el=document.createElement('span');el.className='tk-autosave';el.setAttribute('aria-live','polite');f.querySelector('.adm-edit-actions')?.appendChild(el);}
+    // The same status shows next to the buttons at the top (read out once, from the bottom one).
+    [el,f.querySelector('.tk-autosave-top')].forEach(x=>{if(!x)return;x.textContent=msg;x.classList.toggle('bad',!!bad);});}
   const TASK_KEYS=['task','description','owner','subOwner','priority','frequency','status','dueDate','category','leadId'];
   const taskFormVals=f=>{const d=Object.fromEntries(new FormData(f));d.leadId=d.leadId||'';return Object.fromEntries(TASK_KEYS.filter(k=>k in d||k==='leadId').map(k=>[k,d[k]??'']));};
   /* What to send for an existing task: only the fields changed since the form opened (or last saved). */
@@ -3252,8 +3254,8 @@
     if(res&&res.conflict){await taskConflict(f,res);return;}
     if(!res||res.ok===false){f.dataset.dirty='1';taskAutoState(f,'Not saved: '+(res&&res.error||'no connection. Your typing is still here.'),true);return;}
     f.dataset.orig=JSON.stringify(Object.fromEntries(TASK_KEYS.map(k=>[k,res.task[k]??''])));
-    if(!f.dataset.id){f.dataset.id=res.task.id;A.taskEdit=res.task.id;A.taskCopy=null;const sb=f.querySelector('button[type=submit]');if(sb)sb.textContent='Save task';}
-    const c=f.querySelector('.adm-edit-actions [data-action="adm-task-edit"][data-id=""]');if(c)c.textContent='Close';
+    if(!f.dataset.id){f.dataset.id=res.task.id;A.taskEdit=res.task.id;A.taskCopy=null;f.querySelectorAll('button[type=submit]').forEach(sb=>{sb.textContent='Save task';});}
+    f.querySelectorAll('.adm-edit-actions [data-action="adm-task-edit"][data-id=""], .tk-head-acts [data-action="adm-task-edit"][data-id=""]').forEach(c=>{c.textContent='Close';});
     const h=f.querySelector('.tk-history');if(h){const tmp=document.createElement('div');tmp.innerHTML=taskHistory(res.task);h.replaceWith(tmp.firstElementChild);}
     taskAutoState(f,'Saved '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
     if(res.next)feedback(`Task done. Next one added: ${res.next.task}, due ${fmtDay(res.next.dueDate)}.`);

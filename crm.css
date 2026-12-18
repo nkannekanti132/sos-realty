@@ -709,3 +709,10 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 
 /* A resized column wins over the default min/max widths of task cells. */
 .adm-table.is-resized td,.adm-table.is-resized th{min-width:0!important;max-width:none!important}
+
+/* Task form: Save / Cancel next to the title as well as at the bottom */
+#admTaskForm legend.tk-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;width:100%;margin-bottom:6px}
+#admTaskForm .tk-head-acts{display:inline-flex;align-items:center;gap:8px;text-transform:none;letter-spacing:normal;font-weight:400}
+#admTaskForm .tk-head-acts .studio-btn{padding:7px 14px;font-size:.82rem;min-height:0}
+#admTaskForm .tk-autosave-top{font-size:.8rem;color:#6b7280}
+#admTaskForm .tk-autosave-top.bad{color:#b91c1c}
