@@ -669,3 +669,14 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .bk-what span{display:block;font-size:.84rem}
 .bk-table td{vertical-align:top}
 .adm-mini.danger{color:#b91c1c;border-color:#fca5a5}
+
+/* Contact screen: tasks open on click */
+.crm-tasks li{display:flex;align-items:flex-start;gap:8px}
+.crm-tasks li>input{margin-top:4px;flex:none}
+.crm-task-open{all:unset;cursor:pointer;display:flex;flex-direction:column;flex:1;border-radius:6px;padding:2px 6px;margin:-2px -6px}
+.crm-task-open:hover,.crm-task-open:focus-visible{background:#f1f5f9;outline:none}
+.crm-task-open:focus-visible{box-shadow:0 0 0 2px #2563eb}
+.crm-task-open:hover span{text-decoration:underline}
+.crm-tasks li.done .crm-task-open span{text-decoration:line-through;color:#64748b}
+.crm-task-open small{color:#64748b;font-size:.8rem}
+.tk-from{margin:0 0 8px}
