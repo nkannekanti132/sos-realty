@@ -1169,3 +1169,27 @@ test('social sign-in matched by provider id also drops the password when the acc
   assert.equal(row.google_id, 'google-odd-1');
   assert.equal(row.password_hash, null);
 });
+
+test('session endpoint returns the signed-in user and refreshes the 30-day cookie', async () => {
+  const env = createEnv();
+  await api(env, '/api/state', { method: 'GET' });
+  const user = await env.DB.prepare('SELECT id, email FROM users WHERE email = ?').bind('buyer@sosrealty.demo').first();
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind('sess-keep', user.id, new Date().toISOString()).run();
+  const session = await api(env, '/api/session', { method: 'GET', cookieHeader: 'sos_session=sess-keep' });
+  assert.equal(session.status, 200);
+  assert.equal(session.data.user.email, 'buyer@sosrealty.demo');
+  assert.equal(hasSessionCookie(session.setCookies), true);
+  assert.ok(session.setCookies.some(c => /Max-Age=2592000/.test(c)));
+});
+
+test('an admin stays signed in on two browsers at the same time', async () => {
+  const env = createEnv();
+  await api(env, '/api/state', { method: 'GET' });
+  const admin = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind('admin@sosrealty.demo').first();
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind('sess-laptop', admin.id, new Date().toISOString()).run();
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind('sess-phone', admin.id, new Date().toISOString()).run();
+  const laptop = await api(env, '/api/session', { method: 'GET', cookieHeader: 'sos_session=sess-laptop' });
+  const phone = await api(env, '/api/session', { method: 'GET', cookieHeader: 'sos_session=sess-phone' });
+  assert.equal(laptop.data.user.role, 'admin');
+  assert.equal(phone.data.user.role, 'admin');
+});

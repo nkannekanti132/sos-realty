@@ -138,6 +138,10 @@
     const pageNow = homePage;
     const grid = $('#listingGrid');
     let results;
+    if (window.DataPorts && DataPorts.feedPending && !DataPorts.liveFeed) {
+      grid.innerHTML = `<div class="sos-loading" role="status"><span class="sos-spin" aria-hidden="true"></span><span>Loading homes…</span></div>`;
+      return;
+    }
     if (window.DataPorts && DataPorts.liveFeed) {
       const params = new URLSearchParams({browse:'1', top:String(HOME_PAGE), skip:String((pageNow - 1) * HOME_PAGE)});
       if (currentCity) params.set('city', currentCity);
@@ -274,5 +278,5 @@
     $('#reviewCount').textContent=`${String(reviewIndex+1).padStart(2,'0')} / ${String(MockAPI.testimonials.length).padStart(2,'0')}`;
   }
 
-  document.addEventListener('DOMContentLoaded',async()=>{if(window.DataPorts?.ready)await DataPorts.ready;initPage();initInteractions();renderListings();});
+  document.addEventListener('DOMContentLoaded',async()=>{initPage();initInteractions();renderListings();if(window.DataPorts?.feedReady)await DataPorts.feedReady;renderListings();if(window.DataPorts?.ready)await DataPorts.ready;renderListings();});
 })();
