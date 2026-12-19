@@ -530,6 +530,16 @@ export async function automationMigrate(env) {
         .bind(ONCE, 'full rescan requested', 'One-time update: rescan listing statuses', new Date().toISOString())
     ]);
   }
+  /* One time (Dec 18, 2026): the VOW key was added so PrivateRemarks (agent remarks) are in the scan.
+     Earlier pulls used the IDX key, which leaves that field empty. Forget the last scan time once. */
+  const VOW = 'once_rescan_private_remarks_2026_12_18';
+  if (!(await env.DB.prepare('SELECT key FROM settings WHERE key = ?').bind(VOW).first())) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM settings WHERE key = '_trestle_last_scan'"),
+      env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
+        .bind(VOW, 'full rescan requested', 'One-time update: rescan agent remarks', new Date().toISOString())
+    ]);
+  }
 }
 
 /**
@@ -1151,7 +1161,20 @@ async function setInternal(env, key, value) {
   await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, 'System', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(key, value, now).run();
 }
 export const FEED_SCHEDULE = 'Daily at 6:00 AM Pacific (7:00 AM during daylight saving time)';
-export function feedConfigured(env) { return !!(env.TRESTLE_CLIENT_ID && env.TRESTLE_CLIENT_SECRET); }
+const hasPair = (id, secret) => !!(id && String(id).trim() && secret && String(secret).trim());
+/** Public catalog uses the IDX / website Trestle key. */
+export function feedConfigured(env) { return hasPair(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET); }
+/**
+ * Daily and "Pull live feed now" use the VOW key when both TRESTLE_VOW_CLIENT_ID and
+ * TRESTLE_VOW_CLIENT_SECRET are set (that feed includes PrivateRemarks). Otherwise the IDX key.
+ */
+export function scanCreds(env) {
+  if (hasPair(env.TRESTLE_VOW_CLIENT_ID, env.TRESTLE_VOW_CLIENT_SECRET)) {
+    return { clientId: env.TRESTLE_VOW_CLIENT_ID, clientSecret: env.TRESTLE_VOW_CLIENT_SECRET, source: 'vow' };
+  }
+  return { clientId: env.TRESTLE_CLIENT_ID, clientSecret: env.TRESTLE_CLIENT_SECRET, source: 'idx' };
+}
+export function scanConfigured(env) { const c = scanCreds(env); return hasPair(c.clientId, c.clientSecret); }
 
 const PUBLIC_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition';
 const VALLEY = "(City eq 'Las Vegas' or City eq 'Henderson' or City eq 'North Las Vegas' or City eq 'Boulder City')";
@@ -1441,16 +1464,17 @@ export async function relistedListings(env, get, base, FIELDS, out, status, toda
 
 /** Pulls the live feed and scans it. Runs once a day on the schedule, or when an admin clicks Pull live feed now. */
 export async function runScheduled(env, source = 'Daily feed pull') {
-  if (!feedConfigured(env)) return { skipped: 'The live Trestle feed is not connected yet. Add the TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET secrets.' };
+  if (!scanConfigured(env)) return { skipped: 'The live Trestle feed is not connected yet. Add the TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET secrets, or TRESTLE_VOW_CLIENT_ID and TRESTLE_VOW_CLIENT_SECRET for agent remarks.' };
   // One pull at a time. A pull that started more than 15 minutes ago is treated as finished.
   const running = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_running'").first();
   if (running && running.value && Date.now() - Date.parse(running.value) < 15 * 60 * 1000) return { skipped: 'A feed pull is already running. Try again in a few minutes.' };
   const startedAt = new Date().toISOString();
   await setInternal(env, '_trestle_running', startedAt);
   try {
+    const creds = scanCreds(env);
     const tok = await fetch(TRESTLE_TOKEN, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
+      body: new URLSearchParams({ client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials', scope: 'api' })
     }).then(r => r.json());
     if (!tok.access_token) throw new Error('Trestle sign-in failed: ' + (tok.error_description || tok.error || 'no token'));
     const last = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_scan'").first();
@@ -1513,7 +1537,7 @@ export async function automationState(env, isAdmin) {
   const lastRun = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_run'").first();
   let last = null;
   try { last = lastRun && lastRun.value ? JSON.parse(lastRun.value) : null; } catch { last = null; }
-  out.feed = { configured: feedConfigured(env), schedule: FEED_SCHEDULE, lastRun: last };
+  out.feed = { configured: feedConfigured(env) || scanConfigured(env), privateRemarks: scanCreds(env).source === 'vow', schedule: FEED_SCHEDULE, lastRun: last };
   out.automation_errors = errs.results.map(r => ({ id: r.id, automation: r.automation, listingKey: r.listing_key, message: r.message, at: r.created_at, notified: r.notified, notifyError: r.notify_error }));
   out.audit_log = auditRows.results.map(r => ({ id: r.id, actor: r.actor, action: r.action, target: r.target, oldValue: r.old_value, newValue: r.new_value, at: r.created_at }));
   out.do_not_contact = dnc.results.map(r => r.email);
