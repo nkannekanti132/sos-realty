@@ -300,18 +300,27 @@
     while(skip<total){let data=null;try{data=await fetch('/api/listings?'+pinQuery(skip)).then(r=>r.json());}catch{data=null;}if(seq!==state.pinSeq)return;if(!data||!data.live){state.pins={key,homes,total:homes.length,done:true,loading:false,error:true,gen};break;}total=Number(data.total)||homes.length;homes.push(...DataPorts.homesFrom(data.properties,[],data.openHouses));const n=(data.properties||[]).length;state.pins={key,homes,total,done:false,loading:true,gen};if(lmap&&$('#hfMap'))drawPins();if(!n)break;skip+=n;}
     if(seq!==state.pinSeq)return;state.pins={key,homes,total:Number.isFinite(total)?total:homes.length,done:true,loading:false,error:!!(state.pins&&state.pins.error),gen};if(lmap&&$('#hfMap'))drawPins();}
   function hot(id,scroll){$$('.hf-card.is-hot',root).forEach(c=>c.classList.remove('is-hot'));Object.values(markers).forEach(m=>m.getElement()?.classList.remove('is-hot'));const c=root?.querySelector(`.hf-card[data-hf="${id}"]`);if(c){c.classList.add('is-hot');if(scroll)c.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}const m=markers[id];if(m){m.getElement()?.classList.add('is-hot');m.setZIndexOffset?.(1000);}}
-  function fitMap(){if(!lmap)return;const pts=Object.values(markers).map(m=>m.getLatLng()).filter(p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng));if(pts.length)lmap.fitBounds(L.latLngBounds(pts).pad(.18),{maxZoom:13});else lmap.setView([36.12,-115.1],10);}
+  function fitMap(){if(!lmap||!lmap._loaded)return;const pts=Object.values(markers).map(m=>m.getLatLng()).filter(p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng));
+    if(!pts.length){lmap.setView([36.12,-115.1],10);return;}
+    const lats=pts.map(p=>p.lat).sort((a,b)=>a-b),lngs=pts.map(p=>p.lng).sort((a,b)=>a-b);
+    const at=(arr,p)=>arr[Math.min(arr.length-1,Math.max(0,Math.round((arr.length-1)*p)))];
+    const bounds=pts.length>40?L.latLngBounds([at(lats,.02),at(lngs,.02)],[at(lats,.98),at(lngs,.98)]):L.latLngBounds(pts);
+    try{lmap.invalidateSize();lmap.fitBounds(bounds.pad(.08),{maxZoom:12});}catch{lmap.setView([36.12,-115.1],11);}}
   function markerFor(h,full){const l=loanOf(h);const title=h.address||h.name||'Home';
     const m=full?L.marker(h.latlng,{icon:L.divIcon({className:'hf-dot'+(l.assumable?' is-assumable':''),html:'',iconSize:[12,12],iconAnchor:[6,6]}),title,riseOnHover:true}):L.marker(h.latlng,{icon:L.divIcon({className:'hf-pin-wrap',html:l.assumable?`<span class="hf-pin hot"><b>${usd(Math.round(l.pay))}/mo</b><i>${pct(l.rate)}</i></span>`:`<span class="hf-pin">${short(h.price)}</span>`,iconSize:null}),title,riseOnHover:true});
     const photo=h.image?`<img src="${esc(h.image)}" alt="">`:'';
     m.bindPopup(`<button class="hf-mini" data-property="${h.id}">${photo}<span><b>${usd(h.price)}</b><small>${h.beds} bd · ${h.baths} ba${h.sqft?` · ${Number(h.sqft).toLocaleString()} sqft`:''}</small><small>${esc(h.address||h.name||'')}</small><small>${esc(h.city||'')}</small>${l.assumable?`<em>${esc(h.loanType||'Assumable')} ${pct(l.rate)} · ${usd(Math.round(l.pay))}/mo</em>`:''}</span></button>`,{closeButton:false,offset:[0,full?-6:-30],maxWidth:300,minWidth:220});
     m.on('click',()=>hot(h.id,true));return m;}
+  function addPinChunk(group,homes,full,from){const gen=group._gen;const end=Math.min(homes.length,from+600);
+    for(let i=from;i<end;i++){const h=homes[i];if(markers[h.id])continue;const m=markerFor(h,full);markers[h.id]=m;group.addLayer(m);}
+    group._count=end;
+    if(end<homes.length)requestAnimationFrame(()=>{if(pinLayer===group&&group._gen===gen)addPinChunk(group,homes,full,end);});
+    else{setMapCount();if(lmap&&!lmap._userMoved)fitMap();}}
   function drawPins(){if(!lmap)return;const full=mapShowsAll()&&state.pins&&state.pins.key===pinKey();const homes=mapHomesNow().filter(hasPoint);const gen=full?state.pins.gen:0;
     if(!(pinLayer&&pinLayer._gen===gen&&pinLayer._count<=homes.length&&full)){if(pinLayer){lmap.removeLayer(pinLayer);pinLayer=null;}markers={};
-      const group=full&&L.markerClusterGroup?L.markerClusterGroup({chunkedLoading:true,chunkInterval:40,chunkDelay:8,spiderfyOnMaxZoom:true,showCoverageOnHover:false,maxClusterRadius:48,disableClusteringAtZoom:16}):L.layerGroup();
-      const batch=homes.map(h=>{const m=markerFor(h,full);markers[h.id]=m;return m;});
-      group._gen=gen;group._count=homes.length;pinLayer=group;lmap.addLayer(group);if(group.addLayers)group.addLayers(batch);else batch.forEach(m=>group.addLayer(m));}
-    else if(pinLayer._count<homes.length){const batch=homes.slice(pinLayer._count).map(h=>{const m=markerFor(h,true);markers[h.id]=m;return m;});if(pinLayer.addLayers)pinLayer.addLayers(batch);else batch.forEach(m=>pinLayer.addLayer(m));pinLayer._count=homes.length;}
+      const group=L.layerGroup();
+      group._gen=gen;group._count=0;pinLayer=group;lmap.addLayer(group);addPinChunk(group,homes,full,0);}
+    else if(pinLayer._count<homes.length)addPinChunk(pinLayer,homes,true,pinLayer._count);
     setMapCount();const fitToken=pinKey()+'|'+(full?(state.pins.done?'done':homes.length>=800?'partial':''):'page');if(!lmap._userMoved&&homes.length&&fitToken!==pinKey()+'|'&&pinsFitted!==fitToken){pinsFitted=fitToken;fitMap();}}
   function initMap(){lmap?.remove();lmap=null;markers={};pinLayer=null;pinsFitted=null;const el=$('#hfMap');if(!el)return;
     if(!window.L){el.innerHTML='<div class="hf-map-off">The interactive map could not load. Check your connection and refresh.</div>';return;}
