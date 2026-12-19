@@ -257,17 +257,7 @@ export function makeAuth(h) {
   async function startSession(env, request, userId) {
     const sid = crypto.randomUUID();
     await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, userId, isoNow()).run();
-    /* One admin session at a time: signing in as an admin closes that account's other sessions
-       (another browser, laptop or phone). Tabs of the same browser share one session and stay signed in. */
-    const role = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(userId).first().then(r => r && r.role).catch(() => null);
-    if (role === 'admin') {
-      const now = isoNow();
-      await env.DB.batch([
-        env.DB.prepare("INSERT OR REPLACE INTO ended_sessions (id, user_id, reason, ended_at) SELECT id, user_id, 'another-sign-in', ? FROM sessions WHERE user_id = ? AND id <> ?").bind(now, userId, sid),
-        env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').bind(userId, sid),
-        env.DB.prepare('DELETE FROM ended_sessions WHERE ended_at < ?').bind(new Date(nowMs() - 30 * 86400000).toISOString())
-      ]);
-    }
+    /* Keep every signed-in browser. A later visit on this browser stays signed in for 30 days. */
     return setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request);
   }
 

@@ -868,18 +868,24 @@
     return join(liveOn ? liveProperties : PROPERTIES, liveOn ? liveMedia : MEDIA, liveOn ? liveHouses : OPEN_HOUSES);
   }
   async function loadLiveFeed(){
+    DataPorts.feedPending = true;
     try {
-      const res = await fetch('/api/listings');
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (!data || !data.live || !Array.isArray(data.properties) || !data.properties.length) return false;
-      liveProperties = data.properties;
-      liveMedia = data.media || [];
-      liveHouses = data.openHouses || [];
-      liveOn = true;
-      DataPorts.liveFeed = true;
-      return true;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch('/api/listings?pins=1&top=1');
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (!data || !data.live) continue;
+        liveProperties = data.properties || [];
+        liveMedia = data.media || [];
+        liveHouses = data.openHouses || [];
+        liveOn = true;
+        DataPorts.liveFeed = true;
+        DataPorts.catalogPulledAt = data.pulledAt || null;
+        return true;
+      }
+      return false;
     } catch { return false; }
+    finally { DataPorts.feedPending = false; }
   }
 
   async function loadCatalog(){
@@ -889,6 +895,17 @@
       fetchTrestleOpenHouses()
     ]);
     return join(properties, media, houses);
+  }
+
+  async function restoreSession(){
+    try {
+      const res = await fetch('/api/session', { credentials: 'include' });
+      if (!res.ok) return false;
+      const data = await res.json();
+      DataPorts.sessionUser = data && data.user ? data.user : null;
+      DataPorts.sessionChecked = true;
+      return true;
+    } catch { return false; }
   }
 
   async function connect(){
@@ -1009,8 +1026,14 @@
     },
     loadCatalog,
     connect,
+    restoreSession,
     liveFeed: false,
+    feedPending: true,
+    sessionUser: null,
+    sessionChecked: false,
     remoteState: null
   };
-  DataPorts.ready = Promise.all([connect(), loadLiveFeed()]).then(async ([db]) => { await mergeAssumableListings(); return db; });
+  DataPorts.sessionReady = restoreSession();
+  DataPorts.feedReady = loadLiveFeed();
+  DataPorts.ready = Promise.all([connect(), DataPorts.feedReady, DataPorts.sessionReady]).then(async ([db]) => { await mergeAssumableListings(); return db; });
 })();

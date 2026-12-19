@@ -4,7 +4,7 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
@@ -917,6 +917,14 @@ async function mutate(env, request, body) {
   if (action === 'feed.pull') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     if (!scanConfigured(env) && !feedConfigured(env)) return json({ ok: true, notConnected: true });
+    if (!scanConfigured(env) && feedConfigured(env)) {
+      try {
+        const catalog = await refreshCatalogCache(env);
+        return json({ ok: true, summary: { scanned: catalog.homes || 0, detected: 0, catalog } });
+      } catch (err) {
+        return json({ ok: false, error: 'The feed pull failed: ' + (err.message || err) }, 502);
+      }
+    }
     const res = await runScheduled(env, user.name + ' (Pull live feed now)');
     if (res.skipped) return json({ ok: false, error: res.skipped }, 409);
     if (res.error) return json({ ok: false, error: 'The feed pull failed: ' + res.error }, 502);
@@ -1014,10 +1022,24 @@ export default {
       await ensure(env);
       const client = cookie(request, 'sos_client') || crypto.randomUUID();
       const clientCookie = cookie(request, 'sos_client') ? [] : [setCookie('sos_client', client, 60 * 60 * 24 * 365, false, request)];
-      if (url.pathname === '/api/listings' && request.method === 'GET') return json(await publicCatalog(env, url));
+      if (url.pathname === '/api/listings' && request.method === 'GET') {
+        const body = await publicCatalog(env, url);
+        const headers = new Headers({ 'content-type': 'application/json; charset=utf-8', 'cache-control': body && body.cached ? 'public, max-age=60' : 'no-store' });
+        return new Response(JSON.stringify(body), { status: 200, headers });
+      }
+      if (url.pathname === '/api/session' && request.method === 'GET') {
+        const user = await currentUser(env, request);
+        const cookies = [...clientCookie];
+        const sid = cookie(request, 'sos_session');
+        if (user && sid) cookies.push(setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request));
+        return json({ user: publicUser(user) }, 200, cookies);
+      }
       if (url.pathname === '/api/state' && request.method === 'GET') {
         const state = await readState(env, request);
-        return json(state, 200, clientCookie);
+        const cookies = [...clientCookie];
+        const sid = cookie(request, 'sos_session');
+        if (state.user && sid) cookies.push(setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request));
+        return json(state, 200, cookies);
       }
       if (url.pathname === '/api/auth/sign-in' && request.method === 'POST') return auth().signIn(env, request, await request.json());
       if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return auth().signUp(env, request, await request.json());

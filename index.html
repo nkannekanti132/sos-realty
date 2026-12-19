@@ -35,7 +35,7 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 <link href="omnipress.css?v=22" rel="stylesheet"/>
 <link href="janardhan-brand.css?v=15" rel="stylesheet"/>
 <link href="professional.css?v=15" rel="stylesheet"/>
-<link href="experience.css?v=64" rel="stylesheet"/>
+<link href="experience.css?v=65" rel="stylesheet"/>
 <link href="admin-automation.css?v=9" rel="stylesheet"/>
 <link href="crm.css?v=59" rel="stylesheet"/></head>
 <body>
@@ -88,7 +88,7 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 <div class="section-top reveal"><span class="section-number">03 / THE COLLECTION</span><span class="section-line"></span><span class="section-geo">THOUGHTFULLY SELECTED</span></div>
 <div class="section-heading-row reveal"><div><span class="mini-label">EXPLORE WHAT'S POSSIBLE</span><h2>Find the place <em>you’ll fall for.</em></h2></div><p>Homes for sale in Las Vegas, Henderson, North Las Vegas, and Boulder City, with prices and photos from the Trestle feed.</p></div>
 <div class="listing-toolbar reveal"><div aria-label="Filter properties" class="filter-group" id="listingFilters" role="group"><button class="active" data-filter="all">All homes</button><button data-filter="luxury">Luxury</button><button data-filter="family">Family living</button><button data-filter="modern">Modern</button></div><button class="filter-search" id="searchOpen"><span>⌕</span> Search by area <span>↗</span></button></div>
-<div aria-live="polite" class="listing-grid" id="listingGrid"></div>
+<div aria-live="polite" class="listing-grid" id="listingGrid"><div class="sos-loading" role="status"><span class="sos-spin" aria-hidden="true"></span><span>Loading homes…</span></div></div>
 <div class="listing-footer"><span>◇ <strong>DEMO COLLECTION</strong> · Illustrative listings, not live MLS data</span><span class="listing-footer-links"><button class="outline-link" data-studio="featured" type="button">See all featured listings <span>↗</span></button><button class="outline-link" data-studio="search" type="button">Search all homes <span>↗</span></button></span></div>
 </section>
 <section aria-label="Real estate with intention" class="statement-section"><div class="statement-photo"></div><div class="statement-overlay"></div><div class="statement-inner reveal"><span class="mini-label">A THOUGHTFUL APPROACH</span><p>Home is more than a place. <em>It’s where your next chapter begins.</em></p><span class="statement-bottom">JANARDHAN VANGALA · SOS REALTY GROUP</span></div></section>
@@ -117,8 +117,8 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 <div aria-live="polite" class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script src="data-source.js?v=20"></script><script src="mock-backend.js?v=72"></script><script src="app.js?v=27"></script>
-<script src="omnipress.js?v=166"></script>
+<script src="data-source.js?v=21"></script><script src="mock-backend.js?v=73"></script><script src="app.js?v=28"></script>
+<script src="omnipress.js?v=167"></script>
 <script src="experience.js?v=15"></script>
 <script>document.addEventListener('DOMContentLoaded',()=>{document.getElementById('heroSmart')?.addEventListener('submit',e=>{e.preventDefault();const q=document.getElementById('heroQuery').value.trim();window.RealEstateStudio?.open('search',q?{q}:{});});document.getElementById('professionalHeroSearch')?.addEventListener('submit',e=>{e.preventDefault();window.RealEstateStudio?.open('search',{city:document.getElementById('heroCity').value,maxPrice:document.getElementById('heroBudget').value});});});</script></body>
 </html>
