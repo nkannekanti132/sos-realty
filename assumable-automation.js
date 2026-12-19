@@ -1160,7 +1160,7 @@ async function setInternal(env, key, value) {
   const now = new Date().toISOString();
   await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, 'System', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(key, value, now).run();
 }
-export const FEED_SCHEDULE = 'Daily at 6:00 AM Pacific (7:00 AM during daylight saving time)';
+export const FEED_SCHEDULE = 'Daily at 6:00 AM Pacific (7:00 AM during daylight saving time). The website keeps the last pulled listings until the next pull.';
 const hasPair = (id, secret) => !!(id && String(id).trim() && secret && String(secret).trim());
 /** Public catalog uses the IDX / website Trestle key. */
 export function feedConfigured(env) { return hasPair(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET); }
@@ -1176,7 +1176,22 @@ export function scanCreds(env) {
 }
 export function scanConfigured(env) { const c = scanCreds(env); return hasPair(c.clientId, c.clientSecret); }
 
-const PUBLIC_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition';
+/* One Trestle sign-in lasts about an hour. Reuse it so every listing page does not wait on a new token. */
+const trestleTokens = new Map();
+async function trestleAccessToken(clientId, clientSecret) {
+  const key = String(clientId || '');
+  const hit = trestleTokens.get(key);
+  if (hit && hit.until > Date.now()) return hit.token;
+  const tok = await fetch(TRESTLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: 'client_credentials', scope: 'api' })
+  }).then(r => r.json()).catch(() => ({}));
+  const token = tok.access_token || '';
+  if (token) trestleTokens.set(key, { token, until: Date.now() + Math.max(60, Number(tok.expires_in || 3600) - 120) * 1000 });
+  return token;
+}
+
+const PUBLIC_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition,ModificationTimestamp';
 const VALLEY = "(City eq 'Las Vegas' or City eq 'Henderson' or City eq 'North Las Vegas' or City eq 'Boulder City')";
 
 function words(value) {
@@ -1200,7 +1215,8 @@ function publicProperty(row) {
       GarageSpaces: row.GarageSpaces, Stories: row.Stories, AssociationFee: row.AssociationFee, View: asList(row.View), SubdivisionName: row.SubdivisionName,
       InteriorFeatures: asList(row.InteriorFeatures), HighSchoolDistrict: row.HighSchoolDistrict, YearBuilt: row.YearBuilt, LotSizeAcres: row.LotSizeAcres,
       Latitude: row.Latitude, Longitude: row.Longitude, VirtualTourURLUnbranded: row.VirtualTourURLUnbranded || '', CloseDate: row.CloseDate,
-      NewConstructionYN: !!row.NewConstructionYN, BuilderName: row.BuilderName, BuilderModel: row.BuilderModel, PropertyCondition: words(row.PropertyCondition)
+      NewConstructionYN: !!row.NewConstructionYN, BuilderName: row.BuilderName, BuilderModel: row.BuilderModel, PropertyCondition: words(row.PropertyCondition),
+      ModificationTimestamp: row.ModificationTimestamp || null
     },
     media: media.map(item => ({ ResourceRecordKey: row.ListingKey, MediaURL: item.MediaURL, Order: item.Order || 0 }))
   };
@@ -1274,29 +1290,202 @@ function catalogFilter(params) {
 /* Coordinates of listings by key (for the assumable map). Only ListingKey, Latitude and Longitude are asked for. */
 export async function listingCoords(env, keys) {
   if (!feedConfigured(env) || !keys.length) return [];
-  const tok = await fetch(TRESTLE_TOKEN, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
-  }).then(r => r.json()).catch(() => ({}));
-  if (!tok.access_token) return [];
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return [];
   const out = [];
   for (let i = 0; i < keys.length; i += 40) {
     const ors = keys.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
     const q = TRESTLE_PROPERTY + '?$select=ListingKey,Latitude,Longitude&$filter=' + encodeURIComponent('(' + ors + ')') + '&$top=40';
-    const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
     if (!res.ok) break;
     out.push(...((await res.json()).value || []));
   }
   return out;
 }
 
+const catalogCache = new Map();
+const CATALOG_CACHE_KEY = 'site-cache/catalog.json.gz';
+let catalogSnap = { pulledAt: '', data: null };
+
+const gzipBytes = async text => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+async function gunzipText(buf) {
+  const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).text();
+}
+
+async function loadCatalogSnapshot(env) {
+  if (catalogSnap.data) return catalogSnap.data;
+  if (!env.BACKUPS) return null;
+  try {
+    const obj = await env.BACKUPS.get(CATALOG_CACHE_KEY);
+    if (!obj) return null;
+    const raw = await obj.arrayBuffer();
+    const text = obj.httpMetadata && obj.httpMetadata.contentEncoding === 'gzip' ? await gunzipText(raw) : new TextDecoder().decode(raw);
+    const data = JSON.parse(text);
+    if (!data || !Array.isArray(data.properties) || !data.properties.length) return null;
+    catalogSnap = { pulledAt: data.pulledAt || '', data };
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function saleStatus(status) {
+  return status === 'Coming Soon' || status === 'Active' || status === 'Pending' || status === 'Active Under Contract';
+}
+function catalogMatch(p, params) {
+  const key = (params.get('key') || '').trim();
+  const listingIds = (params.get('listingId') || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+  const keys = (params.get('keys') || '').split(',').map(part => part.trim()).filter(Boolean);
+  if (key || listingIds.length || keys.length) {
+    return (key && p.ListingKey === key) || keys.includes(p.ListingKey) || listingIds.includes(String(p.ListingId || ''));
+  }
+  const city = params.get('city') || '';
+  if (city && CITIES.includes(city) && p.City !== city) return false;
+  if (!CITIES.includes(p.City)) return false;
+  const status = params.get('status') || '';
+  if (status === 'Active' && p.StandardStatus !== 'Active') return false;
+  else if (status === 'Pending' && p.StandardStatus !== 'Pending' && p.StandardStatus !== 'Active Under Contract') return false;
+  else if (!status && !saleStatus(p.StandardStatus)) return false;
+  const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
+  const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
+  const days = Number(params.get('days'));
+  if (minPrice > 0 && !(Number(p.ListPrice) >= minPrice)) return false;
+  if (maxPrice > 0 && !(Number(p.ListPrice) <= maxPrice)) return false;
+  if (minBeds > 0 && !(Number(p.BedroomsTotal) >= minBeds)) return false;
+  if (minBaths > 0 && !(Number(p.BathroomsTotalInteger) >= minBaths)) return false;
+  if (days > 0 && !(p.DaysOnMarket != null && Number(p.DaysOnMarket) <= days)) return false;
+  const num = k => { const v = Number(params.get(k)); return Number.isFinite(v) && v > 0 ? v : 0; };
+  if (num('minSqft') && !(Number(p.LivingArea) >= num('minSqft'))) return false;
+  if (num('maxSqft') && !(Number(p.LivingArea) <= num('maxSqft'))) return false;
+  if (num('minLot') && !(Number(p.LotSizeAcres) >= num('minLot'))) return false;
+  if (num('maxLot') && !(Number(p.LotSizeAcres) <= num('maxLot'))) return false;
+  if (num('minYear') && !(Number(p.YearBuilt) >= num('minYear'))) return false;
+  if (num('maxYear') && !(Number(p.YearBuilt) <= num('maxYear'))) return false;
+  if (num('garage') && !(Number(p.GarageSpaces) >= num('garage'))) return false;
+  const stories = num('stories');
+  if (stories === 1 && Number(p.Stories) !== 1) return false;
+  if (stories >= 2 && !(Number(p.Stories) >= 2)) return false;
+  const hoa = params.get('hoa');
+  if (hoa === 'yes' && !(Number(p.AssociationFee) > 0)) return false;
+  if (hoa === 'no' && Number(p.AssociationFee) > 0) return false;
+  const type = params.get('type');
+  const sub = String(p.PropertySubType || '');
+  if (type === 'Townhome' && sub !== 'Townhouse' && sub !== 'Townhome') return false;
+  if (type === 'Condo' && sub !== 'Condominium' && sub !== 'Condo') return false;
+  if (type === 'House' && (sub === 'Townhouse' || sub === 'Townhome' || sub === 'Condominium' || sub === 'Condo')) return false;
+  return true;
+}
+function catalogSort(a, b, sort, status) {
+  const n = (x, y) => (Number(x) || 0) - (Number(y) || 0);
+  if (status === 'Sold' && (!sort || sort === 'sold' || sort === 'recommended')) return String(b.CloseDate || '').localeCompare(String(a.CloseDate || ''));
+  switch (sort) {
+    case 'price-asc': return n(a.ListPrice, b.ListPrice);
+    case 'price-desc': return n(b.ListPrice, a.ListPrice);
+    case 'newest': return n(a.DaysOnMarket, b.DaysOnMarket);
+    case 'size': return n(b.LivingArea, a.LivingArea);
+    case 'sold': return String(b.CloseDate || '').localeCompare(String(a.CloseDate || ''));
+    default: return String(b.ModificationTimestamp || '').localeCompare(String(a.ModificationTimestamp || ''));
+  }
+}
+function catalogFromSnapshot(snap, params) {
+  const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
+  const pins = params.get('pins') === '1';
+  const top = pins ? Math.min(1000, Math.max(1, Number(params.get('top')) || 1000)) : lookup ? Math.min(20, Math.max(1, Number(params.get('top')) || 20)) : Math.min(60, Math.max(1, Number(params.get('top')) || 48));
+  const skip = Math.max(0, Number(params.get('skip')) || 0);
+  const status = params.get('status') || '';
+  const mediaBy = {};
+  (snap.media || []).forEach(m => { (mediaBy[m.ResourceRecordKey] = mediaBy[m.ResourceRecordKey] || []).push(m); });
+  let rows = (snap.properties || []).filter(p => catalogMatch(p, params));
+  if (params.get('open') === '1' && !lookup) {
+    const soonest = new Set((snap.openHouses || []).map(o => o.ListingKey));
+    rows = rows.filter(p => soonest.has(p.ListingKey));
+    const order = new Map();
+    (snap.openHouses || []).forEach((o, i) => { if (!order.has(o.ListingKey)) order.set(o.ListingKey, i); });
+    rows.sort((a, b) => (order.get(a.ListingKey) ?? 1e9) - (order.get(b.ListingKey) ?? 1e9));
+  } else {
+    rows.sort((a, b) => catalogSort(a, b, params.get('sort'), status));
+  }
+  const total = lookup ? Math.min(rows.length, top) : rows.length;
+  const page = rows.slice(skip, skip + top);
+  const properties = pins ? page.map(p => ({
+    ListingKey: p.ListingKey, ListingId: p.ListingId, StandardStatus: p.StandardStatus, ListPrice: p.ListPrice, ClosePrice: p.ClosePrice,
+    UnparsedAddress: p.UnparsedAddress, City: p.City, PropertySubType: p.PropertySubType, BedroomsTotal: p.BedroomsTotal,
+    BathroomsTotalInteger: p.BathroomsTotalInteger, LivingArea: p.LivingArea, Latitude: p.Latitude, Longitude: p.Longitude
+  })) : page;
+  const media = pins ? [] : page.flatMap(p => mediaBy[p.ListingKey] || []);
+  const keep = new Set(page.map(p => p.ListingKey));
+  const openHouses = pins || status === 'Sold' ? [] : (snap.openHouses || []).filter(o => keep.has(o.ListingKey));
+  return { live: true, cached: true, pulledAt: snap.pulledAt || null, properties, media, openHouses, total: lookup ? properties.length : total, skip, top };
+}
+
+/** Refresh the public for-sale catalog. Called only from a feed pull, never from a page view. */
+export async function refreshCatalogCache(env) {
+  if (!feedConfigured(env)) return { ok: false, error: 'The public Trestle feed is not connected.' };
+  if (!env.BACKUPS) return { ok: false, error: 'Listing cache storage is not connected.' };
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
+  const filter = [FOR_SALE, "PropertyType eq 'Residential'", VALLEY].join(' and ');
+  const expand = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
+  let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=100&$expand=' + encodeURIComponent(expand);
+  const properties = [], media = [];
+  for (let page = 0; url && page < 250; page++) {
+    let res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (!res.ok && page === 0) {
+      url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=100';
+      res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    }
+    if (!res.ok) throw new Error('Trestle answered ' + res.status + ' while saving the listing cache.');
+    const data = await res.json();
+    (data.value || []).forEach(row => {
+      const packed = publicProperty(row);
+      properties.push(packed.property);
+      media.push(...packed.media);
+    });
+    url = data['@odata.nextLink'] || null;
+  }
+  if (!properties.length) throw new Error('The listing cache pull returned no homes.');
+  let openHouses = [];
+  try { openHouses = await fetchOpenHouses(access, null); } catch { openHouses = []; }
+  const pulledAt = new Date().toISOString();
+  const payload = { pulledAt, properties, media, openHouses };
+  await env.BACKUPS.put(CATALOG_CACHE_KEY, await gzipBytes(JSON.stringify(payload)), {
+    httpMetadata: { contentType: 'application/json', contentEncoding: 'gzip' },
+    customMetadata: { pulledAt, homes: String(properties.length) }
+  });
+  catalogSnap = { pulledAt, data: payload };
+  catalogCache.clear();
+  openCache.clear();
+  return { ok: true, homes: properties.length, pulledAt };
+}
+
 export async function publicCatalog(env, url) {
+  const params = url && url.searchParams ? url.searchParams : new URLSearchParams();
+  const status = params.get('status') || '';
+  const soldish = status === 'Sold' || status === 'any';
+  if (!soldish) {
+    const snap = await loadCatalogSnapshot(env);
+    if (snap) {
+      const cached = catalogFromSnapshot(snap, params);
+      const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
+      if (!lookup || cached.properties.length) return cached;
+    }
+  }
+  const key = 'catalog:' + String(url && url.search || '');
+  const hit = catalogCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = await publicCatalogLive(env, url);
+  if (value && value.live) {
+    catalogCache.set(key, { until: Date.now() + 45000, value });
+    if (catalogCache.size > 80) catalogCache.delete(catalogCache.keys().next().value);
+  }
+  return value;
+}
+
+async function publicCatalogLive(env, url) {
   if (!feedConfigured(env)) return { live: false, properties: [], media: [] };
-  const tok = await fetch(TRESTLE_TOKEN, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
-  }).then(r => r.json()).catch(() => ({}));
-  if (!tok.access_token) return { live: false, properties: [], media: [] };
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return { live: false, properties: [], media: [] };
   const expands = ['Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)', ''];
   const PIN_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,Latitude,Longitude';
   async function pull(filter, order, top, skip = 0, withCount = false, options = {}) {
@@ -1307,7 +1496,7 @@ export async function publicCatalog(env, url) {
       if (skip) query += '&$skip=' + skip;
       if (withCount) query += '&$count=true';
       if (expand) query += '&$expand=' + encodeURIComponent(expand);
-      const res = await fetch(query, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+      const res = await fetch(query, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
       if (res.ok) {
         const data = await res.json();
         return { value: data.value || [], count: Number(data['@odata.count']) || 0 };
@@ -1328,7 +1517,7 @@ export async function publicCatalog(env, url) {
     const pinOpts = pins ? { noMedia: true, fields: PIN_FIELDS } : {};
     if (params.get('open') === '1' && !lookup) {
       // Homes for sale with an upcoming open house, soonest first, paged like the rest of the catalog.
-      const houses = await cached('all', 600000, () => fetchOpenHouses(tok.access_token, null));
+      const houses = await cached('all', 600000, () => fetchOpenHouses(access, null));
       const soonest = new Map();
       houses.forEach(o => { if (!soonest.has(o.ListingKey)) soonest.set(o.ListingKey, o); });
       const filter = catalogFilter(params);
@@ -1366,7 +1555,10 @@ export async function publicCatalog(env, url) {
     // Open houses for the homes on this page. A failure here never hides the listings.
     let openHouses = [];
     if (!pins && status !== 'Sold' && rows.length) {
-      try { openHouses = await fetchOpenHouses(tok.access_token, rows.map(r => r.property.ListingKey)); } catch { openHouses = []; }
+      try {
+        const keys = rows.map(r => r.property.ListingKey);
+        openHouses = await cached('oh:' + keys.slice().sort().join(','), 120000, () => fetchOpenHouses(access, keys));
+      } catch { openHouses = []; }
     }
     return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top };
   } catch {
@@ -1379,17 +1571,14 @@ export async function publicCatalog(env, url) {
  *  Shown to admins only. Nothing is stored. */
 export async function priceChanges(env) {
   if (!feedConfigured(env)) return { ok: true, live: false, rows: [] };
-  const tok = await fetch(TRESTLE_TOKEN, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
-  }).then(r => r.json()).catch(() => ({}));
-  if (!tok.access_token) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
   const FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,PreviousListPrice,PriceChangeTimestamp,UnparsedAddress,City,DaysOnMarket,ListAgentFullName';
   const ACTIVE_NOW = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract')";
   const base = [ACTIVE_NOW, "PropertyType eq 'Residential'", VALLEY].join(' and ');
   const get = async (filter, order, top, skip, fields = FIELDS) => {
     const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
-    const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
     if (!res.ok) { const e = new Error('Trestle answered ' + res.status); e.status = res.status; throw e; }
     const d = await res.json();
     return { value: d.value || [], count: Number(d['@odata.count']) || 0 };
@@ -1472,11 +1661,8 @@ export async function runScheduled(env, source = 'Daily feed pull') {
   await setInternal(env, '_trestle_running', startedAt);
   try {
     const creds = scanCreds(env);
-    const tok = await fetch(TRESTLE_TOKEN, {
-      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: creds.clientId, client_secret: creds.clientSecret, grant_type: 'client_credentials', scope: 'api' })
-    }).then(r => r.json());
-    if (!tok.access_token) throw new Error('Trestle sign-in failed: ' + (tok.error_description || tok.error || 'no token'));
+    const access = await trestleAccessToken(creds.clientId, creds.clientSecret);
+    if (!access) throw new Error('Trestle sign-in failed.');
     const last = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_scan'").first();
     const started = new Date().toISOString();
     const filter = last ? 'ModificationTimestamp gt ' + last.value : "StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Pending'";
@@ -1485,7 +1671,7 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     const all = [];
     // Follow every next page. The counter only stops a feed that never ends.
     for (let page = 0; url && page < 80; page++) {
-      const res = await fetch(url, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+      const res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
       if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for the Property feed.');
       const data = await res.json();
       all.push(...(data.value || []));
@@ -1493,6 +1679,8 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     }
     const summary = await scanListings(env, all, source);
     summary.extra = await runFeedScanners(env, all, source);
+    try { summary.catalog = await refreshCatalogCache(env); }
+    catch (err) { summary.catalog = { ok: false, error: err.message || String(err) }; await recordErrors(env, null, [{ automation: 'Listing cache', listing: null, message: err.message || String(err) }]); }
     await setInternal(env, '_trestle_last_scan', started);
     await setInternal(env, '_trestle_last_run', JSON.stringify({ at: startedAt, source, ok: true, summary }));
     return summary;
@@ -1537,7 +1725,8 @@ export async function automationState(env, isAdmin) {
   const lastRun = await env.DB.prepare("SELECT value FROM settings WHERE key = '_trestle_last_run'").first();
   let last = null;
   try { last = lastRun && lastRun.value ? JSON.parse(lastRun.value) : null; } catch { last = null; }
-  out.feed = { configured: feedConfigured(env) || scanConfigured(env), privateRemarks: scanCreds(env).source === 'vow', schedule: FEED_SCHEDULE, lastRun: last };
+  const snap = await loadCatalogSnapshot(env);
+  out.feed = { configured: feedConfigured(env) || scanConfigured(env), privateRemarks: scanCreds(env).source === 'vow', schedule: FEED_SCHEDULE, lastRun: last, cachedHomes: snap ? snap.properties.length : 0, cachedAt: snap ? snap.pulledAt : null };
   out.automation_errors = errs.results.map(r => ({ id: r.id, automation: r.automation, listingKey: r.listing_key, message: r.message, at: r.created_at, notified: r.notified, notifyError: r.notify_error }));
   out.audit_log = auditRows.results.map(r => ({ id: r.id, actor: r.actor, action: r.action, target: r.target, oldValue: r.old_value, newValue: r.new_value, at: r.created_at }));
   out.do_not_contact = dnc.results.map(r => r.email);
