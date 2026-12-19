@@ -2316,6 +2316,30 @@
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
 
+  /* ---------- Record IDs are links in every table ----------
+     Any record ID shown as plain text in an admin table (a contact L-0001, closed loan M-0001, closed home H-0001,
+     lost loan X-0001, payments LP-/CP-, partner RP-, CPA-/ATT- vendors, builder offer BO-, deal D-) or an MLS number
+     becomes a link that opens that record in View mode, switching screens when needed. */
+  const ID_KINDS=[[/^L-\d{3,}$/,'lead'],[/^M-\d{3,}$/,'loans','cl-edit'],[/^H-\d{3,}$/,'closed','ch-edit'],[/^X-\d{3,}$/,'lost','ls-edit'],[/^LP-[\w-]{3,}$/,'loanpays','lp-edit'],
+    [/^CP-[\w-]{3,}$/,'payments','cp-edit'],[/^RP-[\w-]{3,}$/,'partners','rp-edit'],[/^CPA-\d{3,}$/,'cpas','vd-edit'],[/^ATT-\d{3,}$/,'attorneys','vd-edit'],[/^BO-[\w-]{3,}$/,'buildrates','br-edit'],[/^D-[\w-]{3,}$/,'deals','deal-edit']];
+  const ID_RE=/\b(L-\d{3,}|M-\d{3,}|H-\d{3,}|X-\d{3,}|LP-[\w-]{3,}|CP-[\w-]{3,}|RP-[\w-]{3,}|CPA-\d{3,}|ATT-\d{3,}|BO-[\w-]{3,}|D-[\w-]{3,})\b|MLS\s?#\s?(\d{5,})/g;
+  const ID_SKIP='a,button,select,option,input,textarea,label,form,[data-action],[data-property],[contenteditable],.id-link,thead,.tbl-frow,script,style';
+  function idLinkify(){document.querySelectorAll('#studioOverlay .adm-main table tbody td:not([data-idl])').forEach(td=>{td.dataset.idl='1';if(td.querySelector('form'))return;
+      const mlsCol=(()=>{const tr=td.parentElement,t=td.closest('table'),i=[...tr.children].indexOf(td),h=t&&t.querySelector('thead tr:first-child')?.children[i];return h&&/^\s*MLS\s*#?\s*$/i.test(h.textContent);})();
+      const tw=document.createTreeWalker(td,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement&&n.parentElement.closest(ID_SKIP)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});const nodes=[];let n;while((n=tw.nextNode()))nodes.push(n);
+      for(const node of nodes){const text=node.nodeValue;let m,last=0,frag=null;ID_RE.lastIndex=0;
+        const pieces=[];while((m=ID_RE.exec(text))){const id=m[1],mls=m[2];pieces.push([m.index,m[0].length,id?{id}:{mls}]);}
+        if(!pieces.length&&mlsCol&&/^\s*\d{5,}\s*$/.test(text))pieces.push([text.search(/\d/),text.trim().length,{mls:text.trim()}]);
+        if(!pieces.length)continue;frag=document.createDocumentFragment();
+        for(const [at,len,x] of pieces){frag.append(text.slice(last,at));const b=document.createElement('button');b.type='button';b.className='id-link';b.dataset.action='id-open';
+          if(x.id){b.dataset.id=x.id;b.title='Open '+x.id;}else{b.dataset.mls=x.mls;b.title='Open listing MLS #'+x.mls;}b.textContent=text.slice(at,at+len);frag.append(b);last=at+len;}
+        frag.append(text.slice(last));node.replaceWith(frag);}});}
+  async function idOpen(t){vwIntent='view';vwIntentAt=Date.now();
+    if(t.dataset.mls){return admAction('pc-open',{dataset:{mls:t.dataset.mls,key:''},set disabled(v){},get disabled(){return false;}});}
+    const id=t.dataset.id,k=ID_KINDS.find(([re])=>re.test(id));if(!k)return true;
+    if(k[1]==='lead'){A.tab='leads';C.view='list';C.add=false;crmLoad(id);paint();root.scrollTo({top:0,behavior:'instant'});return true;}
+    A.tab=k[1];paint();vwIntent='view';vwIntentAt=Date.now();await admAction(k[2],{dataset:{id,action:k[2]},closest:()=>null,textContent:'',set disabled(v){},get disabled(){return false;}});return true;}
+
   /* ---------- View mode for records ----------
      An existing record opened from a table (by its ID or name, or the View button) shows read-only first, with Edit
      buttons at the top and bottom. The row's Edit button, and new records, open straight in edit mode. */
@@ -3484,7 +3508,7 @@
     document.body.appendChild(el);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFresh>10000)freshen();});
   setInterval(()=>{if(Date.now()-lastFresh>=60000)freshen();},15000);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);vwScan();document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay #aslMap:not([data-on])').forEach(aslMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);vwScan();idLinkify();document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay #aslMap:not([data-on])').forEach(aslMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
@@ -3536,7 +3560,7 @@
       if(!res||res.ok===false){finish('bad','Rejected. '+(res&&res.error||'The database did not save this row.'));continue;}
       finish('ok',`${home.name} · ${home.listingKey} · ${home.status} on the Trestle feed. ${assumable?'Loan saved.':'Loan removed.'}`);}
     if(!A.imports.length)A.imports=[{row:'—',label:file.name,state:'bad',detail:'The sheet has no filled rows.'}];paintAdm();}
-  async function admAction(action,t){if(action==='ov-lead'){A.tab='leads';C.view='list';C.add=false;C.dupe=null;crmLoad(t.dataset.id);paint();root.scrollTo({top:0,behavior:'instant'});return true;}
+  async function admAction(action,t){if(action==='id-open')return idOpen(t);if(action==='ov-lead'){A.tab='leads';C.view='list';C.add=false;C.dupe=null;crmLoad(t.dataset.id);paint();root.scrollTo({top:0,behavior:'instant'});return true;}
     if(action==='ov-see'){A.tab='leads';C.view='list';C.lead=null;C.data=null;A.crmIns=t.dataset.ins;paint();root.scrollTo({top:0,behavior:'instant'});return true;}
     if(action==='lic-edit'){A.licEdit=!A.licEdit;paintAdm();return true;}
     if(action==='lic-copy'){try{await navigator.clipboard.writeText(t.dataset.v);feedback(`Copied ${t.dataset.v}`);}catch{feedback('Copy did not work in this browser.');}return true;}
