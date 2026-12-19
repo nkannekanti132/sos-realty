@@ -1248,6 +1248,25 @@ function catalogFilter(params) {
 
 /** Public listing facts for the website. Nothing here is written to the database, and agent-only fields stay out.
  *  Every response is one page of the full valley feed plus the total count. There is no 120-home cap. */
+/* Coordinates of listings by key (for the assumable map). Only ListingKey, Latitude and Longitude are asked for. */
+export async function listingCoords(env, keys) {
+  if (!feedConfigured(env) || !keys.length) return [];
+  const tok = await fetch(TRESTLE_TOKEN, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.TRESTLE_CLIENT_ID, client_secret: env.TRESTLE_CLIENT_SECRET, grant_type: 'client_credentials', scope: 'api' })
+  }).then(r => r.json()).catch(() => ({}));
+  if (!tok.access_token) return [];
+  const out = [];
+  for (let i = 0; i < keys.length; i += 40) {
+    const ors = keys.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+    const q = TRESTLE_PROPERTY + '?$select=ListingKey,Latitude,Longitude&$filter=' + encodeURIComponent('(' + ors + ')') + '&$top=40';
+    const res = await fetch(q, { headers: { authorization: 'Bearer ' + tok.access_token, accept: 'application/json' } });
+    if (!res.ok) break;
+    out.push(...((await res.json()).value || []));
+  }
+  return out;
+}
+
 export async function publicCatalog(env, url) {
   if (!feedConfigured(env)) return { live: false, properties: [], media: [] };
   const tok = await fetch(TRESTLE_TOKEN, {

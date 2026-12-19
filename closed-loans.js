@@ -1,4 +1,4 @@
-import { nextLeadId, syncClients } from './crm.js';
+import { nextLeadId, syncClients, findLeadByName } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -271,6 +271,8 @@ export async function closedLoansAction(env, ctx, action, payload) {
 
   // Link to a lead: an existing lead, or a new one made from the names given.
   let leadId = text(d.leadId, 60);
+  // No contact picked: use the one existing contact with the same first and last name, if there is exactly one.
+  if (!leadId) leadId = (await findLeadByName(env, text(d.firstName, 60), text(d.lastName, 80))) || '';
   if (leadId) {
     const lead = await env.DB.prepare('SELECT id, status, transaction_type FROM leads WHERE id = ?').bind(leadId).first();
     if (!lead) return json({ ok: false, error: 'That contact no longer exists. Pick another contact.' }, 400);

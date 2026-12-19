@@ -107,7 +107,7 @@
   const remote={on:false,users:null,leads:null,favorites:null,searches:null,alerts:null,events:null,tasks:[],session:null,review:[],flags:[],gmail:null,autoErrors:[],audit:[],dnc:[]};
   /* Assumable review, feature flags, Gmail status and automation errors. The Worker sends the full set only to an admin session. */
   const takeAutomation=s=>{remote.review=s.assumable_review||[];remote.flags=s.flags||[];remote.gmail=s.gmail||null;remote.autoErrors=s.automation_errors||[];remote.audit=s.audit_log||[];remote.dnc=s.do_not_contact||[];remote.feed=s.feed||null;remote.greetings=s.greetings||null;remote.payments=s.closedPayments||[];remote.loanPays=s.loanPayments||[];remote.rentals=s.rentals||[];remote.rentalScan=s.rentalScan||null;remote.siteMenu=s.siteMenu||null;remote.investor=s.investor||null;remote.teasers=s.investorTeasers||null;remote.agreements=s.investorAgreements||[];};
-  const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));return (!r.ok||data.ok===false)?{ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
+  const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));if((r.status===401||r.status===403)&&remote.session)setTimeout(()=>pull(),0);return (!r.ok||data.ok===false)?{...(data&&typeof data==='object'?data:{}),ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
   /* Dropdown lists from Admin → Dropdowns (admins only; others keep the built-in lists). The older list names
      (MockAPI.LOAN_TYPES …) are kept in step so every form and filter uses the maintained lists. */
   const DD_PROPS={'task.priority':'TASK_PRIORITIES','task.status':'TASK_STATUSES','task.category':'TASK_CATEGORIES','task.owner':'TASK_OWNERS',
@@ -119,7 +119,7 @@
   function applyDropdowns(s){const A=window.MockAPI;if(!A)return;if(!DD_DEF){DD_DEF={};for(const p of Object.values(DD_PROPS))DD_DEF[p]=A[p];}
     remote.dropdowns=s&&s.dropdowns||null;const L=remote.dropdowns&&remote.dropdowns.lists||{};
     for(const [k,p] of Object.entries(DD_PROPS))A[p]=L[k]||DD_DEF[p];}
-  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.crmLayout=s.crmLayout||null;remote.layouts=s.layouts||{};remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.vendors=s.vendors||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.lost=s.lostLoans||[];remote.refi=s.refi||null;remote.builderRates=s.builderRates||null;takeAutomation(s);if(s.user)remote.session=s.user;rebuild();return {ok:true};}
+  async function pull(){const ok=await DataPorts.connect();if(!ok||!DataPorts.remoteState)return offline;const s=DataPorts.remoteState;remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.crmLayout=s.crmLayout||null;remote.layouts=s.layouts||{};remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deletedTasks=s.deletedTasks||[];remote.taskAudit=s.taskAudit||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.vendors=s.vendors||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.lost=s.lostLoans||[];remote.refi=s.refi||null;remote.builderRates=s.builderRates||null;takeAutomation(s);if(s.user)remote.session=s.user;else if(remote.session){const was=remote.session;remote.session=null;remote.sessionEnded=s.sessionEnded||{reason:'expired'};window.dispatchEvent(new CustomEvent('sos-session-ended',{detail:{...remote.sessionEnded,user:was}}));}rebuild();return {ok:true};}
   const localDay=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   const clientId=()=>{const m=document.cookie.match(/(?:^|; )sos_client=([^;]+)/);return m?decodeURIComponent(m[1]):'';};
   Object.assign(window.MockAPI,{
@@ -179,6 +179,21 @@
     async resetListing(id){const h=homeById(id);if(!h)return {ok:false,error:'That listing is not in the admin list.'};if(!remote.on)return offline;const res=await DataPorts.db.assumable.reset(h.listingKey);if(!res||res.ok===false){await pull();return res||offline;}rebuild();return {ok:true};},
     isEdited(id){const h=homeById(id);return h?DataPorts.db.assumable.isEdited(h.listingKey):false;},
     getLeads(){return remote.on?remote.leads:[];},
+    /* Duplicate contacts: merge into one, or remember that a group is not a duplicate. */
+    /* Backups (admin): list saved copies, save one now, read the current rows of one table, restore rows. */
+    async backupList(){const res=await mutate('backup.list',{});return res;},
+    async backupSave(label){return mutate('backup.save',{label});},
+    async backupTable(table){const r=await fetch('/api/backup?table='+encodeURIComponent(table),{credentials:'include',cache:'no-store'});return r.ok?r.json():null;},
+    async backupRestore(table,rows,mode,source){const res=await mutate('backup.restore',{table,rows,mode,source});await pull();return res;},
+    /* Spelling: words added to the dictionary (shared for admins; this browser only for visitors). */
+    getAgentIds(){return (DataPorts.remoteState&&DataPorts.remoteState.agentIds)||null;},
+    async saveAgentIds(v){const res=await mutate('agentids.save',v);if(res&&res.ok&&DataPorts.remoteState)DataPorts.remoteState.agentIds=res.agentIds;return res;},
+    getSpellWords(){let local=[];try{local=JSON.parse(localStorage.getItem('sos-spell-words')||'[]');}catch{}return [...((DataPorts.remoteState&&DataPorts.remoteState.spellWords)||[]),...local];},
+    async addSpellWord(word){const w=String(word).toLowerCase();if(remote.on&&remote.session?.role==='admin'){const res=await mutate('spell.add',{word:w});if(res&&res.ok&&DataPorts.remoteState)DataPorts.remoteState.spellWords=res.spellWords;return res;}
+      try{const l=JSON.parse(localStorage.getItem('sos-spell-words')||'[]');l.push(w);localStorage.setItem('sos-spell-words',JSON.stringify([...new Set(l)]));}catch{}return {ok:true};},
+    getNotDuplicates(){return (DataPorts.remoteState&&DataPorts.remoteState.crm&&DataPorts.remoteState.crm.notDuplicates)||[];},
+    async mergeLeads(keep,remove,opts={}){if(!remote.on)return offline;const res=await mutate('lead.merge',{keep,remove});if(opts.pull!==false||!res||res.ok===false)await pull();return res;},
+    async notDuplicate(ids,undo){if(!remote.on)return offline;const res=await mutate('lead.notdup',{ids,undo:!!undo});await pull();return res;},
     /* ---------- Assumable review, configuration and automation ---------- */
     isAdminSession(){return remote.on&&remote.session?.role==='admin';},
     getReview(){return this.isAdminSession()?remote.review:[];},
@@ -222,10 +237,19 @@
     TASK_PRIORITIES,TASK_FREQUENCIES,TASK_STATUSES,TASK_CATEGORIES,TASK_OWNERS,
     /* Tasks are admin-only. The Worker sends them only to an admin session and rejects edits from anyone else. */
     getTasks(){return remote.on&&remote.session?.role==='admin'?remote.tasks:[];},
-    async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);if(res.next&&!remote.tasks.some(t=>t.id===res.next.id))remote.tasks.push(res.next);return res;},
+    async saveTask(task){if(!remote.on)return offline;const res=await mutate('task.save',task);if(res&&res.ok&&res.task)this.mergeTaskHistory(res.task.id,res.history);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;else remote.tasks.push(res.task);if(res.next&&!remote.tasks.some(t=>t.id===res.next.id))remote.tasks.push(res.next);return res;},
     /* Running notes: add / edit / delete one note; the server stamps the date and time. */
-    async taskNote(kind,payload){if(!remote.on)return offline;const res=await mutate('task.note.'+kind,payload);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;return res;},
-    async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});if(!res||res.ok===false)await pull();return res;},
+    async taskNote(kind,payload){if(!remote.on)return offline;const res=await mutate('task.note.'+kind,payload);if(res&&res.ok&&res.task)this.mergeTaskHistory(res.task.id,res.history);if(!res||res.ok===false){await pull();return res||offline;}const i=remote.tasks.findIndex(t=>t.id===res.task.id);if(i>=0)remote.tasks[i]=res.task;return res;},
+    async deleteTask(id){if(!remote.on)return offline;remote.tasks=remote.tasks.filter(t=>t.id!==id);const res=await mutate('task.delete',{id});await pull();return res;},
+    /* Recently deleted tasks (30 days) and restoring one. */
+    getDeletedTasks(){return this.isAdminSession()?(remote.deletedTasks||[]):[];},
+    /* Save only what changed on an existing task (with the values this page started from), so a change made on
+       another device to other fields is kept. A clash on the same field comes back as {conflict:true}. */
+    async patchTask(task,changes){const keys=Object.keys(changes).filter(k=>String(changes[k]??'')!==String(task[k]??''));if(!task||!task.id||!keys.length)return {ok:true,task,unchanged:true};
+      return this.saveTask({id:task.id,...Object.fromEntries(keys.map(k=>[k,changes[k]])),fields:keys,orig:Object.fromEntries(keys.map(k=>[k,task[k]??'']))});},
+    getTaskAudit(){return this.isAdminSession()?(remote.taskAudit||[]):[];},
+    mergeTaskHistory(id,h){if(!id||!Array.isArray(h))return;remote.taskAudit=[...h,...(remote.taskAudit||[]).filter(x=>!String(x.target||'').startsWith(id+' '))];},
+    async restoreTask(id){if(!remote.on)return offline;const res=await mutate('task.restore',{id});await pull();return res;},
     /* ---------- Closed Homes (admin only) ---------- */
     /* Turnkey rentals: the public gets posted ones only; admins get every detection. */
     /* Investor access: whether this visitor sees full assumable / rental details, the locked teasers if not, and (admins) who signed. */
@@ -324,7 +348,7 @@
   DataPorts.ready.then(connected=>{
     if(!connected||!DataPorts.remoteState)return;
     const s=DataPorts.remoteState;
-    remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.crmLayout=s.crmLayout||null;remote.layouts=s.layouts||{};remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.vendors=s.vendors||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.lost=s.lostLoans||[];remote.refi=s.refi||null;remote.builderRates=s.builderRates||null;remote.session=s.user||null;takeAutomation(s);
+    remote.on=true;applyDropdowns(s);remote.smsReady=!!s.smsReady;remote.adminMenu=s.adminMenu||null;remote.crmLayout=s.crmLayout||null;remote.layouts=s.layouts||{};remote.users=s.users;remote.leads=s.leads;remote.favorites=s.favorites||[];remote.searches=s.savedSearches||[];remote.alerts=s.alerts||[];remote.events=s.events||[];remote.tasks=s.tasks||[];remote.deletedTasks=s.deletedTasks||[];remote.taskAudit=s.taskAudit||[];remote.deals=s.builderDeals||[];remote.dealTypes=s.dealTypes||[];remote.closed=s.closedHomes||[];remote.partners=s.realtorPartners||[];remote.vendors=s.vendors||[];remote.partnerChoices=s.partnerChoices||null;remote.loans=s.closedLoans||[];remote.lost=s.lostLoans||[];remote.refi=s.refi||null;remote.builderRates=s.builderRates||null;remote.session=s.user||null;takeAutomation(s);
     rebuild();
   });
 })();

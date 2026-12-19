@@ -7,11 +7,14 @@
  * code and city, under an anonymous deal number. Admins always see everything.
  * The agreement text lives in Configuration; changing it asks everyone to sign again.
  */
-import { readFlags, audit, DEFAULT_AGREEMENT } from './assumable-automation.js';
+import { readFlags, audit, DEFAULT_AGREEMENT, listingCoords } from './assumable-automation.js';
 export { DEFAULT_AGREEMENT };
 import { rentalMetrics } from './rentals.js';
 
 export const INVESTOR_SCHEMA = [
+  // Where each listing is, looked up once from the MLS. Used only to place deals on the map; visitors
+  // without the agreement get a rounded area (see AREA), never these coordinates.
+  `CREATE TABLE IF NOT EXISTS listing_geo (listing_key TEXT PRIMARY KEY, lat REAL, lng REAL, fetched_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS investor_agreements (
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, email TEXT, name TEXT, signed_name TEXT NOT NULL,
     version TEXT NOT NULL, agreement_text TEXT, accepted_at TEXT NOT NULL, ip TEXT, user_agent TEXT,
@@ -67,6 +70,27 @@ export async function investorAccess(env, user, isAdmin) {
 }
 
 /** Teasers: the motivating numbers for each posted assumable and turnkey rental listing, without anything that identifies it. */
+/* The map area shown for a deal to visitors who have not signed the agreement: the grid square (about 1.7 by
+   1.4 miles in the Las Vegas valley) that the home is in. Every home in the same square gets the same area,
+   so the exact spot cannot be worked out. */
+const AREA = 0.025;
+const areaOf = (lat, lng) => lat == null || lng == null ? null : { lat: +((Math.floor(lat / AREA) + 0.5) * AREA).toFixed(4), lng: +((Math.floor(lng / AREA) + 0.5) * AREA).toFixed(4), size: AREA };
+/* Look up the coordinates of listings not seen before (a failed lookup is retried after a day). */
+async function listingGeo(env, keys) {
+  const rows = (await env.DB.prepare('SELECT listing_key, lat, lng, fetched_at FROM listing_geo').all().catch(() => ({ results: [] }))).results;
+  const geo = new Map(rows.map(r => [r.listing_key, r]));
+  const dayAgo = new Date(Date.now() - 86400000).toISOString();
+  const missing = keys.filter(k => { const g = geo.get(k); return !g || (g.lat == null && g.fetched_at < dayAgo); }).slice(0, 200);
+  if (missing.length) {
+    const found = await listingCoords(env, missing).catch(() => []);
+    const now = new Date().toISOString(), by = new Map(found.map(r => [r.ListingKey, r]));
+    const stmts = missing.map(k => { const r = by.get(k), lat = r && Number(r.Latitude) || null, lng = r && Number(r.Longitude) || null; geo.set(k, { listing_key: k, lat, lng, fetched_at: now });
+      return env.DB.prepare('INSERT INTO listing_geo (listing_key, lat, lng, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT(listing_key) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, fetched_at = excluded.fetched_at').bind(k, lat, lng, now); });
+    await env.DB.batch(stmts).catch(() => {});
+  }
+  return geo;
+}
+
 export async function investorTeasers(env) {
   const s = await salt(env);
   const [loans, reviews, fields, values, rentals] = await Promise.all([
@@ -77,6 +101,7 @@ export async function investorTeasers(env) {
     env.DB.prepare("SELECT * FROM rental_listings WHERE review_status IN ('Posted', 'Posted automatically')").all().then(r => r.results).catch(() => [])
   ]);
   const review = new Map(reviews.map(r => [r.listing_key, r]));
+  const geo = await listingGeo(env, loans.filter(r => { const rv = review.get(r.listing_key); return !rv || rv.review_status === 'Posted' || rv.review_status === 'Posted automatically'; }).map(r => r.listing_key));
   const fieldId = name => (fields.find(f => f.name === name) || {}).id;
   const programId = fieldId('Loan program'), verifiedId = fieldId('Loan verified');
   const value = (key, id) => id ? (values.find(v => v.listing_key === key && v.field_id === id) || {}).value || '' : '';
@@ -89,6 +114,7 @@ export async function investorTeasers(env) {
     const down = num(r.down_payment_required) != null ? num(r.down_payment_required) : price != null && balance != null ? Math.max(0, price - balance) : null;
     assumable.push({
       deal: await dealId('A', r.listing_key, s), zip: rv ? zipOf(rv.address) : '', city: rv ? rv.city || '' : '',
+      area: (() => { const g = geo.get(r.listing_key); return g ? areaOf(g.lat, g.lng) : null; })(),
       program: value(r.listing_key, programId) || 'Not set', rate, balance, months, payment: piPayment(balance, rate, months),
       downPayment: down, downEstimated: num(r.down_payment_required) == null && down != null, rentalRestrictions: r.rental_restrictions || 'Not known',
       nonVaBuyers: r.non_va_buyers || 'Not known', piti: num(r.monthly_payment), price: price != null ? price : balance != null && down != null ? balance + down : null,

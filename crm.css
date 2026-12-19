@@ -169,9 +169,12 @@
 .adm-table th[aria-sort=ascending] .th-arrow::after{content:"\25B2"}
 .adm-table th[aria-sort=descending] .th-arrow::after{content:"\25BC"}
 .adm-table th[aria-sort=ascending],.adm-table th[aria-sort=descending]{color:#0a1830}
-.adm-table th .col-grip{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:2;touch-action:none}
-.adm-table th .col-grip::after{content:"";position:absolute;top:25%;bottom:25%;left:4px;width:1px;background:#e0d9ca}
-.adm-table th .col-grip:hover::after,.adm-table th .col-grip:focus-visible::after,.adm-table.is-resizing .col-grip::after{top:0;bottom:0;width:2px;left:3px;background:#c9a24e}
+.adm-table th .col-grip{position:absolute;top:0;right:-7px;width:14px;height:100%;cursor:col-resize;z-index:3;touch-action:none}
+.adm-table th .col-grip::after{content:"";position:absolute;top:6px;bottom:6px;left:6px;width:2px;border-radius:2px;background:#d8cfbb}
+.adm-table th .col-grip::before{content:"";position:absolute;top:50%;left:3px;width:8px;height:14px;margin-top:-7px;border-left:2px dotted transparent;border-right:2px dotted transparent}
+.adm-table th:hover .col-grip::before{border-color:#b9ad93}
+.adm-table th .col-grip:hover::after,.adm-table th .col-grip:focus-visible::after,.adm-table.is-resizing .col-grip::after{top:0;bottom:0;width:3px;left:5px;background:#c9a24e}
+.adm-table th .col-grip:hover::before,.adm-table.is-resizing .col-grip::before{border-color:transparent}
 .adm-table th .col-grip:focus-visible{outline:none}
 .adm-table.is-resized{table-layout:fixed}
 .adm-table.is-resized td,.adm-table.is-resized th{overflow:hidden;text-overflow:ellipsis}
@@ -594,3 +597,175 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 @media(max-width:1100px){.br-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .br-cc{display:inline-block;padding:2px 8px;border-radius:999px;background:#eef6ee;color:#2f6b3a;font-size:12px;font-weight:600;white-space:nowrap}
+.pc-table .pc-addr{text-align:left;font-weight:500}
+/* Tasks: recently deleted list and history */
+.tk-trash{margin:0 0 14px}
+.tk-trash header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tk-trash header .adm-link{margin-left:auto}
+.tk-history{margin:10px 0;font-size:13.5px}
+.tk-history summary{cursor:pointer;font-weight:600;color:#4a4334}
+.tk-history ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px;max-height:260px;overflow:auto}
+.tk-history li{padding:6px 8px;background:#faf7f0;border-radius:6px}
+.tk-history li small{display:block;color:#6b6457;margin-top:2px}
+.tk-autosave{margin-left:auto;font-size:13px;color:#2f6b3f}
+.tk-autosave.bad{color:#a12a1b}
+
+/* Signed out because the admin account signed in somewhere else */
+.session-ended{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.55);display:grid;place-items:center;padding:20px}
+.session-ended.peek{background:transparent;pointer-events:none;place-items:end center}
+.session-ended-box{background:#fff;color:#0f172a;max-width:460px;width:100%;border-radius:14px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,.3);border-top:5px solid #dc2626;pointer-events:auto}
+.session-ended.peek .session-ended-box h2,.session-ended.peek .session-ended-box p{display:none}
+.session-ended-box h2{margin:0 0 8px;font-size:1.25rem}
+.session-ended-box p{margin:0 0 10px;line-height:1.45}
+.session-ended-note{font-size:.88rem;color:#475569}
+.session-ended-acts{display:flex;gap:10px;justify-content:flex-end;margin:14px 0 6px}
+
+/* Contacts list: insights */
+.crm-insights{margin:6px 0 10px;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:var(--card,#fff)}
+.crm-insights>header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.crm-insights>header h3{margin:0;font-size:1rem}
+.crm-insights>header .adm-link{margin-left:auto}
+.crm-ins-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin:0}
+.crm-kpi.crm-ins{min-height:0;padding:10px 12px}
+.crm-kpi.crm-ins b{font-size:1.35rem}
+.crm-kpi.crm-ins.zero{opacity:.55}
+.crm-kpi.crm-ins.on{outline:2px solid #0f172a;outline-offset:-2px;opacity:1}
+.crm-stagebar{display:flex;height:26px;border-radius:7px;overflow:hidden;margin-top:10px;gap:2px}
+.crm-stagebar button{border:0;min-width:6px;color:#fff;font-size:.74rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;cursor:pointer;opacity:.88}
+.crm-stagebar button:hover,.crm-stagebar button.on{opacity:1;box-shadow:inset 0 -3px 0 rgba(0,0,0,.35)}
+
+/* Possible duplicates */
+.crm-nav b.warn{background:#fde68a;color:#7c2d12}
+.crm-dups-head p{margin:6px 0 10px;line-height:1.45}
+.crm-dup-busy{font-weight:600;color:#1d4ed8}
+.crm-dup-done{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:8px 10px}
+.crm-dup{margin-top:12px}
+.crm-dup.flag{border-left:4px solid #f59e0b}
+.crm-dup>header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.crm-dup-why{background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 9px;font-size:.78rem;font-weight:600}
+.crm-dup-acts{margin-left:auto;display:flex;gap:8px}
+.crm-dup-table td{vertical-align:middle;font-size:.88rem}
+.crm-dup-table tr.keep td{background:#f0fdf4}
+.crm-dup-keep{display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.crm-dup-table td:nth-child(2),.crm-dup-table td:nth-child(5),.crm-dup-table td:last-child{white-space:nowrap}
+
+/* Backups */
+.bk-panel{margin-bottom:14px}
+.bk-panel p{line-height:1.45;margin:6px 0 10px}
+.bk-acts{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.bk-acts a.adm-mini{text-decoration:none;display:inline-flex;align-items:center}
+.bk-status{border-radius:10px;padding:10px 12px}
+.bk-status.ok{background:#ecfdf5;border:1px solid #a7f3d0}
+.bk-status.warn{background:#fffbeb;border:1px solid #fcd34d}
+.bk-steps{margin:8px 0 0 18px;line-height:1.5}
+.bk-steps code{background:#fff;border:1px solid #e5e7eb;border-radius:4px;padding:0 4px}
+.bk-bad{color:#b91c1c}
+.bk-msg{font-weight:600;color:#1d4ed8}
+.bk-row-acts{white-space:nowrap;display:flex;gap:12px}
+.bk-file{cursor:pointer;display:inline-block}
+.bk-open{margin-top:12px;border-top:1px solid #e5e7eb;padding-top:10px}
+.bk-open select{margin-left:6px;min-width:280px}
+.bk-sum{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:12px 0}
+.bk-sum .crm-kpi.on{outline:2px solid #0f172a;outline-offset:-2px}
+.bk-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
+.bk-tools input[type=search]{min-width:240px}
+.bk-what span{display:block;font-size:.84rem}
+.bk-table td{vertical-align:top}
+.adm-mini.danger{color:#b91c1c;border-color:#fca5a5}
+
+/* Contact screen: tasks open on click */
+.crm-tasks li{display:flex;align-items:flex-start;gap:8px}
+.crm-tasks li>input{margin-top:4px;flex:none}
+.crm-task-open{all:unset;cursor:pointer;display:flex;flex-direction:column;flex:1;border-radius:6px;padding:2px 6px;margin:-2px -6px}
+.crm-task-open:hover,.crm-task-open:focus-visible{background:#f1f5f9;outline:none}
+.crm-task-open:focus-visible{box-shadow:0 0 0 2px #2563eb}
+.crm-task-open:hover span{text-decoration:underline}
+.crm-tasks li.done .crm-task-open span{text-decoration:line-through;color:#64748b}
+.crm-task-open small{color:#64748b;font-size:.8rem}
+.tk-from{margin:0 0 8px}
+
+/* Formatted text: task description */
+.rt-field>span{display:block;margin-bottom:4px}
+.rt-wrap{border:1px solid #d6d3cc;border-radius:8px;background:#fff;overflow:hidden}
+.rt-wrap:focus-within{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.15)}
+.rt-bar{display:flex;flex-wrap:wrap;gap:2px;padding:4px;border-bottom:1px solid #ece9e2;background:#faf9f6}
+.rt-btn{border:0;background:transparent;border-radius:5px;padding:4px 9px;font:inherit;font-size:.86rem;cursor:pointer;color:#1f2937;min-width:30px}
+.rt-btn:hover{background:#ece9e2}
+.rt-btn.on{background:#dbeafe;color:#1e3a8a}
+.rt-sep{width:1px;background:#e5e1d8;margin:3px 4px}
+.rt-edit{font-weight:400;font-style:normal;text-transform:none;letter-spacing:normal;color:#1f2937;min-height:72px;max-height:480px;overflow:auto;padding:8px 10px;line-height:1.5;outline:none;font-size:.95rem;white-space:normal}
+.rt-edit.empty:before,.rt-edit:empty:before{content:attr(data-ph);color:#9ca3af;pointer-events:none}
+.rt-edit ul,.rt-edit ol,.rt-view ul,.rt-view ol{margin:2px 0;padding-left:22px}
+.rt-edit ol,.rt-view ol{list-style:decimal}
+.rt-edit ol ol,.rt-view ol ol{list-style:lower-alpha}
+.rt-edit ol ol ol,.rt-view ol ol ol{list-style:lower-roman}
+.rt-edit ol ol ol ol,.rt-view ol ol ol ol{list-style:decimal}
+.rt-edit ul,.rt-view ul{list-style:disc}
+.rt-edit ul ul,.rt-view ul ul{list-style:circle}
+.rt-edit ul ul ul,.rt-view ul ul ul{list-style:square}
+.rt-view{line-height:1.45}
+.rt-view li{margin:0}
+.rt-bar,.rt-field>span{font-weight:inherit}
+
+/* A resized column wins over the default min/max widths of task cells. */
+.adm-table.is-resized td,.adm-table.is-resized th{min-width:0!important;max-width:none!important}
+
+/* Task form: Save / Cancel next to the title as well as at the bottom */
+#admTaskForm legend.tk-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;width:100%;margin-bottom:6px}
+#admTaskForm .tk-head-acts{display:inline-flex;align-items:center;gap:8px;text-transform:none;letter-spacing:normal;font-weight:400}
+#admTaskForm .tk-head-acts .studio-btn{padding:7px 14px;font-size:.82rem;min-height:0}
+#admTaskForm .tk-autosave-top{font-size:.8rem;color:#6b7280}
+#admTaskForm .tk-autosave-top.bad{color:#b91c1c}
+
+/* Spelling suggestions under a field */
+.sp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 6px;padding:6px 10px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px;font-size:.84rem;color:#374151;line-height:1.4}
+.sp-h{font-weight:600;color:#92400e}
+.sp-item{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.sp-item s{color:#b91c1c;text-decoration:underline wavy #ef4444;text-decoration-thickness:1px}
+.sp-fix{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer;font:inherit;color:#065f46;font-weight:600}
+.sp-fix:hover{background:#ecfdf5;border-color:#6ee7b7}
+.sp-act{border:0;background:none;padding:1px 3px;cursor:pointer;font:inherit;font-size:.78rem;color:#6b7280;text-decoration:underline}
+.sp-act:hover{color:#111827}
+.sp-more{color:#6b7280}
+
+/* Overview: License & IDs */
+.lic-ov .lic-row{display:flex;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid #f1ede5;flex-wrap:wrap}
+.lic-ov .lic-row:first-of-type{border-top:0}
+.lic-ov .lic-row span{color:#6b7280;font-size:.86rem;min-width:170px}
+.lic-ov .lic-row b{font-size:1.05rem;letter-spacing:.02em}
+.lic-ov .lic-copy{font-size:.8rem;margin-left:auto}
+.lic-st{font-style:normal;font-size:.8rem;font-weight:600;border-radius:999px;padding:2px 9px;margin-left:auto}
+.lic-st.ok{background:#ecfdf5;color:#065f46}.lic-st.warn{background:#fef3c7;color:#92400e}.lic-st.bad{background:#fee2e2;color:#991b1b}
+.lic-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
+.lic-form label{display:flex;flex-direction:column;gap:4px;font-size:.84rem;color:#4b5563}
+.lic-acts{display:flex;gap:8px}
+/* Search boxes with the magnifying-glass icon: keep the text clear of the icon, whatever other field styles apply. */
+.adm-search input,.studio-overlay .adm-search input,.studio-overlay .studio-field .adm-search input{padding-left:38px!important}
+.lead-search,.studio-overlay .lead-search,.studio-overlay .studio-field .lead-search{padding-left:30px!important;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8473' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center/15px!important}
+
+/* Overview: In escrow / Hot leads */
+.ov-contacts header .ov-n{display:inline-block;min-width:22px;text-align:center;background:#0f1b33;color:#fff;border-radius:999px;font-size:.75rem;padding:1px 7px;margin-right:auto;vertical-align:middle}
+.ov-ct-list{list-style:none;margin:0;padding:0}
+.ov-ct-list li{display:flex;align-items:center;gap:10px;border-top:1px solid #f1ede5}
+.ov-ct-list li:first-child{border-top:0}
+.ov-ct{all:unset;cursor:pointer;flex:1;display:flex;flex-direction:column;padding:8px 6px;border-radius:6px;min-width:0}
+.ov-ct:hover,.ov-ct:focus-visible{background:#faf6ec}
+.ov-ct:focus-visible{outline:2px solid #2563eb}
+.ov-ct b{font-size:.95rem;color:#0f1b33}
+.ov-ct small{font-size:.8rem;color:#6b7280}
+.ov-ct small em.late{color:#b91c1c;font-style:normal;font-weight:600}
+.ov-ct small em.none{color:#9a6b00;font-style:normal}
+.ov-ct-call{font-size:.8rem;color:#1f7a52;white-space:nowrap;text-decoration:none}
+.ov-ct-call:hover{text-decoration:underline}
+.ov-more{margin:6px 0 0}
+
+.ov-contacts>header{display:flex;align-items:center;gap:8px}
+
+/* Text cursor easy to find: blue cursor, I-beam pointer, and a band on the current line of the description */
+.rt-body{position:relative}
+.rt-edit{position:relative;z-index:1;cursor:text;caret-color:#2563eb;line-height:1.6}
+.rt-line{position:absolute;left:0;right:0;z-index:0;background:#eef4ff;border-left:3px solid #2563eb;pointer-events:none;opacity:0;transition:top .06s ease}
+.rt-line.on{opacity:1}
+.studio-overlay textarea,.studio-overlay input[type=text],.studio-overlay input:not([type]),.studio-overlay input[type=search],.studio-overlay input[type=email]{caret-color:#2563eb}
+.studio-overlay textarea{cursor:text;line-height:1.55}
+.rt-body{overflow:hidden}

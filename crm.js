@@ -52,6 +52,76 @@ export async function nextLeadId(env) {
 /* Tables that store a lead's ID, so renumbering keeps every link. */
 const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['leads', 'spouse_id']];
 
+/* Same person by name: the first word of the first name and the last word of the last name, lower case,
+   letters only ("Purushotham Reddy | Yadavalli" and "Purushotham | Yadavalli" match). */
+const nameWords = x => String(x || '').toLowerCase().normalize('NFKD').replace(/[^a-z ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+export function nameKey(first, last) {
+  const f = nameWords(first), l = nameWords(last);
+  return f.length && l.length ? f[0] + '|' + l[l.length - 1] : '';
+}
+/* The one existing (not archived) contact with this first and last name, or null when there is none or more
+   than one (then a new contact is made and shows up under Possible duplicates for review). */
+export async function findLeadByName(env, first, last) {
+  const k = nameKey(first, last);
+  if (!k) return null;
+  const rows = (await env.DB.prepare('SELECT id, name, first_name, last_name FROM leads WHERE archived IS NOT 1').all()).results;
+  const hits = rows.filter(r => nameKey(r.first_name != null ? r.first_name : splitName(r.name).first, r.last_name != null ? r.last_name : splitName(r.name).last) === k);
+  return hits.length === 1 ? hits[0].id : null;
+}
+
+/* Merge duplicate contacts into one. Every link (closed homes and loans, lost loans, refi tracking, notes,
+   tasks, deleted tasks, greetings, spouse links) moves to the kept contact; its blank details are filled
+   from the others; a differing email or phone is saved as a note; then the duplicates are deleted. */
+async function mergeLeads(env, keep, gone, by, now) {
+  const ids = gone.map(g => g.id), qs = ids.map(() => '?').join(',');
+  const set = {}, extra = [];
+  const blank = v => v == null || v === '' || v === '[]' || v === '{}';
+  for (const c of ['email', 'phone', 'middle_name', 'date_of_birth', 'referred_by', 'assigned_to', 'user_id', 'client_id', 'lead_type'])
+    if (blank(keep[c])) { const g = gone.find(x => !blank(x[c])); if (g) set[c] = g[c]; }
+  if (keep.credit_score == null) { const g = gone.find(x => x.credit_score != null); if (g) { set.credit_score = g.credit_score; set.credit_score_date = g.credit_score_date || null; } }
+  const follow = [keep, ...gone].map(x => x.next_follow_up).filter(Boolean).sort()[0];
+  if (follow && follow !== keep.next_follow_up) set.next_follow_up = follow;
+  const tts = [keep, ...gone].map(x => x.transaction_type).filter(Boolean);
+  const tt = tts.some(t => t !== tts[0]) || tts.includes('Both Home and Loans') ? 'Both Home and Loans' : tts[0];
+  if (tt && tt !== keep.transaction_type) set.transaction_type = tt;
+  const tags = [...new Set([keep, ...gone].flatMap(x => { try { return JSON.parse(x.tags || '[]'); } catch { return []; } }))];
+  if (tags.length) set.tags = JSON.stringify(tags);
+  if (!keep.starred && gone.some(g => g.starred)) set.starred = 1;
+  if (blank(keep.spouse_id)) { const g = gone.find(x => x.spouse_id && x.spouse_id !== keep.id && !ids.includes(x.spouse_id)); if (g) set.spouse_id = g.spouse_id; }
+  const email = set.email || keep.email, phone = set.phone || keep.phone, digits = p => String(p || '').replace(/\D/g, '').slice(-10);
+  for (const g of gone) {
+    if (g.email && email && g.email.toLowerCase() !== String(email).toLowerCase()) extra.push(`Other email: ${g.email}`);
+    if (g.phone && phone && digits(g.phone) !== digits(phone)) extra.push(`Other phone: ${g.phone}`);
+  }
+  const stmts = [];
+  for (const [t, c] of LEAD_REFS) {
+    if (t === 'leads') continue;
+    const cols = (await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results.map(x => x.name);
+    if (cols.includes(c)) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} IN (${qs})`).bind(keep.id, ...ids));
+  }
+  stmts.push(env.DB.prepare(`UPDATE task_trash SET data = json_set(data, '$.lead_id', ?) WHERE json_extract(data, '$.lead_id') IN (${qs})`).bind(keep.id, ...ids));
+  stmts.push(env.DB.prepare(`UPDATE leads SET spouse_id = ? WHERE spouse_id IN (${qs}) AND id <> ?`).bind(keep.id, ...ids, keep.id));
+  const cols = Object.keys(set);
+  stmts.push(env.DB.prepare(`UPDATE leads SET ${cols.map(c => c + ' = ?').join(', ')}${cols.length ? ', ' : ''}updated_at = ? WHERE id = ?`).bind(...cols.map(c => set[c]), now, keep.id));
+  stmts.push(env.DB.prepare(`UPDATE leads SET spouse_id = NULL WHERE id = ? AND (spouse_id = ? OR spouse_id IN (${qs}))`).bind(keep.id, keep.id, ...ids));
+  const label = g => `${g.id} (${[g.first_name, g.middle_name, g.last_name].filter(Boolean).join(' ') || g.name || g.email || 'no name'})`;
+  stmts.push(env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind('N-' + crypto.randomUUID().slice(0, 8), keep.id, 'status', `Merged duplicate contact${gone.length === 1 ? '' : 's'} ${gone.map(label).join(', ')} into this one.${extra.length ? '\n' + extra.join('\n') : ''}`, '', by, now));
+  stmts.push(env.DB.prepare(`DELETE FROM leads WHERE id IN (${qs})`).bind(...ids));
+  await env.DB.batch(stmts);
+  await syncClients(env);
+  // A client resting at New, Contacted or Closed moves to Past client (the same rule used on Dec 14).
+  const k = await env.DB.prepare('SELECT contact_type, status FROM leads WHERE id = ?').bind(keep.id).first();
+  if (k && k.contact_type === 'Client' && ['New', 'Contacted', 'Closed'].includes(k.status)) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE leads SET status = 'Past client', updated_at = ? WHERE id = ?").bind(now, keep.id),
+      env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind('N-' + crypto.randomUUID().slice(0, 8), keep.id, 'status', `Stage changed from ${k.status} to Past client after merging duplicates.`, 'Past client', by, now)
+    ]);
+  }
+  return { filled: cols.filter(c => c !== 'tags'), notes: extra };
+}
+
 /* One time (Dec 11, 2026, at the owner's request): renumber every lead L-0001, L-0002, … in the order they
    were added (submitted date, then insert order), updating every table that links to a lead, all in one
    transaction. A marker in settings stops it from running again. */
@@ -278,6 +348,8 @@ function score(s, now) {
 /* Admin-only lead list with signals. Visitors get an empty list. */
 export async function crmState(env, isAdmin) {
   if (!isAdmin) return { leads: [], crm: { stages: LEAD_STAGES, types: LEAD_TYPES, contactTypes: CONTACT_TYPES } };
+  const nd = await env.DB.prepare("SELECT value FROM settings WHERE key = 'crm_not_dups'").first().catch(() => null);
+  let notDuplicates = []; try { notDuplicates = JSON.parse(nd && nd.value || '[]'); } catch {}
   const [leads, events, favs, searches, alerts, notes] = await Promise.all([
     env.DB.prepare('SELECT * FROM leads ORDER BY submitted_at DESC').all(),
     env.DB.prepare("SELECT json_extract(payload, '$.clientId') AS cid, type, COUNT(*) AS n, MAX(created_at) AS last FROM events WHERE created_at >= ? GROUP BY cid, type").bind(new Date(Date.now() - 90 * 86400000).toISOString()).all(),
@@ -307,7 +379,7 @@ export async function crmState(env, isAdmin) {
       };
       return leadOut(r, { ...sig, ...score(sig, now) });
     }),
-    crm: { stages: LEAD_STAGES, types: LEAD_TYPES, transactionTypes: TRANSACTION_TYPES, contactTypes: CONTACT_TYPES }
+    crm: { stages: LEAD_STAGES, types: LEAD_TYPES, transactionTypes: TRANSACTION_TYPES, contactTypes: CONTACT_TYPES, notDuplicates }
   };
 }
 
@@ -461,6 +533,27 @@ export async function crmAction(env, ctx, action, payload) {
   const by = ctx.user ? ctx.user.name : 'Admin';
   const now = new Date().toISOString();
 
+  if (action === 'lead.merge') {
+    const keepId = String(payload.keep || ''), remove = [...new Set([].concat(payload.remove || []).map(String))].filter(x => x && x !== keepId);
+    if (!keepId || !remove.length) return json({ ok: false, error: 'Pick the contact to keep and at least one duplicate.' }, 400);
+    const all = [keepId, ...remove];
+    const rows = (await env.DB.prepare(`SELECT * FROM leads WHERE id IN (${all.map(() => '?').join(',')})`).bind(...all).all()).results;
+    const keep = rows.find(r => r.id === keepId), gone = rows.filter(r => r.id !== keepId);
+    const missing = all.filter(id => !rows.some(r => r.id === id));
+    if (missing.length) return json({ ok: false, error: `${missing.join(', ')} no longer exist${missing.length === 1 ? 's' : ''} (already merged or deleted). The list is refreshed.` }, 404);
+    const res = await mergeLeads(env, keep, gone, by, now);
+    await env.DB.prepare('INSERT INTO audit_log (actor, action, target, old_value, new_value, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(by, 'lead.merge', keepId, JSON.stringify(gone), JSON.stringify({ keep: keepId, removed: remove, ...res }), now).run().catch(() => {});
+    return json({ ok: true, keep: keepId, removed: remove, ...res });
+  }
+  if (action === 'lead.notdup') {
+    const key = [...new Set([].concat(payload.ids || []).map(String))].sort().join(',');
+    if (!key.includes(',')) return json({ ok: false, error: 'Pick at least two contacts.' }, 400);
+    const cur = await env.DB.prepare("SELECT value FROM settings WHERE key = 'crm_not_dups'").first().catch(() => null);
+    let list = []; try { list = JSON.parse(cur && cur.value || '[]'); } catch {}
+    list = payload.undo ? list.filter(k => k !== key) : [...new Set([...list, key])];
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('crm_not_dups', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(JSON.stringify(list), by, now).run();
+    return json({ ok: true, notDuplicates: list });
+  }
   if (action === 'lead.detail') {
     const d = await leadDetail(env, String(payload.id));
     return d ? json({ ok: true, ...d }) : json({ ok: false, error: 'That contact no longer exists.' }, 404);
