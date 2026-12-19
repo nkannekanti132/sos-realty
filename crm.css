@@ -769,3 +769,26 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .studio-overlay textarea,.studio-overlay input[type=text],.studio-overlay input:not([type]),.studio-overlay input[type=search],.studio-overlay input[type=email]{caret-color:#2563eb}
 .studio-overlay textarea{cursor:text;line-height:1.55}
 .rt-body{overflow:hidden}
+
+/* View mode for records: fields read as text; Edit buttons to switch */
+form.vw-on input:disabled,form.vw-on select:disabled,form.vw-on textarea:disabled{background:transparent!important;border-color:transparent!important;box-shadow:none!important;color:#111827!important;-webkit-text-fill-color:#111827;opacity:1!important;cursor:default;padding-left:2px!important;appearance:none;-webkit-appearance:none;background-image:none!important;resize:none}
+form.vw-on input:disabled::placeholder,form.vw-on textarea:disabled::placeholder{color:transparent}
+form.vw-on input[type=checkbox]:disabled,form.vw-on input[type=radio]:disabled{appearance:auto;-webkit-appearance:auto}
+form.vw-on .rt-bar,form.vw-on .sp-bar,form.vw-on button[type=submit],form.vw-on .tk-autosave,form.vw-on .lead-search,form.vw-on [data-action*="delete"],form.vw-on .adm-del,form.vw-on .danger{display:none!important}
+form.vw-on .rt-wrap{border-color:transparent;background:transparent}
+form.vw-on .rt-edit{cursor:default}
+form.vw-on label,form.vw-on .studio-field>span{color:#6b7280}
+form.vw-on{background-image:linear-gradient(#fbfaf7,#fbfaf7)}
+.vw-tag{display:inline-block;margin-left:10px;font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:#e0e7ff;color:#3730a3;border-radius:999px;padding:2px 8px;vertical-align:middle}
+.vw-edit{margin-right:6px}
+.vw-foot{display:flex;gap:8px;margin-top:12px}
+.vw-view-btn{margin-right:4px}
+form.vw-on input:disabled,form.vw-on select:disabled,form.vw-on textarea:disabled{pointer-events:none}
+
+form.vw-on button:not([type]),form.vw-on button[type=submit]{display:none!important}
+form.vw-on input:disabled::placeholder,form.vw-on textarea:disabled::placeholder{color:#9ca3af!important;-webkit-text-fill-color:#9ca3af}
+form.vw-on header .vw-edit{margin-left:auto}
+form.vw-on header{gap:10px}
+
+form.vw-on textarea:disabled{resize:none!important}
+form.vw-on .tk-note-edit:has(textarea[name=newNote]){display:none}

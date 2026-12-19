@@ -2315,6 +2315,58 @@
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
 
+  /* ---------- View mode for records ----------
+     An existing record opened from a table (by its ID or name, or the View button) shows read-only first, with Edit
+     buttons at the top and bottom. The row's Edit button, and new records, open straight in edit mode. */
+  const VW_FORMS=['admTaskForm','admEditForm','admClosedForm','admLoanForm','admLoanPayForm','admPayForm','admLostForm','admPartnerForm','admVendorForm','admRateForm','brOfferForm','admDealForm','admRentalForm'];
+  const VW_ACTS=['adm-task-edit','adm-edit','cl-edit','ch-edit','vd-edit','ls-edit','lp-edit','cp-edit','rp-edit','br-edit','deal-edit','tr-edit'];
+  let vwIntent='view',vwIntentAt=0;const vwEditKeys=new Set();
+  const vwKey=f=>f.id+':'+(f.dataset.id||f.dataset.key||(f.querySelector('h3,legend')||{}).textContent||'');
+  const vwIsNew=f=>{if(f.id==='admTaskForm')return !f.dataset.id;const t=((f.querySelector('header h3,legend')||{}).textContent||'').trim();return /^(add|new)\b/i.test(t);};
+  // Remember how a record was opened: the Edit button means edit; an ID, a name or View means view.
+  // On window, in the capture phase, so it runs before the click opens the form.
+  const vwNote=e=>{const b=e.target.closest&&e.target.closest(VW_ACTS.map(a=>`[data-action="${a}"]`).join(','));if(!b||b.closest('form'))return;
+    vwIntent=b.dataset.vwOpen==='view'?'view':/^\s*(edit|update)\s*$/i.test(b.textContent)?'edit':'view';vwIntentAt=Date.now();};
+  window.addEventListener('pointerdown',vwNote,true);window.addEventListener('click',vwNote,true);window.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')vwNote(e);},true);
+  function vwScan(){const live=new Set();
+    // A View button beside each row's Edit button where the row has no ID or name to click.
+    document.querySelectorAll(VW_ACTS.filter(a=>a!=='adm-task-edit').map(a=>`table [data-action="${a}"]:not([data-vw-done])`).join(',')).forEach(b=>{b.dataset.vwDone='1';
+      if(!/^\s*edit\s*$/i.test(b.textContent)||!b.dataset.id&&!b.dataset.key)return;const row=b.closest('tr');
+      if(row&&[...row.querySelectorAll(`[data-action="${b.dataset.action}"]`)].some(x=>x!==b&&!/^\s*(edit|close|\+)/i.test(x.textContent)))return;
+      const v=b.cloneNode(true);v.textContent='View';v.dataset.vwOpen='view';v.classList.add('vw-view-btn');v.removeAttribute('data-vw-done');v.dataset.vwDone='1';b.before(v);});
+    document.querySelectorAll(VW_FORMS.map(id=>'#'+id).join(',')).forEach(f=>{const k=vwKey(f);live.add(k);if(f.dataset.vw)return;f.dataset.vw='1';
+      if(vwIsNew(f)){vwEditKeys.add(k);return;}
+      if(vwEditKeys.has(k))return;
+      if(Date.now()-vwIntentAt<2500&&vwIntent==='edit'){vwEditKeys.add(k);return;}
+      vwEnter(f);});
+    for(const k of [...vwEditKeys])if(!live.has(k))vwEditKeys.delete(k);}
+  function vwEnter(f){f.classList.add('vw-on');
+    f.querySelectorAll('input,select,textarea').forEach(el=>{if(el.type==='hidden'||el.disabled)return;el.disabled=true;el.dataset.vwDis='1';
+      // Empty fields read "—" (dates too, instead of mm/dd/yyyy).
+      if(!el.value&&el.tagName!=='SELECT'&&!/^(checkbox|radio|range|color|file)$/.test(el.type)){el.dataset.vwPh=el.getAttribute('placeholder')??'';el.placeholder='—';if(/^(date|datetime-local|month|time|week|number)$/.test(el.type)){el.dataset.vwType=el.type;el.type='text';}}});
+    // "Edit task" / "Edit closed loan" read "View …" while viewing.
+    const ttl=f.querySelector('legend.tk-legend > span')||f.querySelector('header h3')||f.querySelector('legend');const tn=ttl&&[...ttl.childNodes].find(n=>n.nodeType===3&&/^\s*Edit\b/.test(n.nodeValue));if(tn){tn.dataset=null;f._vwTitle=[tn,tn.nodeValue];tn.nodeValue=tn.nodeValue.replace(/^(\s*)Edit\b/,'$1View');}
+    f.querySelectorAll('[contenteditable="true"]').forEach(el=>{el.contentEditable='false';el.dataset.vwCe='1';});
+    const btn=()=>{const b=document.createElement('button');b.type='button';b.className='studio-btn vw-edit adm-mini';b.dataset.vwEdit='1';b.textContent='Edit';b.title='Switch to editing';return b;};
+    const head=f.querySelector('.tk-head-acts')||f.querySelector('header')||f.querySelector('legend');
+    if(head){const b=btn();const cancel=head.querySelector('[data-action$="-cancel"],[data-action="adm-task-edit"]');cancel?cancel.before(b):head.appendChild(b);}
+    const foot=[...f.querySelectorAll('.adm-edit-actions,.ch-actions,.crm-form-foot,.adm-actions,footer')].pop();
+    const b2=btn();if(foot)foot.prepend(b2);else{const d=document.createElement('div');d.className='vw-foot';d.appendChild(b2);f.appendChild(d);}
+    f.querySelectorAll('[data-action$="-cancel"],[data-action="adm-task-edit"][data-id=""]').forEach(c=>{if(/cancel/i.test(c.textContent))c.textContent='Close';});
+    const tag=document.createElement('span');tag.className='vw-tag';tag.textContent='View only';(f.querySelector('legend.tk-legend > span')||f.querySelector('header h3')||f.querySelector('legend')||f).appendChild(tag);}
+  function vwExit(f,focusEl){vwEditKeys.add(vwKey(f));f.classList.remove('vw-on');
+    f.querySelectorAll('[data-vw-dis]').forEach(el=>{el.disabled=false;delete el.dataset.vwDis;
+      if('vwPh' in el.dataset){if(el.dataset.vwType){el.type=el.dataset.vwType;delete el.dataset.vwType;}el.dataset.vwPh?el.placeholder=el.dataset.vwPh:el.removeAttribute('placeholder');delete el.dataset.vwPh;}});
+    if(f._vwTitle){f._vwTitle[0].nodeValue=f._vwTitle[1];f._vwTitle=null;}
+    f.querySelectorAll('[data-vw-ce]').forEach(el=>{el.contentEditable='true';delete el.dataset.vwCe;});
+    f.querySelectorAll('[data-vw-edit],.vw-tag,.vw-foot').forEach(x=>x.remove());
+    f.querySelectorAll('[data-action$="-cancel"],[data-action="adm-task-edit"][data-id=""]').forEach(c=>{if(c.textContent==='Close'&&!f.dataset.dirty)c.textContent='Cancel';});
+    (focusEl&&!focusEl.disabled?focusEl:f.querySelector('input:not([type=hidden]):not([disabled]),select,textarea,.rt-edit'))?.focus();}
+  document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-vw-edit]');if(!b)return;e.preventDefault();e.stopPropagation();vwExit(b.closest('form'));},true);
+  // Double-click a field in view mode to start editing it.
+  document.addEventListener('dblclick',e=>{const f=e.target.closest&&e.target.closest('form.vw-on');if(!f)return;const lab=e.target.closest('label,.studio-field,.rt-wrap');
+    const el=lab&&lab.querySelector('input:not([type=hidden]),select,textarea,.rt-edit');vwExit(f,el);});
+
   /* ---------- Spelling ----------
      Free-text fields (task, task description, notes, messages) are checked against an English dictionary a moment
      after typing stops. Names are not flagged: every contact, user, vendor and partner name is known, and a
@@ -3427,7 +3479,7 @@
     document.body.appendChild(el);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFresh>10000)freshen();});
   setInterval(()=>{if(Date.now()-lastFresh>=60000)freshen();},15000);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay #aslMap:not([data-on])').forEach(aslMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);vwScan();document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay #aslMap:not([data-on])').forEach(aslMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}
