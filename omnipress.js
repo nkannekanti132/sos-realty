@@ -313,7 +313,8 @@
     m.bindPopup(pinPopup(h),{closeButton:false,offset:[0,full?-6:-30],maxWidth:300,minWidth:220});
     m.on('click',()=>hot(h.id,true));return m;}
   function openPinHome(h){if(!lmap||!h)return;hot(h.id,true);L.popup({closeButton:false,offset:[0,-8],maxWidth:300,minWidth:220}).setLatLng(h.latlng).setContent(pinPopup(h)).openOn(lmap);}
-  const PinCanvas=L.Layer.extend({
+  /* Built when the map is first drawn, so a page still works if the map library has not loaded. */
+  let PinCanvasCls=null;const PinCanvas=function(h){if(!PinCanvasCls)PinCanvasCls=L.Layer.extend({
     initialize(homes){this._homes=homes||[];this._hits=[];this._raf=0;this._hot=pinHot;},
     setHomes(homes){this._homes=homes||[];this.schedule();},
     setHot(id){this._hot=id;this.schedule();},
@@ -338,7 +339,7 @@
     _onClick(e){if(!this._map)return;const pt=this._map.latLngToContainerPoint(e.latlng);let best=null;
       for(let i=0;i<this._hits.length;i++){const hit=this._hits[i],d=Math.hypot(hit.x-pt.x,hit.y-pt.y);if(d<=hit.r&&(!best||d<best.d))best={hit,d};}
       if(!best)return;const home=best.hit.home;setTimeout(()=>openPinHome(home),0);}
-  });
+  });return new PinCanvasCls(h);};
   function drawPins(){if(!lmap)return;const full=mapShowsAll()&&state.pins&&state.pins.key===pinKey();const homes=mapHomesNow().filter(hasPoint);
     if(full){if(pinLayer){lmap.removeLayer(pinLayer);pinLayer=null;}markers={};
       if(!pinCanvas){pinCanvas=new PinCanvas(homes);lmap.addLayer(pinCanvas);}else pinCanvas.setHomes(homes);}
