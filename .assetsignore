@@ -36,3 +36,4 @@ builder-rates.js
 lost-loans.js
 price-checks.js
 refi.js
+twofa.js

@@ -1913,7 +1913,7 @@
       <p class="auth-sso-note">You’ll be asked to share your email address; it’s required for your account. A phone number is optional. See our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p></div><div class="auth-or"><span>or with email</span></div>`;}
   // An auth error with one button that takes the visitor to the other form, keeping the email they typed.
   function authErrWithAction(msg,action,email,label){return `<span>${esc(msg)}</span><br><button type="button" class="auth-inline-btn" data-action="${action}" data-email="${esc(email)}">${label}</button>`;}
-  function authStepView(st){if(st.kind==='forgot')return forgotStep(st);if(st.kind==='reset')return resetStep(st);return codeStep(st);}
+  function authStepView(st){if(st.kind==='twofa')return twofaStep(st);if(st.kind==='forgot')return forgotStep(st);if(st.kind==='reset')return resetStep(st);return codeStep(st);}
   function codeStep(st){return `<form id="studioCodeForm" novalidate><span class="studio-eyebrow">EMAIL VERIFICATION</span><h2 class="auth-code-title">Verify your email</h2>
       ${st.note?`<p class="auth-note">${esc(st.note)}</p>`:''}
       <p class="auth-code-sub">We sent a 6-digit verification code to <b>${esc(st.sentTo)}</b>. It expires in ${st.minutes||10} minutes.</p>
@@ -1922,6 +1922,18 @@
       <button class="studio-btn auth-submit" type="submit">Verify email and sign in</button>
       <p class="auth-switch"><button type="button" data-action="auth-resend">Send a new code</button> · <button type="button" data-action="auth-back">Back to sign in</button></p>
       <p class="auth-hint">Can’t find it? Check your spam or promotions folder.</p></form>`;}
+  /* Second step of sign-in when two-step sign-in is on. */
+  function twofaStep(st){const how=st.method==='app'?'Open your authenticator app and enter the 6-digit code it shows for Cherish Homes.':st.method==='sms'?`We texted a 6-digit code to <b>${esc(st.sentTo||'your phone')}</b>.`:`We emailed a 6-digit code to <b>${esc(st.sentTo||'your email')}</b>. It expires in 10 minutes.`;
+    return `<form id="studioTwofaForm" novalidate><span class="studio-eyebrow">TWO-STEP SIGN-IN</span><h2 class="auth-code-title">${st.backup?'Use a backup code':'Enter your sign-in code'}</h2>
+      ${st.note?`<p class="auth-note">${esc(st.note)}</p>`:''}
+      <p class="auth-code-sub">${st.backup?'Enter one of the backup codes you saved when you turned on two-step sign-in. Each code works once.':how}</p>
+      ${st.backup?`<label class="studio-field">Backup code<input name="code" class="auth-code-input" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="12" required placeholder="abcd-efgh"></label>`
+        :`<label class="studio-field">6-digit code<input name="code" class="auth-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required placeholder="123456"></label>`}
+      <label class="auth-trust"><input type="checkbox" name="trust" ${st.trust?'checked':''}> Trust this browser for 30 days</label>
+      <p class="auth-error" role="alert" hidden></p>
+      <button class="studio-btn auth-submit" type="submit">Sign in</button>
+      <p class="auth-switch">${st.method!=='app'&&!st.backup?'<button type="button" data-action="twofa-resend">Send a new code</button> · ':''}<button type="button" data-action="twofa-backup">${st.backup?'Use the '+(st.method==='app'?'authenticator code':st.method==='sms'?'texted code':'emailed code')+' instead':'Use a backup code'}</button> · <button type="button" data-action="auth-back">Back to sign in</button></p>
+      <p class="auth-hint">Lost your phone and your backup codes? Call Janardhan at (702) 215-1838 to get back in.</p></form>`;}
   function forgotStep(st){return `<form id="studioForgotForm" novalidate><span class="studio-eyebrow">PASSWORD RESET</span><h2 class="auth-code-title">Reset your password</h2>
       <p class="auth-code-sub">Enter the email address for your account and we’ll send a 6-digit reset code.</p>
       ${field('email','Email',`<input type="email" required autocomplete="email" value="${esc(st.email||'')}" placeholder="you@example.com">`)}
@@ -1969,6 +1981,51 @@
 
   /* ---------- Buyer account ---------- */
   /* Account settings: name and phone, and the password. Email is the sign-in ID and is shown, not edited. */
+  /* ---------- Two-step sign-in: account card and recommendation ---------- */
+  const TF_NAMES={app:'Authenticator app',sms:'Text message',email:'Email code'};
+  const tfS=()=>A.tf||(A.tf={});
+  function twofaCard(u){const s=tfS(),pv=u.phone&&u.phoneVerified;
+    if(s.codes)return `<p class="acct-note"><b>Save these backup codes now.</b> Each one signs you in once if you can't get a code (lost phone, no signal). They won't be shown again.</p>
+      <ol class="tf-codes">${s.codes.map(c=>`<li><code>${esc(c)}</code></li>`).join('')}</ol>
+      <div class="tf-acts"><button type="button" class="studio-btn secondary" data-action="tf-copy">Copy</button><button type="button" class="studio-btn secondary" data-action="tf-download">Download</button><button type="button" class="studio-btn" data-action="tf-done">I saved them</button></div>`;
+    if(s.setup){const st=s.setup;return `${st.method==='app'?`<ol class="tf-steps"><li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Authy or 1Password) and add an account.</li><li>Scan this QR code${window.SosQR?'':' (loading…)'}:<div class="tf-qr">${window.SosQR?SosQR.svg(st.uri,180):''}</div>Can't scan? Enter this key: <code class="tf-key">${esc(st.secret.replace(/(.{4})/g,'$1 ').trim())}</code></li><li>Type the 6-digit code the app shows:</li></ol>`
+        :`<p class="acct-note">We ${st.method==='sms'?'texted':'emailed'} a 6-digit code to <b>${esc(st.sentTo)}</b>. Enter it to turn on two-step sign-in.</p>`}
+      <form id="tfConfirmForm" class="tf-row" data-nospell novalidate><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" aria-label="6-digit code" required><button class="studio-btn" type="submit">Turn on</button><button type="button" class="adm-link" data-action="tf-cancel">Cancel</button></form>
+      <p class="auth-error" role="alert" ${s.err?'':'hidden'}>${esc(s.err||'')}</p>`;}
+    if(s.check)return `<p class="acct-note">${s.check.action==='disable'?'To turn off two-step sign-in, confirm it\'s you.':'To make new backup codes, confirm it\'s you.'} ${u.twofaMethod==='app'?'Enter the code from your authenticator app':`Enter the code we ${u.twofaMethod==='sms'?'texted':'emailed'} to ${esc(s.check.sentTo||'')}`}, or a backup code.</p>
+      <form id="tfCheckForm" class="tf-row" data-nospell novalidate><input name="code" autocomplete="one-time-code" maxlength="12" placeholder="123456 or backup code" aria-label="Code" required><button class="studio-btn${s.check.action==='disable'?' tf-danger':''}" type="submit">${s.check.action==='disable'?'Turn off':'Make new codes'}</button><button type="button" class="adm-link" data-action="tf-cancel">Cancel</button></form>
+      <p class="auth-error" role="alert" ${s.err?'':'hidden'}>${esc(s.err||'')}</p>`;
+    if(u.twofaMethod)return `<p class="acct-note">On since ${esc(new Date(u.twofaEnabledAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}))} with <b>${TF_NAMES[u.twofaMethod]}</b>. When you sign in on a new browser you'll be asked for a code after your password.</p>
+      <p class="acct-note">${u.twofaBackupLeft} backup code${u.twofaBackupLeft===1?'':'s'} left.${u.twofaBackupLeft<=3?' <b>Make new ones soon.</b>':''}</p>
+      <div class="tf-acts"><button type="button" class="studio-btn secondary" data-action="tf-check" data-do="backups">New backup codes</button><button type="button" class="studio-btn secondary tf-danger" data-action="tf-check" data-do="disable">Turn off</button></div>`;
+    return `<p class="acct-note">Add a second step after your password, so nobody can get into your account with your password alone. We recommend it, especially for the admin account.</p>
+      <div class="tf-methods"><button type="button" class="tf-m" data-action="tf-start" data-m="app"><b>Authenticator app</b><small>Recommended. Works without signal.</small></button>
+        <button type="button" class="tf-m" data-action="tf-start" data-m="sms" ${pv?'':'disabled'}><b>Text message</b><small>${pv?'Code to '+esc(u.phone):'Confirm your mobile number above first.'}</small></button>
+        <button type="button" class="tf-m" data-action="tf-start" data-m="email"><b>Email code</b><small>Code to ${esc(u.email)}</small></button></div>
+      <p class="auth-error" role="alert" ${s.err?'':'hidden'}>${esc(s.err||'')}</p>`;}
+  function twofaNudge(u){if(!u||u.twofaMethod||A.tfLater)return '';if(u.twofaRemindAfter&&u.twofaRemindAfter>new Date().toISOString())return '';
+    return `<div class="tf-nudge" role="note"><span class="tf-nudge-ico" aria-hidden="true">🔒</span><div><b>Recommended: turn on two-step sign-in.</b><span>A code from your phone after your password keeps your account safe even if your password is stolen.${u.role==='admin'?' This account can see every client\'s details.':''}</span></div>
+      <button type="button" class="studio-btn" data-action="tf-setup-now">Set up now</button><button type="button" class="adm-link" data-action="tf-later">Remind me in 30 days</button></div>`;}
+  function tfLoadQR(){if(window.SosQR||document.querySelector('script[data-qr]'))return;const sc=document.createElement('script');sc.src='assets/qr.js?v=1';sc.dataset.qr='1';sc.onload=()=>paint();document.head.appendChild(sc);}
+  async function tfDo(action,t){const s=tfS();s.err='';
+    if(action==='tf-setup-now'){A.acctOpen=true;if(state.route!=='account')open('account');else paint();setTimeout(()=>$('#acctTwofa')?.scrollIntoView({block:'center',behavior:'smooth'}),80);return true;}
+    if(action==='tf-later'){A.tfLater=true;paint();await MockAPI.twofa('dismiss');return true;}
+    if(action==='tf-cancel'){A.tf={};paint();return true;}
+    if(action==='tf-start'){t.disabled=true;const res=await MockAPI.twofa('start',{method:t.dataset.m});t.disabled=false;if(!res||res.ok===false){s.err=res&&res.error||'Could not start.';paint();return true;}
+      s.setup=res;if(res.method==='app')tfLoadQR();paint();setTimeout(()=>$('#tfConfirmForm [name=code]')?.focus(),50);return true;}
+    if(action==='tf-check'){const u=MockAPI.currentUser();s.check={action:t.dataset.do};if(u.twofaMethod!=='app'){const res=await MockAPI.twofa('check',{});if(!res||res.ok===false){s.check=null;s.err=res&&res.error||'Could not send a code.';paint();return true;}s.check.ticket=res.ticket;s.check.sentTo=res.sentTo;}
+      paint();setTimeout(()=>$('#tfCheckForm [name=code]')?.focus(),50);return true;}
+    if(action==='tf-copy'){try{await navigator.clipboard.writeText(s.codes.join('\n'));feedback('Backup codes copied.');}catch{feedback('Copy did not work in this browser. Use Download.');}return true;}
+    if(action==='tf-download'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([`Cherish Homes backup codes for ${MockAPI.currentUser().email}\nEach code signs you in once.\n\n${s.codes.join('\n')}\n`],{type:'text/plain'}));a.download='cherish-homes-backup-codes.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);return true;}
+    if(action==='tf-done'){A.tf={};paint();feedback('Two-step sign-in is on.');return true;}
+    return false;}
+  async function tfSubmit(f){const s=tfS(),code=f.elements.code.value.trim(),btn=f.querySelector('button[type=submit]');if(!code){f.elements.code.focus();return;}btn.disabled=true;
+    let res;try{if(f.id==='tfConfirmForm')res=await MockAPI.twofa('confirm',{ticket:s.setup.ticket,code});
+      else{const backup=/[a-z]/i.test(code);res=await MockAPI.twofa(s.check.action==='disable'?'disable':'backups',backup?{backupCode:code}:{code,ticket:s.check.ticket});}}finally{btn.disabled=false;}
+    if(!res||res.ok===false){s.err=res&&res.error||'That did not work.';paint();setTimeout(()=>{const i=$('#tfConfirmForm [name=code],#tfCheckForm [name=code]');i?.select();},30);return;}
+    if(f.id==='tfConfirmForm'){A.tf={codes:res.backupCodes};paint();return;}
+    if(s.check.action==='disable'){A.tf={};paint();feedback('Two-step sign-in is off.');return;}
+    A.tf={codes:res.backupCodes};paint();}
   function acctSettings(u){const via=(u.signInWith||[]).join(' and ');
     return `<section class="acct-set" aria-label="Account settings"><div class="acct-set-head"><h2>Account <em>settings.</em></h2><button type="button" class="adm-link" data-action="acct-settings">Close</button></div><div class="acct-set-grid">
       <form class="acct-card" id="acctProfileForm" novalidate><h3>Your details</h3>
@@ -1976,6 +2033,7 @@
         <label>Email<input value="${esc(u.email)}" disabled><small>Your email is how you sign in, so it can’t be changed here.</small></label>
         <p class="auth-error" role="alert" hidden></p><div class="acct-card-foot"><span class="acct-ok" role="status"></span><button class="studio-btn" type="submit">Save details</button></div></form>
       <div class="acct-card"><h3>Phone number</h3>${phoneBlock(u)}</div>
+      <div class="acct-card tf-card" id="acctTwofa"><h3>Two-step sign-in ${u.twofaMethod?'<span class="tf-on">On</span>':'<span class="tf-off">Off · recommended</span>'}</h3>${twofaCard(u)}</div>
       <form class="acct-card" id="acctPasswordForm" novalidate><h3>${u.hasPassword?'Change password':'Set a password'}</h3>
         ${u.hasPassword?`<label>Current password<input name="current" type="password" autocomplete="current-password" required></label>`:`<p class="acct-note">You sign in with ${esc(via||'Google or Facebook')}. Set a password to also sign in with your email and password.</p>`}
         <label>New password<input name="password" type="password" autocomplete="new-password" minlength="8" required><small>At least 8 characters.</small></label>
@@ -1998,7 +2056,7 @@
   function accountView(){const u=MockAPI.currentUser();if(!u&&MockAPI.sessionPending&&MockAPI.sessionPending())return `<section class="acct">${loadingBox('Checking your sign-in…')}</section>`;if(!u)return authView();
     const favs=MockAPI.listings.filter(h=>fav().includes(h.id)),searches=MockAPI.getSavedSearches(),alerts=MockAPI.getAlerts(),mine=MockAPI.getLeads().filter(l=>String(l.email).toLowerCase()===u.email.toLowerCase());
     const picks=MockAPI.listings.filter(h=>h.assumable&&!fav().includes(h.id)).sort((a,b)=>a.assumableRate-b.assumableRate).slice(0,3);
-    return `<section class="acct"><header class="acct-head"><span class="hdr-avatar lg">${esc(initials(u.name))}</span><div><span class="studio-eyebrow">${u.role==='admin'?'ADMIN ACCOUNT':'YOUR ACCOUNT'}</span><h1>Hi, ${esc(u.name.split(' ')[0])}.</h1><p>${esc(u.email)} · member since ${esc(new Date(u.createdAt).toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</p></div><div class="acct-head-actions">${u.role==='admin'?'<button class="studio-btn" data-go="admin">Open admin dashboard ↗</button>':''}<button class="studio-btn secondary" data-action="acct-settings" aria-expanded="${A.acctOpen?'true':'false'}">${ICON.gear}Account settings</button><button class="studio-btn secondary" data-action="sign-out">${ICON.out}Sign out</button></div></header>${A.acctOpen?acctSettings(u):phonePrompt(u)}
+    return `<section class="acct"><header class="acct-head"><span class="hdr-avatar lg">${esc(initials(u.name))}</span><div><span class="studio-eyebrow">${u.role==='admin'?'ADMIN ACCOUNT':'YOUR ACCOUNT'}</span><h1>Hi, ${esc(u.name.split(' ')[0])}.</h1><p>${esc(u.email)} · member since ${esc(new Date(u.createdAt).toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</p></div><div class="acct-head-actions">${u.role==='admin'?'<button class="studio-btn" data-go="admin">Open admin dashboard ↗</button>':''}<button class="studio-btn secondary" data-action="acct-settings" aria-expanded="${A.acctOpen?'true':'false'}">${ICON.gear}Account settings</button><button class="studio-btn secondary" data-action="sign-out">${ICON.out}Sign out</button></div></header>${twofaNudge(u)}${A.acctOpen?acctSettings(u):phonePrompt(u)}
       <div class="acct-stats">${[[favs.length,'Saved homes','organizer'],[searches.length,'Saved searches','organizer'],[alerts.length,'Listing alerts','alerts'],[mine.length,'Tour & info requests','contact']].map(([n,l,go])=>`<button data-go="${go}"><strong>${n}</strong><span>${l}</span></button>`).join('')}</div>
       <div class="studio-section-title"><h2>Your saved <em>homes.</em></h2><button data-go="search">Find more ↗</button></div>
       ${favs.length?`<div class="hf-grid acct-grid">${cards(favs)}</div>`:'<p class="acct-empty">Tap the heart on any home to keep it here.</p>'}
@@ -2169,7 +2227,7 @@
     const src={};leads.filter(l=>inRange.has(MockAPI.localDay(l.submittedAt))).forEach(l=>{src[l.source||'other']=(src[l.source||'other']||0)+1;});
     const pv=sum(cur,'views');
     const kpi=(label,val,d,sub='')=>`<article class="adm-kpi"><span>${label}</span><strong>${val}</strong><p>${d}${sub?` <small>${sub}</small>`:''}</p></article>`;
-    return `${taskPriBoxes(MockAPI.getTasks()||[])}${licPanel()}${ovContactsPanels()}${rfOverviewPanel()}<div class="adm-kpis">${kpi('Visitors',fmtN(sum(cur,'visitors')),delta(sum(cur,'visitors'),sum(prev,'visitors')),'vs previous period')}${kpi('Page views',fmtN(pv),delta(pv,sum(prev,'views')))}${kpi('Leads',fmtN(sum(cur,'leads')),delta(sum(cur,'leads'),sum(prev,'leads')),`${leads.filter(l=>l.status==='New').length} new in inbox`)}${kpi('Lead conversion',conv.toFixed(2)+'%',delta(conv,convP))}${kpi('Assumable listings',`${as.length}<small>/${ls.length}</small>`,`<em class="up">${as.length?pct(Math.min(...as.map(h=>h.assumableRate))):'—'}</em>`,'lowest rate')}${kpi('Loan-verified',`${ver.length}<small>/${as.length}</small>`,need.length?`<em class="down">${need.length} need review</em>`:'<em class="up">All verified</em>')}</div>
+    return `${twofaNudge(MockAPI.currentUser())}${taskPriBoxes(MockAPI.getTasks()||[])}${licPanel()}${ovContactsPanels()}${rfOverviewPanel()}<div class="adm-kpis">${kpi('Visitors',fmtN(sum(cur,'visitors')),delta(sum(cur,'visitors'),sum(prev,'visitors')),'vs previous period')}${kpi('Page views',fmtN(pv),delta(pv,sum(prev,'views')))}${kpi('Leads',fmtN(sum(cur,'leads')),delta(sum(cur,'leads'),sum(prev,'leads')),`${leads.filter(l=>l.status==='New').length} new in inbox`)}${kpi('Lead conversion',conv.toFixed(2)+'%',delta(conv,convP))}${kpi('Assumable listings',`${as.length}<small>/${ls.length}</small>`,`<em class="up">${as.length?pct(Math.min(...as.map(h=>h.assumableRate))):'—'}</em>`,'lowest rate')}${kpi('Loan-verified',`${ver.length}<small>/${as.length}</small>`,need.length?`<em class="down">${need.length} need review</em>`:'<em class="up">All verified</em>')}</div>
       <div class="adm-row"><section class="adm-panel wide"><header><h3>Traffic</h3><div class="adm-legend"><span style="--c:#c9a24e">Visitors</span><span style="--c:#4f7cac">Searches</span><span style="--c:#1f7a52">Saves</span></div></header>${lineChart(cur,[['visitors','Visitors','#c9a24e'],['searches','Searches','#4f7cac'],['saves','Saves','#1f7a52']])}</section>
         <section class="adm-panel"><header><h3>Needs verification</h3><button data-action="adm-tab" data-tab="listings" data-ver="no">View all ↗</button></header>${need.length?`<ul class="adm-todo">${need.map(h=>`<li><img src="${esc(h.image)}" alt=""><div><b>${esc(h.name)}</b><span>${esc(h.loanType)} · ${pct(h.assumableRate)} · ${usd(h.loanBalance)} balance</span></div><button class="adm-mini" data-action="adm-quick-verify" data-id="${h.id}">${ICON.check}Verify</button></li>`).join('')}</ul>`:'<p class="adm-empty">Every assumable listing has a verified loan.</p>'}</section></div>
       <div class="adm-row three"><section class="adm-panel"><header><h3>Top pages</h3></header>${bars(Object.entries(pages).sort((a,b)=>b[1]-a[1]))}</section><section class="adm-panel"><header><h3>Most viewed homes</h3></header>${bars(topHomes)}</section><section class="adm-panel"><header><h3>Inbox leads by source</h3><button data-action="adm-tab" data-tab="leads">Inbox ↗</button></header>${bars(Object.entries(src).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{const t=k.replace(/-/g,' ');return [t[0].toUpperCase()+t.slice(1),v];}))}</section></div>
@@ -3758,6 +3816,9 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
     if(action==='as-program'){state.asProgram=t.dataset.program||'';paint();return;}
     if(action==='assumable-report'){open('assumable-loans');return;}
     if(action==='account-mode'){const em=$('#studioAuthForm [name=email]')?.value?.trim();if(em)state.authEmail=em;state.accountMode=t.dataset.mode;state.authMsg='';paint();return;}
+    if(action.startsWith('tf-')&&await tfDo(action,t))return;
+    if(action==='twofa-backup'){const f=$('#studioTwofaForm');state.authStep={...state.authStep,backup:!state.authStep.backup,trust:f?.elements.trust.checked};paint();$('#studioTwofaForm [name=code]')?.focus();return;}
+    if(action==='twofa-resend'){t.disabled=true;const res=await MockAPI.twofaResend(state.authStep.ticket);t.disabled=false;if(res.expired){state.authStep=null;state.authMsg=res.error;paint();return;}feedback(res.ok?`New code sent to ${res.sentTo}.`:res.error);return;}
     if(action==='auth-back'){state.authStep=null;state.accountMode='in';paint();(state.authEmail?$('#studioAuthForm [name=password]'):$('#studioAuthForm [name=email]'))?.focus();return;}
     if(action==='auth-go-signin'){state.authStep=null;state.accountMode='in';if(t.dataset.email)state.authEmail=t.dataset.email;state.authMsg='You already have an account with this email. Sign in below, or tap “Forgot password?” if you do not remember your password.';paint();root?.scrollTo({top:0});$('#studioAuthForm [name=password]')?.focus({preventScroll:true});return;}
     if(action==='auth-go-signup'){state.authStep=null;state.accountMode='up';if(t.dataset.email)state.authEmail=t.dataset.email;state.authMsg='';paint();root?.scrollTo({top:0});$('#studioAuthForm [name=name]')?.focus({preventScroll:true});return;}
@@ -3796,10 +3857,17 @@ if(['brOfferForm','brPasteForm','brSourceForm'].includes(f.id)){e.preventDefault
       btn.disabled=true;const old=btn.textContent;btn.textContent='Sending…';let res;try{res=await MockAPI.sendTestEmail(payload);}finally{btn.disabled=false;btn.textContent=old;}
       if(!res||res.ok===false){err.hidden=false;err.textContent=res&&res.error||'The test email was not sent.';return;}err.hidden=true;
       feedback(`Test email sent to ${res.to}${res.bcc&&res.bcc.length?' (BCC: '+res.bcc.join(', ')+')':''}. Check your inbox.`);return;}
+    if(f.id==='tfConfirmForm'||f.id==='tfCheckForm'){e.preventDefault();await tfSubmit(f);return;}
     if(f.id==='acctProfileForm'||f.id==='acctPasswordForm'){e.preventDefault();await acctSubmit(f);return;}
     if(f.id==='phoneStartForm'||f.id==='phoneCodeForm'){e.preventDefault();await phoneSubmit(f);return;}
+    if(f.id==='studioTwofaForm'){e.preventDefault();const st=state.authStep,err=$('.auth-error',f),btn=$('.auth-submit',f),code=f.elements.code.value.trim();
+      if(!code){err.hidden=false;err.textContent=st.backup?'Enter a backup code.':'Enter the 6-digit code.';return;}
+      btn.disabled=true;let res;try{res=await MockAPI.twofaVerify(st.ticket,code,!!st.backup,f.elements.trust.checked);}finally{btn.disabled=false;}
+      if(!res.ok){if(res.expired){state.authStep=null;state.accountMode='in';state.authMsg=res.error;paint();return;}err.hidden=false;err.textContent=res.error+(res.triesLeft!=null&&res.triesLeft<3?` (${res.triesLeft} tr${res.triesLeft===1?'y':'ies'} left)`:'');f.elements.code.select();return;}
+      state.authStep=null;state.authEmail='';refreshAuth();feedback(`Signed in as ${res.user.name}.`+(res.backupLeft!=null?` You have ${res.backupLeft} backup code${res.backupLeft===1?'':'s'} left.`:''));{const next=state.afterAuth;state.afterAuth=null;open(res.user.role==='admin'?'admin':(next||'account'));}return;}
     if(f.id==='studioAuthForm'){e.preventDefault();const err=$('.auth-error',f),bad=[...f.elements].find(x=>x.willValidate&&!x.checkValidity());if(bad){err.hidden=false;err.textContent=bad.name==='email'?'Enter a valid email address.':bad.name==='password'?(f.dataset.mode==='up'?'Use a password with at least 8 characters.':'Enter your password.'):'Enter your name.';bad.focus();return;}
       const d=Object.fromEntries(new FormData(f)),btn=$('.auth-submit',f);if(d.email)state.authEmail=String(d.email).trim();btn.disabled=true;let res;try{res=f.dataset.mode==='up'?await MockAPI.signUp(d):await MockAPI.signIn(d.email,d.password);}finally{btn.disabled=false;}
+      if(res.twofa&&res.ticket){state.authStep={kind:'twofa',ticket:res.ticket,method:res.method,sentTo:res.sentTo,note:res.sendError||''};state.authMsg='';paint();$('#studioTwofaForm [name=code]')?.focus();return;}
       if(res.needCode&&res.ticket){state.authStep={ticket:res.ticket,sentTo:res.sentTo,minutes:res.minutes,mode:res.needsVerification?'verify':f.dataset.mode,note:res.ok?'':res.error};state.authMsg='';paint();$('#studioCodeForm [name=code]')?.focus();return;}
       if(!res.ok){err.hidden=false;const em=String(d.email||'').trim();if(res.code==='ACCOUNT_EXISTS')err.innerHTML=authErrWithAction(res.error,'auth-go-signin',em,'Sign in →');else if(res.code==='INVALID_CREDENTIALS')err.innerHTML=authErrWithAction(res.error,'auth-go-signup',em,'Create an account →');else err.textContent=res.error;return;}
       state.authEmail='';refreshAuth();feedback(f.dataset.mode==='up'?`Welcome, ${res.user.name.split(' ')[0]}. Your account is ready.`:`Signed in as ${res.user.name}.`);{const next=state.afterAuth;state.afterAuth=null;open(res.user.role==='admin'?'admin':(next||'account'));};return;}if(f.id==='studioSearchForm'){e.preventDefault();const d=new FormData(f),res=Object.fromEntries(d);let next={...res,features:d.getAll('features'),openOnly:d.has('openOnly'),newOnly:d.has('newOnly'),featuredOnly:d.has('featuredOnly'),assumableOnly:d.has('assumableOnly'),tourOnly:d.has('tourOnly')};
@@ -3829,7 +3897,7 @@ if(['brOfferForm','brPasteForm','brSourceForm'].includes(f.id)){e.preventDefault
     if(d&&d.matches&&d.matches('[data-cfg-audit]'))A.auditOpen=d.open;
     if(d&&d.matches&&d.matches('[data-cfg-errors]')){A.errOpen=d.open;const peek=d.querySelector('.cfg-err-peek');if(peek)peek.textContent=peek.textContent.replace(/(Show|Hide)$/,d.open?'Hide':'Show');}},true);
   window.addEventListener('beforeunload',e=>{if(A.cfgDirty.size||A.mbDirty){e.preventDefault();e.returnValue='';}});
-  document.addEventListener('DOMContentLoaded',async()=>{const au=new URLSearchParams(location.search).get('auth');if(au){const m={
+  document.addEventListener('DOMContentLoaded',async()=>{const au=new URLSearchParams(location.search).get('auth');if(au==='twofa'){const q=new URLSearchParams(location.search);state.authStep={kind:'twofa',ticket:q.get('t'),method:q.get('m')||'app',sentTo:q.get('to')||''};state.accountMode='in';try{history.replaceState(history.state,'',location.pathname+location.hash);}catch{}}else if(au){const m={
       welcome:['toast','Welcome! Your account is ready.'],'signed-in':['toast','You are signed in.'],
       'fb-no-email':['note','Facebook did not share your email address, and we need it for your account. <a href="/api/auth/facebook?rerequest=1">Try Facebook again and allow email</a>, or sign up with email below.'],
       'no-email':['note','Google did not share a confirmed email address, and we need it for your account. Try another Google account, or sign up with email below.'],
