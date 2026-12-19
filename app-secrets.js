@@ -15,7 +15,11 @@ export const APP_SECRETS = {
   // The app id is public. The app secret stays a Cloudflare secret (FACEBOOK_APP_SECRET).
   FACEBOOK_APP_ID: '',
   FACEBOOK_APP_SECRET: '',
-  // Live Trestle (CoreLogic) feed. The client id is committed. The client secret stays a Cloudflare secret.
+  // Live Trestle (CoreLogic) IDX / website feed. The client id is committed. The client secret stays a Cloudflare secret.
   TRESTLE_CLIENT_ID: 'trestle_SOSRealtyGroupCherishHomesbyJana20261201115220',
-  TRESTLE_CLIENT_SECRET: ''
+  TRESTLE_CLIENT_SECRET: '',
+  // VOW feed (PrivateRemarks / agent remarks). Both values stay Cloudflare secrets. When set, the
+  // daily scan and "Pull live feed now" use this pair; the public catalog stays on the IDX key above.
+  TRESTLE_VOW_CLIENT_ID: '',
+  TRESTLE_VOW_CLIENT_SECRET: ''
 };

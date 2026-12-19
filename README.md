@@ -29,6 +29,7 @@ Keep in mind:
 - QA has its own database, so sign-ups and edits on QA never reach the real data. Admin → Configuration settings are stored in the database too, so QA and Prod each have their own. "Demo accounts skip the code" and the test accounts are for QA: in Prod set it to No and change the test account passwords.
 - QA does not inherit bindings or `vars`. A var or binding added at the top level of `wrangler.jsonc` must also be added under `env.qa`.
 - Secrets are set per Worker. For QA: `npx wrangler secret put NAME --env qa`, or the `sos-realty-qa` Worker's Settings → Variables and Secrets.
+- Trestle: `TRESTLE_CLIENT_ID` and `TRESTLE_CLIENT_SECRET` are the IDX / website feed (public listings). `TRESTLE_VOW_CLIENT_ID` and `TRESTLE_VOW_CLIENT_SECRET` are the VOW feed; when both are set, Pull live feed now and the daily scan use them so agent remarks (`PrivateRemarks`) are included. The public site never shows that field.
 - Google sign-in and "Connect Gmail" only work on a URL whose `/api/auth/google/callback` and `/api/gmail/callback` addresses are in the Google client's Authorized redirect URIs.
 
 ## Design approach

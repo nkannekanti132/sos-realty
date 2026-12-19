@@ -4,7 +4,7 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, publicCatalog, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
@@ -916,7 +916,7 @@ async function mutate(env, request, body) {
   }
   if (action === 'feed.pull') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
-    if (!feedConfigured(env)) return json({ ok: true, notConnected: true });
+    if (!scanConfigured(env) && !feedConfigured(env)) return json({ ok: true, notConnected: true });
     const res = await runScheduled(env, user.name + ' (Pull live feed now)');
     if (res.skipped) return json({ ok: false, error: res.skipped }, 409);
     if (res.error) return json({ ok: false, error: 'The feed pull failed: ' + res.error }, 502);
