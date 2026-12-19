@@ -798,3 +798,19 @@ form.vw-on .tk-note-edit:has(textarea[name=newNote]){display:none}
 .id-link{all:unset;cursor:pointer;color:#1d4ed8;text-decoration:underline;text-decoration-color:#93c5fd;text-underline-offset:2px;font:inherit;white-space:nowrap}
 .id-link:hover{color:#1e3a8a;text-decoration-color:currentColor}
 .id-link:focus-visible{outline:2px solid #2563eb;outline-offset:1px;border-radius:2px}
+
+/* Tasks board */
+.tb-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 10px}
+.tb-bar label{display:flex;align-items:center;gap:8px;font-weight:600}
+.tb-bar select{min-width:150px}
+.tb-board .crm-col.no-drop{opacity:.95}
+.tb-board .crm-col.over{outline:2px dashed #2563eb;outline-offset:-2px}
+.tb-hint{margin:-4px 12px 6px;font-size:.75rem;color:#6b7280}
+.tb-card .crm-name small{display:block;color:#6b7280;font-size:.78rem;margin-top:2px;white-space:normal}
+.tb-card .crm-card-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tb-chip{font-size:.72rem;background:#f3f4f6;border-radius:999px;padding:1px 8px;color:#374151}
+.tb-due{font-size:.78rem}
+.tb-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:.78rem;color:#4b5563;margin-bottom:6px}
+.tb-card.tk-done{opacity:.6}
+.tb-card.dragging{opacity:.4}
+.tb-form{margin-bottom:14px}
