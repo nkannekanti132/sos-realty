@@ -3250,7 +3250,7 @@
   const valTaskOwners=()=>[...(MockAPI.TASK_OWNERS||[]),...MockAPI.getUsers().filter(u=>u.role==='admin').map(u=>u.name)];
   const VAL_AREAS={
     tasks:{label:'Tasks',name:t=>t.task||t.id,detail:t=>[t.owner,t.status,t.dueDate?'Due '+crmDate(t.dueDate):'',t.category].filter(Boolean).join(' · '),
-      fix:id=>{A.tab='tasks';if(A.taskView==='board')A.taskView='full';A.taskQ='';A.taskSt='';A.taskDue='';A.taskPri='';A.taskOwner='';A.taskCat='';A.taskLead='';A.taskFrom=null;A.taskCopy=null;A.taskEdit=id;paint();
+      fix:id=>{A.tab='tasks';if(A.taskView==='board')A.taskView='full';A.taskQ='';A.taskSt='';A.taskDue='';A.taskPri='';A.taskOwner='';A.taskCat='';A.taskLead='';A.taskFrom=null;A.taskCopy=null;A.taskEdit=id;vwIntent='edit';vwIntentAt=Date.now();paint();
         setTimeout(()=>{const f=$('#admTaskForm');taskFormFit();f?.scrollIntoView({block:'center',behavior:'smooth'});},0);}}
   };
   const VAL_TASK_REQUIRED=[['dueDate','due date'],['category','category'],['frequency','frequency'],['owner','owner'],['priority','priority'],['status','status']];
