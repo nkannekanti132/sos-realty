@@ -814,3 +814,9 @@ form.vw-on .tk-note-edit:has(textarea[name=newNote]){display:none}
 .tb-card.tk-done{opacity:.6}
 .tb-card.dragging{opacity:.4}
 .tb-form{margin-bottom:14px}
+
+/* Validation Errors */
+.val-lead{margin:0 0 14px}
+.val-area{margin:6px 0 8px;font:600 15px 'DM Sans',sans-serif;color:#0a1830}
+.adm-pipeline button.val-ok b{color:#16803c}
+.val-table td:nth-child(5){color:#9b2c2c}
