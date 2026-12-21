@@ -1,3 +1,4 @@
+import { addColumn } from './db-columns.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
  * CRM for SOS Realty: lead records, activity log, tasks linked to leads,
@@ -300,10 +301,10 @@ export async function crmMigrate(env) {
   const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
   const leadCols = await have('leads');
   for (const [name, type] of LEAD_COLUMNS) {
-    if (!leadCols.includes(name)) await env.DB.prepare(`ALTER TABLE leads ADD COLUMN ${name} ${type}`).run();
+    if (!leadCols.includes(name)) await addColumn(env, `ALTER TABLE leads ADD COLUMN ${name} ${type}`);
   }
   const taskCols = await have('tasks');
-  if (!taskCols.includes('lead_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN lead_id TEXT').run();
+  if (!taskCols.includes('lead_id')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN lead_id TEXT');
   // Older rows: fill a lead type from the original form intent.
   await env.DB.prepare("UPDATE leads SET lead_type = CASE WHEN intent IN ('sell','valuation') THEN 'Seller' ELSE 'Buyer' END WHERE lead_type IS NULL").run();
   // Fill first and last name from the old single Name field, once.

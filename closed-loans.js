@@ -1,3 +1,4 @@
+import { addColumn } from './db-columns.js';
 import { nextLeadId, syncClients, findLeadByName, setSpouse, linkLeads } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
@@ -72,7 +73,7 @@ export async function closedLoansMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(closed_loans)').all()).results.map(c => c.name);
   if (!cols.length) return;
   for (const [, col, kind] of FIELDS) {
-    if (!cols.includes(col)) await env.DB.prepare(`ALTER TABLE closed_loans ADD COLUMN ${col} ${kind === 'money' || kind === 'term' || kind === 'score' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`).run();
+    if (!cols.includes(col)) await addColumn(env, `ALTER TABLE closed_loans ADD COLUMN ${col} ${kind === 'money' || kind === 'term' || kind === 'score' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`);
   }
 }
 

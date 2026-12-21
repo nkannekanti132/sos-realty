@@ -1,3 +1,4 @@
+import { addColumn } from './db-columns.js';
 import { nextLeadId, findLeadByName } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { LOAN_TYPES, LOAN_PURPOSES, OCCUPANCY_TYPES, HOUSE_STRUCTURES, RATE_TYPES, buydownRates, fixBuydown, check } from './closed-loans.js';
@@ -49,7 +50,7 @@ export const LOST_LOANS_RESET_TABLES = ['lost_loans'];
 export async function lostLoansMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(lost_loans)').all()).results.map(c => c.name);
   if (!cols.length) return;
-  for (const [, col, kind] of FIELDS) if (!cols.includes(col)) await env.DB.prepare(`ALTER TABLE lost_loans ADD COLUMN ${col} ${colType(kind)}`).run();
+  for (const [, col, kind] of FIELDS) if (!cols.includes(col)) await addColumn(env, `ALTER TABLE lost_loans ADD COLUMN ${col} ${colType(kind)}`);
 }
 
 const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
