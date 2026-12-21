@@ -829,3 +829,5 @@ form.vw-on .top-acts .top-save{display:none!important}
 
 .crm-sp-tag{font:inherit;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid #c9b8e8;background:#f3eefc;color:#5b3d99;cursor:pointer;margin-right:4px}
 .crm-sp-tag:hover{background:#e7dcf9}
+
+form.vw-on .lead-search,form.vw-on .lead-search-n{display:none!important}
