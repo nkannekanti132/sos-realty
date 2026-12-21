@@ -1,4 +1,4 @@
-import { nextLeadId, syncClients, findLeadByName } from './crm.js';
+import { nextLeadId, syncClients, findLeadByName, setSpouse } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -335,7 +335,26 @@ export async function closedLoansAction(env, ctx, action, payload) {
     for (const [lid] of was) if (!seen.has(lid)) stmts.push(note(lid, 'status', `Removed as co-borrower from closed loan ${id}.`, ''));
   }
   await env.DB.batch(stmts);
+  // A co-borrower marked Spouse is linked as the main borrower's spouse on both contacts. A contact already
+  // married to someone else in the contact list is not changed; the reply says so, so it can be fixed by hand.
+  let spouseNote = '';
+  const sp = Array.isArray(d.coBorrowers) ? d.coBorrowers.find(x => x && x.relationship === 'Spouse' && text(x.leadId, 60) && text(x.leadId, 60) !== leadId) : null;
+  if (sp) {
+    const sid = text(sp.leadId, 60);
+    const both = (await env.DB.prepare('SELECT id, spouse_id, first_name, last_name, name FROM leads WHERE id IN (?, ?)').bind(leadId, sid).all()).results;
+    const me = both.find(x => x.id === leadId), them = both.find(x => x.id === sid);
+    const nm = x => [x.first_name, x.last_name].filter(Boolean).join(' ') || x.name || x.id;
+    if (me && them && !(me.spouse_id === sid && them.spouse_id === leadId)) {
+      const other = me.spouse_id && me.spouse_id !== sid ? me : them.spouse_id && them.spouse_id !== leadId ? them : null;
+      if (other) spouseNote = `${nm(other)} is already linked to a different spouse in Contacts, so the spouse link was not changed. Fix it in Contact details if needed.`;
+      else {
+        const err = await setSpouse(env, leadId, sid, now);
+        if (err) spouseNote = 'Spouse not linked: ' + err;
+        else await env.DB.batch([note(leadId, 'status', `Linked as spouse of ${nm(them)} (${sid}) from closed loan ${id}.`), note(sid, 'status', `Linked as spouse of ${nm(me)} (${leadId}) from closed loan ${id}.`)]);
+      }
+    }
+  }
   await syncClients(env);
   // IDs are fixed once given: a new loan gets the next number, and nothing is renumbered.
-  return json({ ok: true, id, leadId });
+  return json({ ok: true, id, leadId, spouseNote });
 }

@@ -484,7 +484,7 @@ async function leadDetail(env, id) {
  * someone else is unlinked from them first, so a lead always has at most one spouse.
  * Returns an error message, or null when done.
  */
-async function setSpouse(env, id, spouseId, now) {
+export async function setSpouse(env, id, spouseId, now) {
   const row = await env.DB.prepare('SELECT spouse_id FROM leads WHERE id = ?').bind(id).first();
   if (!row) return 'That contact no longer exists.';
   if (spouseId === id) return 'A lead cannot be their own spouse.';
