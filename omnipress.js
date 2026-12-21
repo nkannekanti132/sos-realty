@@ -3870,7 +3870,8 @@
     if(action==='adm-task-view'){A.taskView=['group','board'].includes(t.dataset.view)?t.dataset.view:'full';try{localStorage.setItem('sos-task-view',A.taskView);}catch{}paintAdm();return true;}
     if(action==='adm-task-fold'){A.taskShut=t.dataset.fold==='shut'?new Set([...MockAPI.TASK_CATEGORIES,'No category']):new Set();paintAdm();return true;}
     if(action==='adm-task-group'){const g=t.dataset.group;if(A.taskShut.has(g))A.taskShut.delete(g);else A.taskShut.add(g);paintAdm();return true;}
-    if(action==='adm-task-filter'){A.taskSt=t.dataset.st;if(/^p\dtoday$/.test(A.taskSt))A.taskPri='';paintAdm();return true;}
+    if(action==='adm-task-filter'){/* A count box replaces the filters above, so the box and the drop-downs never contradict each other (Dec 21, 2026). */
+      Object.assign(A,{taskSt:t.dataset.st,taskDue:'',taskPri:'',taskOwner:'',taskCat:'',taskLead:''});paintAdm();return true;}
     if(action==='dd-fold'){const shut=t.dataset.fold==='shut';$$('details.dd-group').forEach(d=>{d.open=!shut;if(shut)ddShut().add(d.dataset.g);else ddShut().delete(d.dataset.g);});return true;}
     if(action==='adm-task-jump'){Object.assign(A,{tab:'tasks',taskSt:t.dataset.st,taskQ:'',taskPri:'',taskOwner:'',taskCat:'',taskLead:'',taskDue:'',taskEdit:null,edit:null});paint();root.scrollTo({top:0,behavior:'instant'});admTop();return true;}
     if(action==='adm-task-copy'){const src=MockAPI.getTasks().find(x=>x.id===t.dataset.id);if(!src)return true;
