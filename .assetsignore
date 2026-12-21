@@ -37,3 +37,4 @@ lost-loans.js
 price-checks.js
 refi.js
 twofa.js
+db-columns.js

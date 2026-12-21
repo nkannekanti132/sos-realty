@@ -4,6 +4,7 @@
  * last contacted, and comments. Admins only.
  */
 
+import { addColumn } from './db-columns.js';
 export const PARTNER_STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'];
 export const LISTREPORTS_CHOICES = ['Yes', 'No', 'Not asked'];
 const STATE_NAMES = { alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE', 'district of columbia':'DC', florida:'FL', georgia:'GA', hawaii:'HI', idaho:'ID', illinois:'IL', indiana:'IN', iowa:'IA', kansas:'KS', kentucky:'KY', louisiana:'LA', maine:'ME', maryland:'MD', massachusetts:'MA', michigan:'MI', minnesota:'MN', mississippi:'MS', missouri:'MO', montana:'MT', nebraska:'NE', nevada:'NV', 'new hampshire':'NH', 'new jersey':'NJ', 'new mexico':'NM', 'new york':'NY', 'north carolina':'NC', 'north dakota':'ND', ohio:'OH', oklahoma:'OK', oregon:'OR', pennsylvania:'PA', 'rhode island':'RI', 'south carolina':'SC', 'south dakota':'SD', tennessee:'TN', texas:'TX', utah:'UT', vermont:'VT', virginia:'VA', washington:'WA', 'west virginia':'WV', wisconsin:'WI', wyoming:'WY' };
@@ -53,7 +54,7 @@ export async function personColumnsMigrate(env, table, extra = []) {
   const cols = (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
   if (!cols.length) return;
   for (const [c, t] of [['first_name', 'TEXT'], ['last_name', 'TEXT'], ['email', 'TEXT'], ['phone', 'TEXT'], ...extra])
-    if (!cols.includes(c)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${c} ${t}`).run();
+    if (!cols.includes(c)) await addColumn(env, `ALTER TABLE ${table} ADD COLUMN ${c} ${t}`);
   for (const r of (await env.DB.prepare(`SELECT id, name FROM ${table} WHERE first_name IS NULL AND last_name IS NULL`).all()).results) {
     const n = splitPersonName(r.name);
     await env.DB.prepare(`UPDATE ${table} SET first_name = ?, last_name = ? WHERE id = ?`).bind(n.first, n.last, r.id).run();

@@ -7,6 +7,7 @@
    twofa_trusted (trusted browsers). Columns on users: twofa_method, totp_secret, twofa_backup, twofa_last_step,
    twofa_enabled_at, twofa_nudge_until. */
 
+import { addColumn } from './db-columns.js';
 export const TWOFA_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS twofa_tickets (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, purpose TEXT NOT NULL, method TEXT NOT NULL,
     code_hash TEXT, secret TEXT, attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
@@ -16,7 +17,7 @@ export async function twofaMigrate(env) {
   for (const s of TWOFA_SCHEMA) await env.DB.prepare(s).run();
   const cols = (await env.DB.prepare('PRAGMA table_info(users)').all()).results.map(c => c.name);
   for (const [c, t] of [['twofa_method', 'TEXT'], ['totp_secret', 'TEXT'], ['twofa_backup', 'TEXT'], ['twofa_last_step', 'INTEGER'], ['twofa_enabled_at', 'TEXT'], ['twofa_nudge_until', 'TEXT']])
-    if (!cols.includes(c)) await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${c} ${t}`).run();
+    if (!cols.includes(c)) await addColumn(env, `ALTER TABLE users ADD COLUMN ${c} ${t}`);
 }
 
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

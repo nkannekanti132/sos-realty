@@ -11,6 +11,7 @@
  */
 
 /* ---------- Tables ---------- */
+import { addColumn } from './db-columns.js';
 export const AUTOMATION_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY, value TEXT, updated_by TEXT, updated_at TEXT)`,
@@ -519,7 +520,7 @@ function cleanListing(l) {
 /* Add columns that older databases do not have yet. */
 export async function automationMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(assumable_review)').all()).results.map(c => c.name);
-  if (cols.length && !cols.includes('loan_hints')) await env.DB.prepare('ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT').run();
+  if (cols.length && !cols.includes('loan_hints')) await addColumn(env, 'ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT');
   /* One time (Dec 16, 2026): Coming Soon, Under Contract and Pending listings were skipped because of the status
      spellings above. Forget the last scan time once, so the next feed pull re-reads every on-market listing. */
   const ONCE = 'once_rescan_statuses_2026_12_16';

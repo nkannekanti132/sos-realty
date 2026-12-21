@@ -1,3 +1,4 @@
+import { addColumn } from './db-columns.js';
 import { nextLeadId, syncClients, findLeadByName } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
@@ -24,11 +25,11 @@ export const CLOSED_RESET_TABLES = ['closed_homes'];
 /* Columns added after the table was first made. */
 export async function closedMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(closed_homes)').all()).results.map(c => c.name);
-  if (cols.length && !cols.includes('new_construction')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN new_construction TEXT').run();
+  if (cols.length && !cols.includes('new_construction')) await addColumn(env, 'ALTER TABLE closed_homes ADD COLUMN new_construction TEXT');
   // Refi Opportunities (Dec 2026): the loan type and an estimated balance, both optional, so a home's refi
   // numbers can use real figures instead of the defaults.
-  if (cols.length && !cols.includes('loan_type')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN loan_type TEXT').run();
-  if (cols.length && !cols.includes('est_balance')) await env.DB.prepare('ALTER TABLE closed_homes ADD COLUMN est_balance INTEGER').run();
+  if (cols.length && !cols.includes('loan_type')) await addColumn(env, 'ALTER TABLE closed_homes ADD COLUMN loan_type TEXT');
+  if (cols.length && !cols.includes('est_balance')) await addColumn(env, 'ALTER TABLE closed_homes ADD COLUMN est_balance INTEGER');
 }
 
 const text = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);

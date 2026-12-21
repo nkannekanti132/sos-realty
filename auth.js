@@ -24,6 +24,7 @@
  * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
  * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
+import { addColumn } from './db-columns.js';
 import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
 import { makeTwoFA } from './twofa.js';
 
@@ -58,21 +59,21 @@ const UINT32_LIMIT = Math.floor(0x100000000 / 1000000) * 1000000;
 /* Columns added to users for OAuth and email OTP verification. */
 export async function authMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(users)').all()).results.map(c => c.name);
-  if (!cols.includes('google_id')) await env.DB.prepare('ALTER TABLE users ADD COLUMN google_id TEXT').run();
-  if (!cols.includes('facebook_id')) await env.DB.prepare('ALTER TABLE users ADD COLUMN facebook_id TEXT').run();
+  if (!cols.includes('google_id')) await addColumn(env, 'ALTER TABLE users ADD COLUMN google_id TEXT');
+  if (!cols.includes('facebook_id')) await addColumn(env, 'ALTER TABLE users ADD COLUMN facebook_id TEXT');
   if (!cols.includes('email_verified')) {
     // Grandfather pre-existing accounts as verified so current users and admins are not locked out.
-    await env.DB.prepare('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0').run();
+    await addColumn(env, 'ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0');
     await env.DB.prepare('UPDATE users SET email_verified = 1').run();
   }
   if (!cols.includes('email_verified_at')) {
-    await env.DB.prepare('ALTER TABLE users ADD COLUMN email_verified_at TEXT').run();
+    await addColumn(env, 'ALTER TABLE users ADD COLUMN email_verified_at TEXT');
     await env.DB.prepare('UPDATE users SET email_verified_at = COALESCE(created_at, ?) WHERE email_verified = 1 AND email_verified_at IS NULL')
       .bind(new Date().toISOString()).run();
   }
   // Phone numbers are confirmed with a texted code. Numbers saved before this are not marked verified.
-  if (!cols.includes('phone_verified')) await env.DB.prepare('ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0').run();
-  if (!cols.includes('phone_verified_at')) await env.DB.prepare('ALTER TABLE users ADD COLUMN phone_verified_at TEXT').run();
+  if (!cols.includes('phone_verified')) await addColumn(env, 'ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('phone_verified_at')) await addColumn(env, 'ALTER TABLE users ADD COLUMN phone_verified_at TEXT');
 }
 
 /* ---------- Phone verification by text message (Twilio Verify) ----------

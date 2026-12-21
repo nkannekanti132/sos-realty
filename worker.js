@@ -3,6 +3,7 @@
  * Serves the site through the ASSETS binding and stores our tables in D1.
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
+import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
   gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
@@ -201,17 +202,17 @@ const migratedDbs = new WeakSet();
 async function migrate(env) {
   if (migratedDbs.has(env.DB)) return;
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
-  if (!cols.results.some(c => c.name === 'sub_owner')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN sub_owner TEXT').run();
-  if (!cols.results.some(c => c.name === 'description')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN description TEXT').run();
+  if (!cols.results.some(c => c.name === 'sub_owner')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN sub_owner TEXT');
+  if (!cols.results.some(c => c.name === 'description')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN description TEXT');
   // Running notes: a JSON list of { id, text, at, by, editedAt, editedBy }, oldest first.
-  if (!cols.results.some(c => c.name === 'running_notes')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN running_notes TEXT').run();
+  if (!cols.results.some(c => c.name === 'running_notes')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN running_notes TEXT');
   // Repeating tasks: the task made when this one was completed, so marking it Done twice never makes two.
-  if (!cols.results.some(c => c.name === 'next_task_id')) await env.DB.prepare('ALTER TABLE tasks ADD COLUMN next_task_id TEXT').run();
+  if (!cols.results.some(c => c.name === 'next_task_id')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN next_task_id TEXT');
   // Non-VA buyers accepted (Dec 2026): Yes / No / Not known, on every assumable loan.
   const adCols = (await env.DB.prepare('PRAGMA table_info(assumable_data)').all()).results;
-  if (adCols.length && !adCols.some(c => c.name === 'non_va_buyers')) await env.DB.prepare("ALTER TABLE assumable_data ADD COLUMN non_va_buyers TEXT NOT NULL DEFAULT 'Not known'").run();
+  if (adCols.length && !adCols.some(c => c.name === 'non_va_buyers')) await addColumn(env, "ALTER TABLE assumable_data ADD COLUMN non_va_buyers TEXT NOT NULL DEFAULT 'Not known'");
   // The seller's actual monthly payment (PITI: principal, interest, taxes, insurance and any MI).
-  if (adCols.length && !adCols.some(c => c.name === 'monthly_payment')) await env.DB.prepare('ALTER TABLE assumable_data ADD COLUMN monthly_payment REAL').run();
+  if (adCols.length && !adCols.some(c => c.name === 'monthly_payment')) await addColumn(env, 'ALTER TABLE assumable_data ADD COLUMN monthly_payment REAL');
   await crmMigrate(env);
   await partnersMigrate(env).catch(e => console.log('partnersMigrate', e && e.message));
   await vendorsMigrate(env).catch(e => console.log('vendorsMigrate', e && e.message));
