@@ -67,6 +67,8 @@ export async function partnersAction(env, ctx, action, payload) {
 
   if (action === 'partner.delete') {
     await env.DB.prepare('DELETE FROM realtor_partners WHERE id = ?').bind(id).run();
+    // Contacts they referred keep the name as typed text.
+    await env.DB.prepare('UPDATE leads SET referred_by_ref = NULL WHERE referred_by_ref = ?').bind(id).run().catch(() => null);
     return json({ ok: true });
   }
   if (action === 'partner.contacted') {

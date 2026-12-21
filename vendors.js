@@ -4,7 +4,9 @@
  */
 import { PARTNER_STATES, partnerState } from './partners.js';
 
-export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' } };
+/* 'referrer' (Dec 21, 2026): anyone else who sends referrals and is not a contact, Realtor partner, CPA or attorney,
+   such as a friend or a former coworker. IDs RS-0001… */
+export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' }, referrer: { prefix: 'RS', label: 'Referral source' } };
 export const VENDORS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS vendor_contacts (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, firm TEXT, specialty TEXT, phone TEXT, email TEXT,
@@ -32,7 +34,7 @@ export async function vendorsState(env, isAdmin) {
 
 function clean(d) {
   const kind = text(d.kind, 20).toLowerCase();
-  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA or Attorney.' };
+  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA, Attorney or Referral source.' };
   const name = text(d.name, 120);
   if (!name) return { error: 'Enter the name.' };
   const email = text(d.email, 200).toLowerCase();
@@ -61,6 +63,8 @@ export async function vendorsAction(env, ctx, action, payload) {
   const id = text(payload && payload.id, 40);
   if (action === 'vendor.delete') {
     await env.DB.prepare('DELETE FROM vendor_contacts WHERE id = ?').bind(id).run();
+    // Contacts they referred keep the name as typed text.
+    await env.DB.prepare('UPDATE leads SET referred_by_ref = NULL WHERE referred_by_ref = ?').bind(id).run().catch(() => null);
     return json({ ok: true });
   }
   if (action === 'vendor.contacted') {

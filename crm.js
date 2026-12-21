@@ -35,7 +35,7 @@ const LEAD_COLUMNS = [
   ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
   ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT'],
   ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT'],
-  ['referred_by', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT'],
+  ['referred_by', 'TEXT'], ['referred_by_ref', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT'],
   ['middle_name', 'TEXT'], ['spouse_id', 'TEXT'],
   ['contact_type', "TEXT NOT NULL DEFAULT 'Lead'"], ['client_since', 'TEXT']
 ];
@@ -51,7 +51,7 @@ export async function nextLeadId(env) {
 }
 
 /* Tables that store a lead's ID, so renumbering keeps every link. */
-const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['leads', 'spouse_id']];
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['leads', 'spouse_id'], ['leads', 'referred_by_ref']];
 
 /* Same person by name: the first word of the first name and the last word of the last name, lower case,
    letters only ("Purushotham Reddy | Yadavalli" and "Purushotham | Yadavalli" match). */
@@ -77,7 +77,7 @@ async function mergeLeads(env, keep, gone, by, now) {
   const ids = gone.map(g => g.id), qs = ids.map(() => '?').join(',');
   const set = {}, extra = [];
   const blank = v => v == null || v === '' || v === '[]' || v === '{}';
-  for (const c of ['email', 'phone', 'middle_name', 'date_of_birth', 'referred_by', 'assigned_to', 'user_id', 'client_id', 'lead_type'])
+  for (const c of ['email', 'phone', 'middle_name', 'date_of_birth', 'referred_by', 'referred_by_ref', 'assigned_to', 'user_id', 'client_id', 'lead_type'])
     if (blank(keep[c])) { const g = gone.find(x => !blank(x[c])); if (g) set[c] = g[c]; }
   if (keep.credit_score == null) { const g = gone.find(x => x.credit_score != null); if (g) { set.credit_score = g.credit_score; set.credit_score_date = g.credit_score_date || null; } }
   const follow = [keep, ...gone].map(x => x.next_follow_up).filter(Boolean).sort()[0];
@@ -258,6 +258,42 @@ export async function linkLeads(env, a, b, rel, by, now, why, onlyIfNew) {
   return null;
 }
 
+/* Referral sources (Dec 21, 2026): who referred a contact. referred_by_ref points at the source's record: a contact
+   (L-…), a Realtor partner (RP-…), a CPA (CPA-…), an attorney (ATT-…) or another referral source (RS-…, kept with
+   CPAs and attorneys). referred_by keeps the source's name, or a typed name when the source has no record. */
+const REF_RE = /^(L|RP|CPA|ATT|RS)-[\w-]{1,40}$/;
+const one = async (env, sql, ...b) => { try { return await env.DB.prepare(sql).bind(...b).first(); } catch { return null; } };
+const many = async (env, sql, ...b) => { try { return (await env.DB.prepare(sql).bind(...b).all()).results; } catch { return []; } };
+export async function referralSource(env, ref) {
+  ref = text(ref, 60);
+  if (!ref) return { ref: '' };
+  if (!REF_RE.test(ref)) return { error: 'Pick who referred them from the list.' };
+  const row = ref.startsWith('L-') ? await one(env, 'SELECT id, first_name, last_name, name, email FROM leads WHERE id = ?', ref)
+    : ref.startsWith('RP-') ? await one(env, 'SELECT id, name FROM realtor_partners WHERE id = ?', ref)
+      : await one(env, 'SELECT id, name FROM vendor_contacts WHERE id = ?', ref);
+  if (!row) return { error: 'That referral source no longer exists. Pick another.' };
+  return { ref, name: leadName(row) };
+}
+/* The one contact, Realtor partner, CPA, attorney or referral source with exactly this name, or ''. */
+export async function matchReferrer(env, name, notId) {
+  const n = text(name, 120).toLowerCase().replace(/\s+/g, ' ');
+  if (!n) return '';
+  const hits = [
+    ...(await many(env, "SELECT id FROM leads WHERE archived IS NOT 1 AND id <> ? AND (lower(trim(coalesce(first_name,'') || ' ' || coalesce(last_name,''))) = ? OR lower(trim(name)) = ?)", notId || '', n, n)),
+    ...(await many(env, 'SELECT id FROM realtor_partners WHERE lower(trim(name)) = ?', n)),
+    ...(await many(env, 'SELECT id FROM vendor_contacts WHERE lower(trim(name)) = ?', n))
+  ].map(r => r.id);
+  const u = [...new Set(hits)];
+  return u.length === 1 ? u[0] : '';
+}
+/* Link typed "Referred by" names that match exactly one record (runs at start-up; cheap). */
+async function linkTypedReferrers(env) {
+  for (const r of await many(env, "SELECT id, referred_by FROM leads WHERE referred_by IS NOT NULL AND trim(referred_by) <> '' AND (referred_by_ref IS NULL OR referred_by_ref = '')")) {
+    const ref = await matchReferrer(env, r.referred_by, r.id);
+    if (ref) await env.DB.prepare('UPDATE leads SET referred_by_ref = ? WHERE id = ?').bind(ref, r.id).run();
+  }
+}
+
 export async function crmMigrate(env) {
   if (crmMigratedDbs.has(env.DB)) return;
   for (const s of LINK_SQL) await env.DB.prepare(s).run();
@@ -286,6 +322,7 @@ export async function crmMigrate(env) {
   // Contact type comes from closings; then the one-time move of resting clients to Past client.
   await syncClients(env);
   await pastClientsOnce(env);
+  await linkTypedReferrers(env).catch(() => null);
   crmMigratedDbs.add(env.DB);
 }
 
@@ -375,7 +412,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 export function leadOut(r, signal) {
   return {
     id: r.id, firstName: r.first_name != null ? r.first_name : splitName(r.name).first, lastName: r.last_name != null ? r.last_name : splitName(r.name).last,
-    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), middleName: r.middle_name || '', spouseId: r.spouse_id || '', dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
+    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), middleName: r.middle_name || '', spouseId: r.spouse_id || '', referredByRef: r.referred_by_ref || '', dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     contactType: r.contact_type === 'Client' ? 'Client' : 'Lead', clientSince: r.client_since || '',
@@ -661,6 +698,12 @@ export async function crmAction(env, ctx, action, payload) {
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
     if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
     await env.DB.prepare('UPDATE leads SET referred_by = ?, credit_score = ?, credit_score_date = ?, middle_name = ? WHERE id = ?').bind(text(payload.referredBy, 120) || null, score === '' ? null : score, scoreDate || null, text(payload.middleName, 60) || null, id).run();
+    {
+      const r = await referralSource(env, payload.referredByRef);
+      const ref = r.ref || (text(payload.referredBy, 120) ? await matchReferrer(env, payload.referredBy, id) : '');
+      const src = ref ? (r.ref ? r : await referralSource(env, ref)) : null;
+      if (src && src.ref) await env.DB.prepare('UPDATE leads SET referred_by_ref = ?, referred_by = ? WHERE id = ?').bind(src.ref, src.name, id).run();
+    }
     if (text(payload.spouseId, 60)) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) await addNote(env, id, 'created', 'Spouse not linked: ' + err, '', by, now); else await syncClients(env); }
     await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
     return json({ ok: true, id });
@@ -669,7 +712,20 @@ export async function crmAction(env, ctx, action, payload) {
     const id = String(payload.id);
     const before = await env.DB.prepare('SELECT status, archived FROM leads WHERE id = ?').bind(id).first();
     if (!before) return json({ ok: false, error: 'That contact no longer exists.' }, 404);
+    // Referred by: a picked source (referredByRef) sets the name too; a typed name links itself when it matches one record.
+    let refSet;
+    if (action === 'lead.update' && ('referredByRef' in payload || 'referredBy' in payload)) {
+      const r = await referralSource(env, payload.referredByRef);
+      if (r.error) return json({ ok: false, error: r.error }, 400);
+      if (r.ref === id) return json({ ok: false, error: 'A contact cannot be their own referral source.' }, 400);
+      if (r.ref) { payload = { ...payload, referredBy: r.name }; refSet = r.ref; }
+      else {
+        refSet = text(payload.referredBy, 120) ? (await matchReferrer(env, payload.referredBy, id)) || null : null;
+        if (refSet) { const m = await referralSource(env, refSet); if (m.ref) payload = { ...payload, referredBy: m.name }; }
+      }
+    }
     const { sets, vals, changes } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
+    if (refSet !== undefined) { sets.push('referred_by_ref = ?'); vals.push(refSet); }
     if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
     if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
     if (changes.includes('bad-score-date')) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
@@ -741,6 +797,7 @@ export async function crmAction(env, ctx, action, payload) {
     // Their spouse no longer points at a deleted lead, and their relationship links go.
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.prepare('DELETE FROM lead_links WHERE a = ? OR b = ?').bind(id, id).run();
+    await env.DB.prepare('UPDATE leads SET referred_by_ref = NULL WHERE referred_by_ref = ?').bind(id).run();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM lead_notes WHERE lead_id = ?').bind(id),
       env.DB.prepare('UPDATE tasks SET lead_id = NULL WHERE lead_id = ?').bind(id),

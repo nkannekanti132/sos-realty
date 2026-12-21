@@ -864,3 +864,28 @@ form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
 .adm-pipeline button.late b{color:#c03636}
 .adm-pipeline button.late:hover{background:#ffe9e9}
 .adm-pipeline button.late.on{border-color:#c03636;box-shadow:0 0 0 1px #c03636 inset}
+
+/* Referral sources */
+.ref-field{display:flex;flex-direction:column;gap:6px}
+.ref-label{font-size:13px;font-weight:600}
+.ref-label small{font-weight:400}
+.ref-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+.ref-pick{display:flex;flex-direction:column;min-width:0}
+.ref-pick .lead-search{margin-top:0}
+.ref-typed{display:flex;flex-direction:column;font-size:12px}
+@media (max-width:800px){.ref-row{grid-template-columns:1fr}}
+.ref-kind{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:#f1ede4;color:#5c574c;white-space:nowrap}
+.ref-kind.k-client{background:#eaf6ef;color:#2c6a4a}.ref-kind.k-realtor{background:#eef3fc;color:#2f5597}
+.ref-kind.k-cpa,.ref-kind.k-attorney{background:#f6f0e2;color:#80621a}.ref-kind.k-other{background:#f3eefc;color:#5b3d99}
+.ref-kind.k-not-linked{background:#fff;border:1px dashed #c9bfa8;color:#8a8170}
+.ref-table .ref-contact{display:block;font-size:12px;margin-top:2px}
+.ref-table tr.ref-sub td{background:#fffdf8}
+.ref-table tr.ref-sub ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.ref-help{margin:6px 0 12px;font-size:13px}
+.ref-chk{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}
+.crm-rel-kind.ref{background:#fff6e0;color:#80621a}
+.crm-rel-list li.crm-rel-ref{background:#fffaf0}
+.ref-field{grid-column:1/-1}
+.ref-row{grid-template-columns:minmax(0,1fr) auto}
+.ref-row .ref-pick{grid-column:1/-1}
+.ref-table .rp-actions{white-space:nowrap}
