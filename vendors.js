@@ -2,9 +2,11 @@
  * Vendors: CPAs and Attorneys Janardhan works with. One table, one row per person, with a kind
  * ('cpa' or 'attorney'). Admins only. IDs: CPA-0001…, ATT-0001…
  */
-import { PARTNER_STATES, partnerState } from './partners.js';
+import { PARTNER_STATES, partnerState, cleanPerson, personColumnsMigrate } from './partners.js';
 
-export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' } };
+/* 'referrer' (Dec 21, 2026): anyone else who sends referrals and is not a contact, Realtor partner, CPA or attorney,
+   such as a friend or a former coworker. IDs RS-0001… */
+export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' }, referrer: { prefix: 'RS', label: 'Referral source' } };
 export const VENDORS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS vendor_contacts (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, firm TEXT, specialty TEXT, phone TEXT, email TEXT,
@@ -20,7 +22,13 @@ const realDate = s => { const d = new Date(s + 'T00:00:00Z'); return !Number.isN
 const pacificToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-const out = r => ({ id: r.id, kind: r.kind, name: r.name, firm: r.firm || '', specialty: r.specialty || '', phone: r.phone || '', email: r.email || '',
+const migrated = new WeakSet();
+export async function vendorsMigrate(env) {
+  if (migrated.has(env.DB)) return;
+  await personColumnsMigrate(env, 'vendor_contacts');
+  migrated.add(env.DB);
+}
+const out = r => ({ id: r.id, kind: r.kind, name: r.name, firstName: r.first_name || '', lastName: r.last_name || '', firm: r.firm || '', specialty: r.specialty || '', phone: r.phone || '', email: r.email || '',
   city: r.city || '', state: r.state || '', website: r.website || '', active: !!r.active, lastContacted: r.last_contacted || '',
   comments: r.comments || '', createdBy: r.created_by || '', updatedAt: r.updated_at });
 
@@ -32,13 +40,10 @@ export async function vendorsState(env, isAdmin) {
 
 function clean(d) {
   const kind = text(d.kind, 20).toLowerCase();
-  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA or Attorney.' };
-  const name = text(d.name, 120);
-  if (!name) return { error: 'Enter the name.' };
-  const email = text(d.email, 200).toLowerCase();
-  if (email && !EMAIL.test(email)) return { error: 'Enter a valid email, like name@firm.com.' };
-  const phone = text(d.phone, 40);
-  if (phone && phone.replace(/\D/g, '').length < 10) return { error: 'Enter the phone number with area code.' };
+  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA, Attorney or Referral source.' };
+  const p = cleanPerson(d, VENDOR_KINDS[kind].label.toLowerCase());
+  if (p.error) return p;
+  const { name, email, phone } = p;
   const state = partnerState(d.state);
   if (state && !PARTNER_STATES.includes(state)) return { error: `"${text(d.state, 30)}" is not a US state. Use a two-letter code like NV.` };
   let website = text(d.website, 300);
@@ -50,7 +55,7 @@ function clean(d) {
     if (last > pacificToday()) return { error: 'Last Contacted cannot be in the future.' };
   }
   const active = d.active === false || /^(no|false|0|inactive)$/i.test(String(d.active == null ? '' : d.active)) ? 0 : 1;
-  return { row: { kind, name, firm: text(d.firm, 160), specialty: text(d.specialty, 160), phone, email, city: text(d.city, 80), state, website, active, last, comments: text(d.comments, 2000) } };
+  return { row: { kind, name, first: p.first, last_: p.last, firm: text(d.firm, 160), specialty: text(d.specialty, 160), phone, email, city: text(d.city, 80), state, website, active, last, comments: text(d.comments, 2000) } };
 }
 
 /* vendor.save, vendor.delete, vendor.contacted. Returns a Response, or null for any other action. */
@@ -61,6 +66,8 @@ export async function vendorsAction(env, ctx, action, payload) {
   const id = text(payload && payload.id, 40);
   if (action === 'vendor.delete') {
     await env.DB.prepare('DELETE FROM vendor_contacts WHERE id = ?').bind(id).run();
+    // Contacts they referred keep the name as typed text.
+    await env.DB.prepare('UPDATE leads SET referred_by_ref = NULL WHERE referred_by_ref = ?').bind(id).run().catch(() => null);
     return json({ ok: true });
   }
   if (action === 'vendor.contacted') {
@@ -81,12 +88,13 @@ export async function vendorsAction(env, ctx, action, payload) {
     const max = await env.DB.prepare(`SELECT MAX(CAST(substr(id, ${p.length + 2}) AS INTEGER)) n FROM vendor_contacts WHERE id LIKE ?`).bind(p + '-%').first();
     rowId = p + '-' + String((Number(max && max.n) || 0) + 1).padStart(4, '0');
   }
-  await env.DB.prepare(`INSERT INTO vendor_contacts (id, kind, name, firm, specialty, phone, email, city, state, website, active, last_contacted, comments, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET name = excluded.name, firm = excluded.firm, specialty = excluded.specialty, phone = excluded.phone, email = excluded.email,
+  await vendorsMigrate(env);
+  await env.DB.prepare(`INSERT INTO vendor_contacts (id, kind, name, first_name, last_name, firm, specialty, phone, email, city, state, website, active, last_contacted, comments, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET name = excluded.name, first_name = excluded.first_name, last_name = excluded.last_name, firm = excluded.firm, specialty = excluded.specialty, phone = excluded.phone, email = excluded.email,
       city = excluded.city, state = excluded.state, website = excluded.website, active = excluded.active, last_contacted = excluded.last_contacted,
       comments = excluded.comments, updated_at = excluded.updated_at`)
-    .bind(rowId, r.kind, r.name, r.firm || null, r.specialty || null, r.phone || null, r.email || null, r.city || null, r.state || null, r.website || null,
+    .bind(rowId, r.kind, r.name, r.first, r.last_, r.firm || null, r.specialty || null, r.phone || null, r.email || null, r.city || null, r.state || null, r.website || null,
       r.active, r.last || null, r.comments, by, now, now).run();
   return json({ ok: true, id: rowId });
 }

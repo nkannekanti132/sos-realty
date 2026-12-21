@@ -769,3 +769,124 @@ td>b.asl-good,td>b.asl-bad,.asl-cmp b{display:block;white-space:nowrap}
 .studio-overlay textarea,.studio-overlay input[type=text],.studio-overlay input:not([type]),.studio-overlay input[type=search],.studio-overlay input[type=email]{caret-color:#2563eb}
 .studio-overlay textarea{cursor:text;line-height:1.55}
 .rt-body{overflow:hidden}
+
+/* View mode for records: fields read as text; Edit buttons to switch */
+form.vw-on input:disabled,form.vw-on select:disabled,form.vw-on textarea:disabled{background:transparent!important;border-color:transparent!important;box-shadow:none!important;color:#111827!important;-webkit-text-fill-color:#111827;opacity:1!important;cursor:default;padding-left:2px!important;appearance:none;-webkit-appearance:none;background-image:none!important;resize:none}
+form.vw-on input:disabled::placeholder,form.vw-on textarea:disabled::placeholder{color:transparent}
+form.vw-on input[type=checkbox]:disabled,form.vw-on input[type=radio]:disabled{appearance:auto;-webkit-appearance:auto}
+form.vw-on .rt-bar,form.vw-on .sp-bar,form.vw-on button[type=submit],form.vw-on .tk-autosave,form.vw-on .lead-search,form.vw-on [data-action*="delete"],form.vw-on .adm-del,form.vw-on .danger{display:none!important}
+form.vw-on .rt-wrap{border-color:transparent;background:transparent}
+form.vw-on .rt-edit{cursor:default}
+form.vw-on label,form.vw-on .studio-field>span{color:#6b7280}
+form.vw-on{background-image:linear-gradient(#fbfaf7,#fbfaf7)}
+.vw-tag{display:inline-block;margin-left:10px;font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:#e0e7ff;color:#3730a3;border-radius:999px;padding:2px 8px;vertical-align:middle}
+.vw-edit{margin-right:6px}
+.vw-foot{display:flex;gap:8px;margin-top:12px}
+.vw-view-btn{margin-right:4px}
+form.vw-on input:disabled,form.vw-on select:disabled,form.vw-on textarea:disabled{pointer-events:none}
+
+form.vw-on button:not([type]),form.vw-on button[type=submit]{display:none!important}
+form.vw-on input:disabled::placeholder,form.vw-on textarea:disabled::placeholder{color:#9ca3af!important;-webkit-text-fill-color:#9ca3af}
+form.vw-on header .vw-edit{margin-left:auto}
+form.vw-on header{gap:10px}
+
+form.vw-on textarea:disabled{resize:none!important}
+form.vw-on .tk-note-edit:has(textarea[name=newNote]){display:none}
+.rmk{display:inline-block;border-radius:999px;padding:2px 9px;font-size:.78rem;font-weight:600;white-space:nowrap}.rmk-public{background:#e0f2fe;color:#075985}.rmk-agent{background:#ede9fe;color:#5b21b6}.rmk-both{background:#dcfce7;color:#166534}
+
+/* Record IDs as links */
+.id-link{all:unset;cursor:pointer;color:#1d4ed8;text-decoration:underline;text-decoration-color:#93c5fd;text-underline-offset:2px;font:inherit;white-space:nowrap}
+.id-link:hover{color:#1e3a8a;text-decoration-color:currentColor}
+.id-link:focus-visible{outline:2px solid #2563eb;outline-offset:1px;border-radius:2px}
+
+/* Tasks board */
+.tb-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 10px}
+.tb-bar label{display:flex;align-items:center;gap:8px;font-weight:600}
+.tb-bar select{min-width:150px}
+.tb-board .crm-col.no-drop{opacity:.95}
+.tb-board .crm-col.over{outline:2px dashed #2563eb;outline-offset:-2px}
+.tb-hint{margin:-4px 12px 6px;font-size:.75rem;color:#6b7280}
+.tb-card .crm-name small{display:block;color:#6b7280;font-size:.78rem;margin-top:2px;white-space:normal}
+.tb-card .crm-card-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tb-chip{font-size:.72rem;background:#f3f4f6;border-radius:999px;padding:1px 8px;color:#374151}
+.tb-due{font-size:.78rem}
+.tb-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:.78rem;color:#4b5563;margin-bottom:6px}
+.tb-card.tk-done{opacity:.6}
+.tb-card.dragging{opacity:.4}
+.tb-form{margin-bottom:14px}
+
+/* Validation Errors */
+.val-lead{margin:0 0 14px}
+.val-area{margin:6px 0 8px;font:600 15px 'DM Sans',sans-serif;color:#0a1830}
+.adm-pipeline button.val-ok b{color:#16803c}
+.val-table td:nth-child(5){color:#9b2c2c}
+
+/* Save buttons at the top of forms */
+.top-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+header.has-top-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header.has-top-acts .top-acts{margin:0 0 0 auto}
+form.vw-on .top-acts .top-save{display:none!important}
+
+.crm-sp-tag{font:inherit;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid #c9b8e8;background:#f3eefc;color:#5b3d99;cursor:pointer;margin-right:4px}
+.crm-sp-tag:hover{background:#e7dcf9}
+
+form.vw-on .lead-search,form.vw-on .lead-search-n{display:none!important}
+
+/* Co-borrowers on a closed loan */
+.cl-cob{display:flex;flex-direction:column;gap:8px}
+.cl-cob-row{display:grid;grid-template-columns:minmax(0,1fr) 180px auto;gap:10px;align-items:end;padding:8px 10px;border:1px solid #eadfca;border-radius:10px;background:#fffdf8}
+.cl-cob-pick{display:flex;flex-direction:column;min-width:0}
+.cl-cob-pick .lead-search{margin-top:0}
+.cl-cob-rel{display:flex;flex-direction:column;font-size:12px}
+.cl-cob-add{align-self:flex-start}
+.cl-cob-list{display:block;margin-top:3px;font-size:12px;line-height:1.5}
+.cl-cob-with{font-size:12.5px;color:#5c574c}
+.crm-sp-tag.cob{border-color:#b7d3c4;background:#eaf6ef;color:#2c6a4a}
+.crm-sp-tag.cob:hover{background:#d9efe2}
+form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
+@media (max-width:700px){.cl-cob-row{grid-template-columns:1fr}}
+
+/* Relationships panel */
+.crm-rel-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.crm-rel-list li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid #eee5d3;border-radius:8px;background:#fffdf8}
+.crm-rel-list li.crm-empty{border:0;background:none;padding:0}
+.crm-rel-who{flex:1 1 140px;min-width:0}
+.crm-rel-list select{font:inherit;font-size:13px;padding:3px 6px;border:1px solid #d9cfb8;border-radius:6px;background:#fff}
+.crm-rel-kind{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:#f3eefc;color:#5b3d99}
+.crm-rel-add{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end}
+.crm-rel-add label{display:flex;flex-direction:column;font-size:12px}
+.crm-rel-pick{display:flex;flex-direction:column;min-width:0}
+.crm-rel-pick .lead-search{margin-top:0}
+@media (max-width:700px){.crm-rel-add{grid-template-columns:1fr}}
+.crm-rel-add select{font:inherit;font-size:13.5px;padding:7px 8px;border:1px solid #d9cfb8;border-radius:8px;background:#fff;min-width:0}
+/* Overdue task box: red, like Due today is gold (Dec 21, 2026) */
+.adm-pipeline button.late{border-color:#e3a3a3;background:#fff3f3}
+.adm-pipeline button.late b{color:#c03636}
+.adm-pipeline button.late:hover{background:#ffe9e9}
+.adm-pipeline button.late.on{border-color:#c03636;box-shadow:0 0 0 1px #c03636 inset}
+
+/* Referral sources */
+.ref-field{display:flex;flex-direction:column;gap:6px}
+.ref-label{font-size:13px;font-weight:600}
+.ref-label small{font-weight:400}
+.ref-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+.ref-pick{display:flex;flex-direction:column;min-width:0}
+.ref-pick .lead-search{margin-top:0}
+.ref-typed{display:flex;flex-direction:column;font-size:12px}
+@media (max-width:800px){.ref-row{grid-template-columns:1fr}}
+.ref-kind{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:#f1ede4;color:#5c574c;white-space:nowrap}
+.ref-kind.k-client{background:#eaf6ef;color:#2c6a4a}.ref-kind.k-realtor{background:#eef3fc;color:#2f5597}
+.ref-kind.k-cpa,.ref-kind.k-attorney{background:#f6f0e2;color:#80621a}.ref-kind.k-other{background:#f3eefc;color:#5b3d99}
+.ref-kind.k-not-linked{background:#fff;border:1px dashed #c9bfa8;color:#8a8170}
+.ref-table .ref-contact{display:block;font-size:12px;margin-top:2px}
+.ref-table tr.ref-sub td{background:#fffdf8}
+.ref-table tr.ref-sub ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.ref-help{margin:6px 0 12px;font-size:13px}
+.ref-chk{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}
+.crm-rel-kind.ref{background:#fff6e0;color:#80621a}
+.crm-rel-list li.crm-rel-ref{background:#fffaf0}
+.ref-field{grid-column:1/-1}
+.ref-row{grid-template-columns:minmax(0,1fr) auto}
+.ref-row .ref-pick{grid-column:1/-1}
+.ref-table .rp-actions{white-space:nowrap}
+.ov-ct small em.today{color:#1d5fa8;font-style:normal;font-weight:600}

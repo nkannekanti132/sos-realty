@@ -1,4 +1,4 @@
-import { nextLeadId, syncClients, findLeadByName } from './crm.js';
+import { nextLeadId, syncClients, findLeadByName, setSpouse, linkLeads } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -46,17 +46,29 @@ const LABEL = {
 const NUMERIC = new Set(['money', 'cents', 'rate', 'term', 'score']);
 const COLS = FIELDS.map(f => f[1]);
 
+/* Co-borrowers (Dec 21, 2026): other contacts on the same closed loan, each with how they relate to the main
+   borrower (Spouse, Partner, Family, Friend, Business partner, Other). The loan keeps one main contact (lead_id);
+   these rows add the others, so the loan shows on every borrower's contact screen and each of them is a Client. */
+export const BORROWER_RELATIONS = ['Spouse', 'Partner', 'Family', 'Friend', 'Business partner', 'Other'];
+const LOAN_BORROWERS_SQL = [
+  `CREATE TABLE IF NOT EXISTS loan_borrowers (id INTEGER PRIMARY KEY AUTOINCREMENT, loan_id TEXT NOT NULL, lead_id TEXT NOT NULL,
+    relationship TEXT, created_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS loan_borrowers_loan ON loan_borrowers (loan_id)',
+  'CREATE INDEX IF NOT EXISTS loan_borrowers_lead ON loan_borrowers (lead_id)'
+];
 export const CLOSED_LOANS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS closed_loans (
     id TEXT PRIMARY KEY, lead_id TEXT NOT NULL,
     ${FIELDS.map(([, col, kind]) => `${col} ${kind === 'money' || kind === 'term' || kind === 'score' ? 'INTEGER' : NUMERIC.has(kind) ? 'REAL' : 'TEXT'}`).join(', ')},
     created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  'CREATE INDEX IF NOT EXISTS closed_loans_lead ON closed_loans (lead_id)'
+  'CREATE INDEX IF NOT EXISTS closed_loans_lead ON closed_loans (lead_id)',
+  LOAN_BORROWERS_SQL[0], LOAN_BORROWERS_SQL[1]
 ];
-export const CLOSED_LOANS_RESET_TABLES = ['closed_loans'];
+export const CLOSED_LOANS_RESET_TABLES = ['closed_loans', 'loan_borrowers'];
 
 /* Columns added after the table was first made. */
 export async function closedLoansMigrate(env) {
+  for (const s of LOAN_BORROWERS_SQL) await env.DB.prepare(s).run();
   const cols = (await env.DB.prepare('PRAGMA table_info(closed_loans)').all()).results.map(c => c.name);
   if (!cols.length) return;
   for (const [, col, kind] of FIELDS) {
@@ -126,7 +138,11 @@ const SELECT = `SELECT c.*, l.id AS lead_exists, l.first_name, l.last_name, l.na
 export async function closedLoansState(env, isAdmin) {
   if (!isAdmin) return [];
   const rows = (await env.DB.prepare(SELECT + " ORDER BY c.id GLOB 'M-[0-9]*' DESC, CAST(SUBSTR(c.id, 3) AS INTEGER) DESC, c.created_at DESC").all()).results;
-  return rows.map(loanOut);
+  const cob = (await env.DB.prepare(`SELECT b.loan_id, b.lead_id, b.relationship, l.first_name, l.last_name, l.name FROM loan_borrowers b
+    JOIN leads l ON l.id = b.lead_id ORDER BY b.id`).all().catch(() => ({ results: [] }))).results;
+  const by = new Map();
+  for (const b of cob) { if (!by.has(b.loan_id)) by.set(b.loan_id, []); by.get(b.loan_id).push({ leadId: b.lead_id, relationship: b.relationship || '', name: [b.first_name, b.last_name].filter(Boolean).join(' ') || b.name || b.lead_id }); }
+  return rows.map(r => { const o = loanOut(r); o.coBorrowers = by.get(r.id) || []; return o; });
 }
 
 /* Check and clean one closed loan. Returns { row } or { error }. */
@@ -244,6 +260,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
     const counts = { total, deleting: total - kept, kept };
     if (payload.confirm !== 'DELETE') return json({ ok: true, preview: true, ...counts });
     await env.DB.prepare(`DELETE FROM closed_loans WHERE id NOT IN (${paid})`).run();
+    await env.DB.prepare('DELETE FROM loan_borrowers WHERE loan_id NOT IN (SELECT id FROM closed_loans)').run();
     await syncClients(env);
     return json({ ok: true, deleted: counts.deleting, ...counts });
   }
@@ -251,6 +268,7 @@ export async function closedLoansAction(env, ctx, action, payload) {
     const pay = await env.DB.prepare('SELECT id FROM closed_loan_payments WHERE closed_loan_id = ?').bind(String(payload.id || '')).first().catch(() => null);
     if (pay) return json({ ok: false, error: 'This closed loan has a payment record. Delete the payment in Loan payments first.' }, 400);
     await env.DB.prepare('DELETE FROM closed_loans WHERE id = ?').bind(String(payload.id || '')).run();
+    await env.DB.prepare('DELETE FROM loan_borrowers WHERE loan_id = ?').bind(String(payload.id || '')).run();
     await syncClients(env);
     return json({ ok: true });
   }
@@ -297,8 +315,54 @@ export async function closedLoansAction(env, ctx, action, payload) {
     ON CONFLICT(id) DO UPDATE SET lead_id = excluded.lead_id, ${COLS.map(c => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at` : ''}`)
     .bind(id, leadId, ...FIELDS.map(([key]) => r[key]), by, now, now));
   if (!d.id) stmts.push(note(leadId, 'status', `Closed loan recorded: ${r.address}, $${r.loanAmount.toLocaleString('en-US')} loan, signed ${r.closingDate}.`, 'Closed'));
+  // Co-borrowers: sent as a list only by the closed loan form; an import or older caller leaves them as they are.
+  if (Array.isArray(d.coBorrowers)) {
+    const seen = new Set([leadId]), list = [];
+    for (const x of d.coBorrowers.slice(0, 10)) {
+      const lid = text(x && x.leadId, 60); if (!lid || seen.has(lid)) continue; seen.add(lid);
+      const rel = BORROWER_RELATIONS.includes(x.relationship) ? x.relationship : 'Other';
+      const ok = await env.DB.prepare('SELECT id FROM leads WHERE id = ?').bind(lid).first();
+      if (!ok) return json({ ok: false, error: `Co-borrower ${lid} is no longer a contact. Pick another contact.` }, 400);
+      list.push([lid, rel]);
+    }
+    const before = (await env.DB.prepare('SELECT lead_id, relationship FROM loan_borrowers WHERE loan_id = ?').bind(id).all()).results;
+    const was = new Map(before.map(b => [b.lead_id, b.relationship || '']));
+    stmts.push(env.DB.prepare('DELETE FROM loan_borrowers WHERE loan_id = ?').bind(id));
+    for (const [lid, rel] of list) {
+      stmts.push(env.DB.prepare('INSERT INTO loan_borrowers (loan_id, lead_id, relationship, created_at) VALUES (?, ?, ?, ?)').bind(id, lid, rel, now));
+      if (!was.has(lid)) stmts.push(note(lid, 'status', `Added as co-borrower (${rel}) on closed loan ${id}: ${r.address}, signed ${r.closingDate}.`, ''));
+    }
+    for (const [lid] of was) if (!seen.has(lid)) stmts.push(note(lid, 'status', `Removed as co-borrower from closed loan ${id}.`, ''));
+  }
   await env.DB.batch(stmts);
+  // A co-borrower marked Spouse is linked as the main borrower's spouse on both contacts. A contact already
+  // married to someone else in the contact list is not changed; the reply says so, so it can be fixed by hand.
+  let spouseNote = '';
+  const sp = Array.isArray(d.coBorrowers) ? d.coBorrowers.find(x => x && x.relationship === 'Spouse' && text(x.leadId, 60) && text(x.leadId, 60) !== leadId) : null;
+  if (sp) {
+    const sid = text(sp.leadId, 60);
+    const both = (await env.DB.prepare('SELECT id, spouse_id, first_name, last_name, name FROM leads WHERE id IN (?, ?)').bind(leadId, sid).all()).results;
+    const me = both.find(x => x.id === leadId), them = both.find(x => x.id === sid);
+    const nm = x => [x.first_name, x.last_name].filter(Boolean).join(' ') || x.name || x.id;
+    if (me && them && !(me.spouse_id === sid && them.spouse_id === leadId)) {
+      const other = me.spouse_id && me.spouse_id !== sid ? me : them.spouse_id && them.spouse_id !== leadId ? them : null;
+      if (other) spouseNote = `${nm(other)} is already linked to a different spouse in Contacts, so the spouse link was not changed. Fix it in Contact details if needed.`;
+      else {
+        const err = await setSpouse(env, leadId, sid, now);
+        if (err) spouseNote = 'Spouse not linked: ' + err;
+        else await env.DB.batch([note(leadId, 'status', `Linked as spouse of ${nm(them)} (${sid}) from closed loan ${id}.`), note(sid, 'status', `Linked as spouse of ${nm(me)} (${leadId}) from closed loan ${id}.`)]);
+      }
+    }
+  }
+  // Other co-borrowers are linked to the main borrower in Contacts → Relationships (a pair already linked keeps its link).
+  if (Array.isArray(d.coBorrowers)) {
+    const REL = { Partner: 'Partner', Family: 'Relative', Friend: 'Friend', 'Business partner': 'Business partner', Other: 'Other' };
+    for (const x of d.coBorrowers) {
+      const lid = text(x && x.leadId, 60), rel = REL[x && x.relationship];
+      if (lid && rel && lid !== leadId) await linkLeads(env, leadId, lid, rel, by, now, `co-borrowers on closed loan ${id}`, true).catch(() => null);
+    }
+  }
   await syncClients(env);
   // IDs are fixed once given: a new loan gets the next number, and nothing is renumbered.
-  return json({ ok: true, id, leadId });
+  return json({ ok: true, id, leadId, spouseNote });
 }

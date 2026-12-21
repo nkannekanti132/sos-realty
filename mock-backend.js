@@ -137,6 +137,11 @@
     currentUser(){return remote.session;},
     sessionPending(){return !remote.session&&!(window.DataPorts&&DataPorts.sessionChecked);},
     async waitDb(){if(remote.on)return true;try{await (DataPorts.ready||DataPorts.sessionReady);}catch{}return remote.on;},
+    /* Two-step sign-in: the second step, a code resend, and the account settings. */
+    async twofaVerify(ticket,code,backup,trust){const data=await fetch('/api/auth/2fa',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(backup?{ticket,backupCode:code,trust}:{ticket,code,trust})}).then(r=>r.json()).catch(()=>offline);
+      if(!data.ok)return data;rememberUser(data.user);const state=await (await fetch('/api/state',{credentials:'include'})).json();remote.favorites=state.favorites;remote.searches=state.savedSearches;remote.alerts=state.alerts;remote.tasks=state.tasks||[];await pull();this.track('sign-in',{role:data.user.role,twofa:true});return data;},
+    async twofaResend(ticket){return fetch('/api/auth/2fa/resend',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})}).then(r=>r.json()).catch(()=>offline);},
+    async twofa(action,payload){if(!remote.on)return offline;const res=await mutate('twofa.'+action,payload||{});if(res&&res.user&&remote.session)remote.session={...remote.session,...res.user};return res;},
     async signIn(email,password){if(!(await this.waitDb()))return offline;const data=await fetch('/api/auth/sign-in',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})}).then(r=>r.json()).catch(()=>offline);if(!data.ok||data.needCode)return data;rememberUser(data.user);const state=await (await fetch('/api/state',{credentials:'include'})).json();remote.favorites=state.favorites;remote.searches=state.savedSearches;remote.alerts=state.alerts;remote.tasks=state.tasks||[];await pull();this.track('sign-in',{role:data.user.role});return data;},
     async signUp({name,email,phone,password}){if(!(await this.waitDb()))return offline;const data=await fetch('/api/auth/sign-up',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({name,email,phone,password})}).then(r=>r.json()).catch(()=>offline);if(!data.ok||data.needCode)return data;remote.users=[...(remote.users||[]),data.user];rememberUser(data.user);await pull();this.track('sign-up',{});return data;},
     /* Email verification step: the 6-digit OTP code emailed via Cloudflare. */
@@ -333,6 +338,8 @@
     NOTE_KINDS:[['call','Call'],['email','Email'],['text','Text'],['meeting','Meeting'],['note','Note']],
     NOTE_OUTCOMES:{call:['Connected','Left voicemail','No answer','Wrong number'],email:['Sent','Replied','Bounced'],text:['Sent','Replied'],meeting:['Completed','Rescheduled','No-show'],note:[]},
     async leadDetail(id){if(!remote.on)return offline;return mutate('lead.detail',{id});},
+    async linkLead(id,otherId,relationship){if(!remote.on)return offline;const res=await mutate('lead.link',{id,otherId,relationship});await pull();return res;},
+    async unlinkLead(linkId){if(!remote.on)return offline;const res=await mutate('lead.unlink',{linkId});await pull();return res;},
     async updateLead(id,patch){if(!remote.on)return offline;const l=(remote.leads||[]).find(x=>String(x.id)===String(id));if(l)Object.assign(l,patch);const res=await mutate('lead.update',{id,...patch});await pull();return res;},
     async bulkLeads(ids,patch){if(!remote.on)return offline;const res=await mutate('lead.bulk',{ids:[...ids],...patch});await pull();return res;},
     async deleteAllLeads(confirm){if(!remote.on)return offline;const res=await mutate('lead.deleteAll',confirm?{confirm}:{});if(res&&res.ok&&!res.preview)await pull();return res;},

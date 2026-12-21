@@ -8,13 +8,14 @@ import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction,
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
+import { twofaMigrate } from './twofa.js';
 import { buildBackup, saveBackup, listBackups, runBackups, restoreRows, backupSummary } from './backups.js';
 import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropdowns.js';
 import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
-import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction } from './vendors.js';
-import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
+import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction, vendorsMigrate } from './vendors.js';
+import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES, partnersMigrate } from './partners.js';
 import { importRows } from './importer.js';
 import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
 import { RENTALS_SCHEMA, RENTALS_RESET_TABLES, rentalsState, rentalsAction, scanRentals } from './rentals.js';
@@ -188,6 +189,10 @@ function publicUser(row) {
     emailVerifiedAt: row.email_verified_at || null,
     phoneVerified: !!row.phone_verified,
     hasPassword: !!row.password_hash,
+    twofaMethod: row.twofa_method || null,
+    twofaEnabledAt: row.twofa_enabled_at || null,
+    twofaBackupLeft: row.twofa_backup ? (() => { try { return JSON.parse(row.twofa_backup).length; } catch { return 0; } })() : 0,
+    twofaRemindAfter: row.twofa_nudge_until || null,
     signInWith: [row.google_id ? 'Google' : '', row.facebook_id ? 'Facebook' : ''].filter(Boolean)
   };
 }
@@ -208,12 +213,15 @@ async function migrate(env) {
   // The seller's actual monthly payment (PITI: principal, interest, taxes, insurance and any MI).
   if (adCols.length && !adCols.some(c => c.name === 'monthly_payment')) await env.DB.prepare('ALTER TABLE assumable_data ADD COLUMN monthly_payment REAL').run();
   await crmMigrate(env);
+  await partnersMigrate(env).catch(e => console.log('partnersMigrate', e && e.message));
+  await vendorsMigrate(env).catch(e => console.log('vendorsMigrate', e && e.message));
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await lostLoansMigrate(env);
   await closedMigrate(env);
   await recordIdsMigrate(env);
   await authMigrate(env);
+  await twofaMigrate(env);
   await automationMigrate(env);
   migratedDbs.add(env.DB);
 }
@@ -727,6 +735,7 @@ async function mutate(env, request, body) {
     await env.DB.prepare('UPDATE alerts SET active = CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id = ? AND (' + own.column + ' = ?)').bind(String(payload.id), own.value).run();
     return json({ ok: true });
   }
+  if (/^twofa\./.test(action)) return user ? auth().twofaAccount(env, user, action, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'profile.phone') return user ? auth().savePhone(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'phone.start') return user ? auth().phoneStart(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
   if (action === 'phone.verify') return user ? auth().phoneVerify(env, user, payload) : json({ ok: false, error: 'Sign in first.' }, 401);
@@ -1042,6 +1051,8 @@ export default {
         return json(state, 200, cookies);
       }
       if (url.pathname === '/api/auth/sign-in' && request.method === 'POST') return auth().signIn(env, request, await request.json());
+      if (url.pathname === '/api/auth/2fa' && request.method === 'POST') return auth().twofaVerify(env, request, await request.json());
+      if (url.pathname === '/api/auth/2fa/resend' && request.method === 'POST') return auth().twofaResend(env, await request.json());
       if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return auth().signUp(env, request, await request.json());
       if (url.pathname === '/api/auth/verify' && request.method === 'POST') return auth().verify(env, request, await request.json());
       if (url.pathname === '/api/auth/resend' && request.method === 'POST') return auth().resend(env, await request.json());

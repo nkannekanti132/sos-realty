@@ -1216,3 +1216,27 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .sos-spin{display:inline-block;width:18px;height:18px;border:2px solid #d5dbe3;border-top-color:#11243b;border-radius:50%;animation:sos-spin .7s linear infinite;vertical-align:-3px}
 @keyframes sos-spin{to{transform:rotate(360deg)}}
 .adm-mini .sos-spin{width:12px;height:12px;border-width:2px;margin-right:4px}
+
+/* Two-step sign-in */
+.tf-nudge{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff8e6;border:1px solid #f1d48a;border-radius:14px;padding:12px 16px;margin:0 0 16px}
+.tf-nudge>div{flex:1;min-width:240px;display:flex;flex-direction:column;gap:2px}
+.tf-nudge span{color:#4b5563;font-size:.92rem}
+.tf-nudge-ico{font-size:1.4rem}
+.tf-on{font-size:.72rem;background:#dcfce7;color:#166534;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:middle;font-weight:700}
+.tf-off{font-size:.72rem;background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:middle;font-weight:700}
+.tf-methods{display:grid;gap:8px;margin:10px 0}
+.tf-m{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid #d9d2c3;background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit}
+.tf-m:hover:not(:disabled){border-color:#0f1b33;background:#faf6ec}
+.tf-m:disabled{opacity:.55;cursor:not-allowed}
+.tf-m small{color:#6b7280}
+.tf-steps{padding-left:18px;margin:8px 0;line-height:1.5}
+.tf-qr{margin:8px 0;display:inline-block;border:1px solid #e5e7eb;border-radius:8px;padding:6px;background:#fff}
+.tf-key{display:inline-block;background:#f3f4f6;border-radius:6px;padding:2px 6px;letter-spacing:.06em;word-break:break-all}
+.tf-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.tf-row input{flex:1;min-width:140px;font-size:1.05rem;letter-spacing:.12em;padding:9px 11px;border:1px solid #d1d5db;border-radius:8px}
+.tf-codes{columns:2;padding-left:20px;margin:10px 0;line-height:1.9}
+.tf-codes code{font-size:1rem;letter-spacing:.05em}
+.tf-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.tf-danger{color:#b91c1c!important;border-color:#fca5a5!important}
+.auth-trust{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-size:.92rem;color:#374151}
+.tf-qr{display:block;width:fit-content}

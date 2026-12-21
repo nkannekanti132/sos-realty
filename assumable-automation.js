@@ -1677,7 +1677,22 @@ export async function runScheduled(env, source = 'Daily feed pull') {
       all.push(...(data.value || []));
       url = data['@odata.nextLink'] || null;
     }
-    const summary = await scanListings(env, all, source);
+    // Listings still marked active here that the scan has not returned for 2 days are looked up by key, so their
+    // status and remarks (and so the Agent / Public / Both field) are brought up to date. Up to 200 per pull.
+    const seen = new Set(all.map(l => l && l.ListingKey));
+    const cutoff = new Date(Date.now() - 2 * 86400000).toISOString();
+    const stale = (await env.DB.prepare("SELECT listing_key FROM assumable_review WHERE mls_status IN ('Active','ComingSoon','ActiveUnderContract','Pending') AND last_checked_at < ? ORDER BY last_checked_at LIMIT 200").bind(cutoff).all()).results.map(r => r.listing_key).filter(k => k && !seen.has(k));
+    let rechecked = 0;
+    const extra = [];
+    for (let i = 0; i < stale.length; i += 40) {
+      const ors = stale.slice(i, i + 40).map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+      const res = await fetch(TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(TRESTLE_FIELDS) + '&$filter=' + encodeURIComponent('(' + ors + ')') + '&$top=40', { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+      if (!res.ok) break;
+      const found = (await res.json()).value || [];
+      rechecked += found.length; extra.push(...found);
+    }
+    const summary = await scanListings(env, extra.length ? all.concat(extra) : all, source);
+    summary.rechecked = { stale: stale.length, found: rechecked };
     summary.extra = await runFeedScanners(env, all, source);
     try { summary.catalog = await refreshCatalogCache(env); }
     catch (err) { summary.catalog = { ok: false, error: err.message || String(err) }; await recordErrors(env, null, [{ automation: 'Listing cache', listing: null, message: err.message || String(err) }]); }

@@ -1,3 +1,4 @@
+import { getDropdowns, listValue } from './dropdowns.js';
 /**
  * CRM for SOS Realty: lead records, activity log, tasks linked to leads,
  * site-activity tracking per lead and a simple engagement score.
@@ -34,7 +35,7 @@ const LEAD_COLUMNS = [
   ['last_contacted_at', 'TEXT'], ['updated_at', 'TEXT'], ['user_id', 'INTEGER'], ['client_id', 'TEXT'],
   ['profile', "TEXT NOT NULL DEFAULT '{}'"], ['transaction_type', 'TEXT'],
   ['first_name', 'TEXT'], ['last_name', 'TEXT'], ['date_of_birth', 'TEXT'],
-  ['referred_by', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT'],
+  ['referred_by', 'TEXT'], ['referred_by_ref', 'TEXT'], ['credit_score', 'INTEGER'], ['credit_score_date', 'TEXT'],
   ['middle_name', 'TEXT'], ['spouse_id', 'TEXT'],
   ['contact_type', "TEXT NOT NULL DEFAULT 'Lead'"], ['client_since', 'TEXT']
 ];
@@ -50,7 +51,7 @@ export async function nextLeadId(env) {
 }
 
 /* Tables that store a lead's ID, so renumbering keeps every link. */
-const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['leads', 'spouse_id']];
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['leads', 'spouse_id'], ['leads', 'referred_by_ref']];
 
 /* Same person by name: the first word of the first name and the last word of the last name, lower case,
    letters only ("Purushotham Reddy | Yadavalli" and "Purushotham | Yadavalli" match). */
@@ -76,7 +77,7 @@ async function mergeLeads(env, keep, gone, by, now) {
   const ids = gone.map(g => g.id), qs = ids.map(() => '?').join(',');
   const set = {}, extra = [];
   const blank = v => v == null || v === '' || v === '[]' || v === '{}';
-  for (const c of ['email', 'phone', 'middle_name', 'date_of_birth', 'referred_by', 'assigned_to', 'user_id', 'client_id', 'lead_type'])
+  for (const c of ['email', 'phone', 'middle_name', 'date_of_birth', 'referred_by', 'referred_by_ref', 'assigned_to', 'user_id', 'client_id', 'lead_type'])
     if (blank(keep[c])) { const g = gone.find(x => !blank(x[c])); if (g) set[c] = g[c]; }
   if (keep.credit_score == null) { const g = gone.find(x => x.credit_score != null); if (g) { set.credit_score = g.credit_score; set.credit_score_date = g.credit_score_date || null; } }
   const follow = [keep, ...gone].map(x => x.next_follow_up).filter(Boolean).sort()[0];
@@ -100,6 +101,11 @@ async function mergeLeads(env, keep, gone, by, now) {
     if (cols.includes(c)) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} IN (${qs})`).bind(keep.id, ...ids));
   }
   stmts.push(env.DB.prepare(`UPDATE task_trash SET data = json_set(data, '$.lead_id', ?) WHERE json_extract(data, '$.lead_id') IN (${qs})`).bind(keep.id, ...ids));
+  // Relationship links: none to itself, and one per pair (the oldest stays).
+  stmts.push(env.DB.prepare('DELETE FROM lead_links WHERE a = b'));
+  stmts.push(env.DB.prepare('DELETE FROM lead_links WHERE id NOT IN (SELECT MIN(id) FROM lead_links GROUP BY MIN(a, b), MAX(a, b))'));
+  // Co-borrower rows now pointing at the kept contact: drop repeats and any where it is also the loan's main borrower.
+  stmts.push(env.DB.prepare('DELETE FROM loan_borrowers WHERE lead_id = ? AND (loan_id IN (SELECT id FROM closed_loans WHERE lead_id = ?) OR id NOT IN (SELECT MIN(id) FROM loan_borrowers WHERE lead_id = ? GROUP BY loan_id))').bind(keep.id, keep.id, keep.id));
   stmts.push(env.DB.prepare(`UPDATE leads SET spouse_id = ? WHERE spouse_id IN (${qs}) AND id <> ?`).bind(keep.id, ...ids, keep.id));
   const cols = Object.keys(set);
   stmts.push(env.DB.prepare(`UPDATE leads SET ${cols.map(c => c + ' = ?').join(', ')}${cols.length ? ', ' : ''}updated_at = ? WHERE id = ?`).bind(...cols.map(c => set[c]), now, keep.id));
@@ -178,12 +184,20 @@ async function renameL0254Once(env) {
 /* Leads and clients share one table. A lead with at least one closed home or closed loan is a Client, and
    Client since is the earliest of those closing dates. Runs at start-up and after any closing is saved or
    deleted, so the flag always matches the closings (a deleted closing turns a client back into a lead). */
-const CLOSED_LEAD_IDS = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+/* A household shares its closings: a contact whose spouse has a closing is a Client too (Dec 21, 2026). */
+/* Co-borrowers on a closed loan (loan_borrowers) are Clients as well. */
+const OWN_CLOSED = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT b.lead_id FROM loan_borrowers b JOIN closed_loans c ON c.id = b.loan_id';
+const CLOSED_LEAD_IDS = `${OWN_CLOSED} UNION SELECT id FROM leads WHERE spouse_id IN (${OWN_CLOSED})`;
+const HOUSE = '(leads.id, leads.spouse_id)';
 const FIRST_CLOSE_SQL = `(SELECT MIN(d) FROM (
-    SELECT COALESCE(NULLIF(close_date, ''), SUBSTR(created_at, 1, 10)) AS d FROM closed_homes WHERE lead_id = leads.id
-    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id = leads.id))`;
+    SELECT COALESCE(NULLIF(close_date, ''), SUBSTR(created_at, 1, 10)) AS d FROM closed_homes WHERE lead_id IN ${HOUSE}
+    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id IN ${HOUSE}
+    UNION ALL SELECT COALESCE(NULLIF(c.closing_date, ''), NULLIF(c.funding_date, ''), SUBSTR(c.created_at, 1, 10)) FROM loan_borrowers b JOIN closed_loans c ON c.id = b.loan_id WHERE b.lead_id IN ${HOUSE}))`;
 export async function syncClients(env) {
   await env.DB.batch([
+    // The co-borrower table may not exist yet on the first start-up (closed-loans.js makes it too).
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS loan_borrowers (id INTEGER PRIMARY KEY AUTOINCREMENT, loan_id TEXT NOT NULL, lead_id TEXT NOT NULL,
+    relationship TEXT, created_at TEXT NOT NULL)`),
     env.DB.prepare(`UPDATE leads SET contact_type = 'Client', client_since = ${FIRST_CLOSE_SQL}
       WHERE id IN (${CLOSED_LEAD_IDS}) AND (contact_type IS NOT 'Client' OR client_since IS NOT ${FIRST_CLOSE_SQL})`),
     env.DB.prepare(`UPDATE leads SET contact_type = 'Lead', client_since = NULL WHERE contact_type IS NOT 'Lead' AND id NOT IN (${CLOSED_LEAD_IDS})`)
@@ -210,8 +224,79 @@ async function pastClientsOnce(env) {
   ]);
 }
 
+/* Relationships between contacts other than Spouse (Dec 21, 2026): one row per pair. A row (a, b, relationship)
+   means "b is a's <relationship>", so from b's side it reads the other way: Parent and Child swap, as do
+   Grandparent/Grandchild and Employer/Employee; every other relationship reads the same from both sides. */
+export const LINK_RELATIONS = ['Partner', 'Parent', 'Child', 'Sibling', 'Grandparent', 'Grandchild', 'Relative', 'Friend', 'Business partner', 'Roommate', 'Other'];
+const LINK_INVERSE = { Parent: 'Child', Child: 'Parent', Grandparent: 'Grandchild', Grandchild: 'Grandparent', Employer: 'Employee', Employee: 'Employer' };
+export const linkInverse = rel => LINK_INVERSE[rel] || rel;
+const LINK_SQL = [
+  `CREATE TABLE IF NOT EXISTS lead_links (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT NOT NULL, b TEXT NOT NULL, relationship TEXT NOT NULL,
+    created_by TEXT, created_at TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS lead_links_a ON lead_links (a)',
+  'CREATE INDEX IF NOT EXISTS lead_links_b ON lead_links (b)'
+];
+const leadName = x => x ? ([x.first_name, x.last_name].filter(Boolean).join(' ') || x.name || x.email || x.id) : '';
+/* Link two contacts ("b is a's rel"), replacing any link the pair already had. Returns null, or an error message.
+   onlyIfNew: leave a pair that is already linked (or married to each other) alone and return null. */
+export async function linkLeads(env, a, b, rel, by, now, why, onlyIfNew) {
+  if (!a || !b || a === b) return 'Pick a different contact.';
+  const both = (await env.DB.prepare('SELECT id, first_name, last_name, name, email, spouse_id FROM leads WHERE id IN (?, ?)').bind(a, b).all()).results;
+  const A = both.find(x => x.id === a), B = both.find(x => x.id === b);
+  if (!A || !B) return 'That contact no longer exists.';
+  const had = await env.DB.prepare('SELECT id, a, relationship FROM lead_links WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)').bind(a, b, b, a).first();
+  if (onlyIfNew && (had || A.spouse_id === b)) return null;
+  if (had && (had.a === a ? had.relationship : linkInverse(had.relationship)) === rel) return null;
+  const note = (lid, body) => env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), lid, 'status', body, '', by, now);
+  const tail = why ? ` (${why})` : '';
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM lead_links WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)').bind(a, b, b, a),
+    env.DB.prepare('INSERT INTO lead_links (a, b, relationship, created_by, created_at) VALUES (?, ?, ?, ?, ?)').bind(a, b, rel, by, now),
+    note(a, `${had ? 'Relationship changed' : 'Linked'}: ${leadName(B)} (${b}) is their ${rel}${tail}.`),
+    note(b, `${had ? 'Relationship changed' : 'Linked'}: ${leadName(A)} (${a}) is their ${linkInverse(rel)}${tail}.`)
+  ]);
+  return null;
+}
+
+/* Referral sources (Dec 21, 2026): who referred a contact. referred_by_ref points at the source's record: a contact
+   (L-…), a Realtor partner (RP-…), a CPA (CPA-…), an attorney (ATT-…) or another referral source (RS-…, kept with
+   CPAs and attorneys). referred_by keeps the source's name, or a typed name when the source has no record. */
+const REF_RE = /^(L|RP|CPA|ATT|RS)-[\w-]{1,40}$/;
+const one = async (env, sql, ...b) => { try { return await env.DB.prepare(sql).bind(...b).first(); } catch { return null; } };
+const many = async (env, sql, ...b) => { try { return (await env.DB.prepare(sql).bind(...b).all()).results; } catch { return []; } };
+export async function referralSource(env, ref) {
+  ref = text(ref, 60);
+  if (!ref) return { ref: '' };
+  if (!REF_RE.test(ref)) return { error: 'Pick who referred them from the list.' };
+  const row = ref.startsWith('L-') ? await one(env, 'SELECT id, first_name, last_name, name, email FROM leads WHERE id = ?', ref)
+    : ref.startsWith('RP-') ? await one(env, 'SELECT id, name FROM realtor_partners WHERE id = ?', ref)
+      : await one(env, 'SELECT id, name FROM vendor_contacts WHERE id = ?', ref);
+  if (!row) return { error: 'That referral source no longer exists. Pick another.' };
+  return { ref, name: leadName(row) };
+}
+/* The one contact, Realtor partner, CPA, attorney or referral source with exactly this name, or ''. */
+export async function matchReferrer(env, name, notId) {
+  const n = text(name, 120).toLowerCase().replace(/\s+/g, ' ');
+  if (!n) return '';
+  const hits = [
+    ...(await many(env, "SELECT id FROM leads WHERE archived IS NOT 1 AND id <> ? AND (lower(trim(coalesce(first_name,'') || ' ' || coalesce(last_name,''))) = ? OR lower(trim(name)) = ?)", notId || '', n, n)),
+    ...(await many(env, 'SELECT id FROM realtor_partners WHERE lower(trim(name)) = ?', n)),
+    ...(await many(env, 'SELECT id FROM vendor_contacts WHERE lower(trim(name)) = ?', n))
+  ].map(r => r.id);
+  const u = [...new Set(hits)];
+  return u.length === 1 ? u[0] : '';
+}
+/* Link typed "Referred by" names that match exactly one record (runs at start-up; cheap). */
+async function linkTypedReferrers(env) {
+  for (const r of await many(env, "SELECT id, referred_by FROM leads WHERE referred_by IS NOT NULL AND trim(referred_by) <> '' AND (referred_by_ref IS NULL OR referred_by_ref = '')")) {
+    const ref = await matchReferrer(env, r.referred_by, r.id);
+    if (ref) await env.DB.prepare('UPDATE leads SET referred_by_ref = ? WHERE id = ?').bind(ref, r.id).run();
+  }
+}
+
 export async function crmMigrate(env) {
   if (crmMigratedDbs.has(env.DB)) return;
+  for (const s of LINK_SQL) await env.DB.prepare(s).run();
   const have = async table => (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
   const leadCols = await have('leads');
   for (const [name, type] of LEAD_COLUMNS) {
@@ -237,6 +322,7 @@ export async function crmMigrate(env) {
   // Contact type comes from closings; then the one-time move of resting clients to Past client.
   await syncClients(env);
   await pastClientsOnce(env);
+  await linkTypedReferrers(env).catch(() => null);
   crmMigratedDbs.add(env.DB);
 }
 
@@ -326,7 +412,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 export function leadOut(r, signal) {
   return {
     id: r.id, firstName: r.first_name != null ? r.first_name : splitName(r.name).first, lastName: r.last_name != null ? r.last_name : splitName(r.name).last,
-    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), middleName: r.middle_name || '', spouseId: r.spouse_id || '', dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
+    name: (r.first_name != null || r.last_name != null) ? joinName(r.first_name, r.last_name) : (r.name || ''), middleName: r.middle_name || '', spouseId: r.spouse_id || '', referredByRef: r.referred_by_ref || '', dateOfBirth: r.date_of_birth || '', referredBy: r.referred_by || '', creditScore: r.credit_score != null ? Number(r.credit_score) : null, creditScoreDate: r.credit_score_date || '', email: r.email || '', phone: r.phone || '', intent: r.intent, source: r.source, home: r.home,
     message: r.message, status: r.status, submittedAt: r.submitted_at, sample: !!r.sample,
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     contactType: r.contact_type === 'Client' ? 'Client' : 'Lead', clientSince: r.client_since || '',
@@ -350,14 +436,20 @@ export async function crmState(env, isAdmin) {
   if (!isAdmin) return { leads: [], crm: { stages: LEAD_STAGES, types: LEAD_TYPES, contactTypes: CONTACT_TYPES } };
   const nd = await env.DB.prepare("SELECT value FROM settings WHERE key = 'crm_not_dups'").first().catch(() => null);
   let notDuplicates = []; try { notDuplicates = JSON.parse(nd && nd.value || '[]'); } catch {}
-  const [leads, events, favs, searches, alerts, notes] = await Promise.all([
+  const [leads, events, favs, searches, alerts, notes, links] = await Promise.all([
     env.DB.prepare('SELECT * FROM leads ORDER BY submitted_at DESC').all(),
     env.DB.prepare("SELECT json_extract(payload, '$.clientId') AS cid, type, COUNT(*) AS n, MAX(created_at) AS last FROM events WHERE created_at >= ? GROUP BY cid, type").bind(new Date(Date.now() - 90 * 86400000).toISOString()).all(),
     env.DB.prepare('SELECT user_id, client_id, COUNT(*) AS n, MAX(created_at) AS last FROM favorites GROUP BY user_id, client_id').all(),
     env.DB.prepare('SELECT user_id, client_id, COUNT(*) AS n, MAX(created_at) AS last FROM saved_searches GROUP BY user_id, client_id').all(),
     env.DB.prepare('SELECT user_id, client_id, COUNT(*) AS n, MAX(created_at) AS last FROM alerts GROUP BY user_id, client_id').all(),
-    env.DB.prepare("SELECT lead_id, SUM(kind = 'inquiry') AS inquiries, SUM(kind IN ('note','call','email','text','meeting')) AS logged, MAX(created_at) AS last FROM lead_notes GROUP BY lead_id").all()
+    env.DB.prepare("SELECT lead_id, SUM(kind = 'inquiry') AS inquiries, SUM(kind IN ('note','call','email','text','meeting')) AS logged, MAX(created_at) AS last FROM lead_notes GROUP BY lead_id").all(),
+    env.DB.prepare('SELECT id, a, b, relationship FROM lead_links ORDER BY id').all().catch(() => ({ results: [] }))
   ]);
+  const linkBy = {};
+  for (const k of links.results) {
+    (linkBy[k.a] = linkBy[k.a] || []).push({ id: k.id, leadId: k.b, relationship: k.relationship });
+    (linkBy[k.b] = linkBy[k.b] || []).push({ id: k.id, leadId: k.a, relationship: linkInverse(k.relationship) });
+  }
   const byCid = {};
   for (const e of events.results) { if (!e.cid) continue; (byCid[e.cid] = byCid[e.cid] || []).push(e); }
   const owned = (rows, lead) => rows.results.filter(r => (lead.user_id && r.user_id === lead.user_id) || (lead.client_id && r.client_id === lead.client_id && r.user_id == null));
@@ -377,7 +469,7 @@ export async function crmState(env, isAdmin) {
         notes: Number(nb.logged || 0),
         lastActivity: latest(r.submitted_at, ...ev.map(e => e.last), ...f.map(x => x.last), ...s.map(x => x.last), ...a.map(x => x.last), nb.last)
       };
-      return leadOut(r, { ...sig, ...score(sig, now) });
+      const o = leadOut(r, { ...sig, ...score(sig, now) }); o.links = linkBy[r.id] || []; return o;
     }),
     crm: { stages: LEAD_STAGES, types: LEAD_TYPES, transactionTypes: TRANSACTION_TYPES, contactTypes: CONTACT_TYPES, notDuplicates }
   };
@@ -474,7 +566,7 @@ async function leadDetail(env, id) {
  * someone else is unlinked from them first, so a lead always has at most one spouse.
  * Returns an error message, or null when done.
  */
-async function setSpouse(env, id, spouseId, now) {
+export async function setSpouse(env, id, spouseId, now) {
   const row = await env.DB.prepare('SELECT spouse_id FROM leads WHERE id = ?').bind(id).first();
   if (!row) return 'That contact no longer exists.';
   if (spouseId === id) return 'A lead cannot be their own spouse.';
@@ -533,6 +625,31 @@ export async function crmAction(env, ctx, action, payload) {
   const by = ctx.user ? ctx.user.name : 'Admin';
   const now = new Date().toISOString();
 
+  /* Relationships: lead.link { id, otherId, relationship } ("otherId is id's relationship"; replaces any link
+     the pair had) and lead.unlink { linkId }. */
+  if (action === 'lead.link') {
+    const id = text(payload.id, 60), other = text(payload.otherId, 60), rel = text(payload.relationship, 60);
+    const lists = await getDropdowns(env);
+    const list = lists['contact.relationship'] || LINK_RELATIONS;
+    const cur = await env.DB.prepare('SELECT a, relationship FROM lead_links WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)').bind(id, other, other, id).first();
+    const curRel = cur ? (cur.a === id ? cur.relationship : linkInverse(cur.relationship)) : '';
+    const r = listValue(list, rel, curRel);
+    if (!r) return json({ ok: false, error: 'Choose a relationship from the list.' }, 400);
+    const sp = await env.DB.prepare('SELECT spouse_id FROM leads WHERE id = ?').bind(id).first();
+    if (sp && sp.spouse_id === other) return json({ ok: false, error: 'These two are already linked as spouses (Contact details → Spouse).' }, 400);
+    const err = await linkLeads(env, id, other, r, by, now);
+    return err ? json({ ok: false, error: err }, 400) : json({ ok: true });
+  }
+  if (action === 'lead.unlink') {
+    const k = await env.DB.prepare('SELECT * FROM lead_links WHERE id = ?').bind(Number(payload.linkId) || 0).first();
+    if (!k) return json({ ok: true });
+    const both = (await env.DB.prepare('SELECT id, first_name, last_name, name, email FROM leads WHERE id IN (?, ?)').bind(k.a, k.b).all()).results;
+    const nm = id => leadName(both.find(x => x.id === id)) || id;
+    const note = (lid, body) => env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('N-' + crypto.randomUUID(), lid, 'status', body, '', by, now);
+    await env.DB.batch([env.DB.prepare('DELETE FROM lead_links WHERE id = ?').bind(k.id),
+      note(k.a, `Unlinked from ${nm(k.b)} (${k.b}), who was their ${k.relationship}.`), note(k.b, `Unlinked from ${nm(k.a)} (${k.a}), who was their ${linkInverse(k.relationship)}.`)]);
+    return json({ ok: true });
+  }
   if (action === 'lead.merge') {
     const keepId = String(payload.keep || ''), remove = [...new Set([].concat(payload.remove || []).map(String))].filter(x => x && x !== keepId);
     if (!keepId || !remove.length) return json({ ok: false, error: 'Pick the contact to keep and at least one duplicate.' }, 400);
@@ -581,7 +698,13 @@ export async function crmAction(env, ctx, action, payload) {
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
     if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
     await env.DB.prepare('UPDATE leads SET referred_by = ?, credit_score = ?, credit_score_date = ?, middle_name = ? WHERE id = ?').bind(text(payload.referredBy, 120) || null, score === '' ? null : score, scoreDate || null, text(payload.middleName, 60) || null, id).run();
-    if (text(payload.spouseId, 60)) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) await addNote(env, id, 'created', 'Spouse not linked: ' + err, '', by, now); }
+    {
+      const r = await referralSource(env, payload.referredByRef);
+      const ref = r.ref || (text(payload.referredBy, 120) ? await matchReferrer(env, payload.referredBy, id) : '');
+      const src = ref ? (r.ref ? r : await referralSource(env, ref)) : null;
+      if (src && src.ref) await env.DB.prepare('UPDATE leads SET referred_by_ref = ?, referred_by = ? WHERE id = ?').bind(src.ref, src.name, id).run();
+    }
+    if (text(payload.spouseId, 60)) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) await addNote(env, id, 'created', 'Spouse not linked: ' + err, '', by, now); else await syncClients(env); }
     await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
     return json({ ok: true, id });
   }
@@ -589,12 +712,25 @@ export async function crmAction(env, ctx, action, payload) {
     const id = String(payload.id);
     const before = await env.DB.prepare('SELECT status, archived FROM leads WHERE id = ?').bind(id).first();
     if (!before) return json({ ok: false, error: 'That contact no longer exists.' }, 404);
+    // Referred by: a picked source (referredByRef) sets the name too; a typed name links itself when it matches one record.
+    let refSet;
+    if (action === 'lead.update' && ('referredByRef' in payload || 'referredBy' in payload)) {
+      const r = await referralSource(env, payload.referredByRef);
+      if (r.error) return json({ ok: false, error: r.error }, 400);
+      if (r.ref === id) return json({ ok: false, error: 'A contact cannot be their own referral source.' }, 400);
+      if (r.ref) { payload = { ...payload, referredBy: r.name }; refSet = r.ref; }
+      else {
+        refSet = text(payload.referredBy, 120) ? (await matchReferrer(env, payload.referredBy, id)) || null : null;
+        if (refSet) { const m = await referralSource(env, refSet); if (m.ref) payload = { ...payload, referredBy: m.name }; }
+      }
+    }
     const { sets, vals, changes } = leadPatch(action === 'lead.status' ? { status: payload.status } : payload);
+    if (refSet !== undefined) { sets.push('referred_by_ref = ?'); vals.push(refSet); }
     if (changes.includes('bad-dob')) return json({ ok: false, error: 'Date of birth must be a real past date, like 1985-03-14.' }, 400);
     if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
     if (changes.includes('bad-score-date')) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
     const spouseChange = action === 'lead.update' && 'spouseId' in payload;
-    if (spouseChange) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) return json({ ok: false, error: err }, 400); }
+    if (spouseChange) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) return json({ ok: false, error: err }, 400); await syncClients(env); }
     if (!sets.length && !spouseChange) return json({ ok: false, error: 'Nothing to change.' }, 400);
     sets.push('updated_at = ?'); vals.push(now);
     await env.DB.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
@@ -630,7 +766,7 @@ export async function crmAction(env, ctx, action, payload) {
      it only reports what would happen. */
   if (action === 'lead.deleteAll') {
     // Lost Clients rows take their names from the lead too. (A database made before Lost Clients has the table: it is created at start-up.)
-    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM lost_loans WHERE lead_id IS NOT NULL';
+    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM lost_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM loan_borrowers';
     const one = sql => env.DB.prepare(sql).first().then(r => Number(r && r.n) || 0);
     const total = await one('SELECT COUNT(*) AS n FROM leads');
     const kept = await one(`SELECT COUNT(*) AS n FROM leads WHERE id IN (${keepSql})`);
@@ -642,7 +778,8 @@ export async function crmAction(env, ctx, action, payload) {
       env.DB.prepare(`UPDATE tasks SET lead_id = NULL WHERE lead_id IS NOT NULL AND lead_id NOT IN (${keepSql})`),
       env.DB.prepare(`DELETE FROM lead_notes WHERE lead_id NOT IN (${keepSql})`),
       env.DB.prepare(`DELETE FROM leads WHERE id NOT IN (${keepSql})`),
-      env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id IS NOT NULL AND spouse_id NOT IN (SELECT id FROM leads)')
+      env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id IS NOT NULL AND spouse_id NOT IN (SELECT id FROM leads)'),
+      env.DB.prepare('DELETE FROM lead_links WHERE a NOT IN (SELECT id FROM leads) OR b NOT IN (SELECT id FROM leads)')
     ]);
     return json({ ok: true, deleted: counts.deleting, ...counts });
   }
@@ -655,8 +792,12 @@ export async function crmAction(env, ctx, action, payload) {
     if (loans && loans.n) return json({ ok: false, error: `This contact has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the contact instead, so the loans keep their name.` }, 400);
     const lost = await env.DB.prepare('SELECT COUNT(*) AS n FROM lost_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
     if (lost && lost.n) return json({ ok: false, error: `This contact has ${lost.n} lost loan${lost.n === 1 ? '' : 's'} in Lost Clients. Delete ${lost.n === 1 ? 'it' : 'them'} first, or archive the contact.` }, 400);
-    // Their spouse no longer points at a deleted lead.
+    const cob = await env.DB.prepare('SELECT COUNT(*) AS n FROM loan_borrowers WHERE lead_id = ?').bind(id).first().catch(() => null);
+    if (cob && cob.n) return json({ ok: false, error: `This contact is a co-borrower on ${cob.n} closed loan${cob.n === 1 ? '' : 's'}. Archive the contact instead, or remove them from the loan first.` }, 400);
+    // Their spouse no longer points at a deleted lead, and their relationship links go.
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
+    await env.DB.prepare('DELETE FROM lead_links WHERE a = ? OR b = ?').bind(id, id).run();
+    await env.DB.prepare('UPDATE leads SET referred_by_ref = NULL WHERE referred_by_ref = ?').bind(id).run();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM lead_notes WHERE lead_id = ?').bind(id),
       env.DB.prepare('UPDATE tasks SET lead_id = NULL WHERE lead_id = ?').bind(id),
@@ -693,4 +834,4 @@ export async function crmAction(env, ctx, action, payload) {
   return json({ ok: false, error: 'Unknown action.' }, 400);
 }
 
-export const CRM_RESET_TABLES = ['lead_notes'];
+export const CRM_RESET_TABLES = ['lead_notes', 'lead_links'];

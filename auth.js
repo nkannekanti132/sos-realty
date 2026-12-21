@@ -25,6 +25,7 @@
  * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
 import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
+import { makeTwoFA } from './twofa.js';
 
 export const AUTH_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS login_codes (
@@ -261,6 +262,15 @@ export function makeAuth(h) {
     return setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request);
   }
 
+  /* Two-step sign-in: the second step after the password or Google / Facebook (see twofa.js). */
+  const tf = makeTwoFA({ json, setCookie, cookie, startSession, publicUser, twilio, smsConfigured, phoneE164, isoNow, nowMs,
+    sendEmail: async (env, msg) => sendCloudflareOtpEmail(env, await readFlags(env), msg) });
+  const twofaOrSession = async (env, request, user, okBody) => {
+    const g = await tf.gate(env, request, user);
+    if (g) return json({ ok: false, code: 'TWOFA_REQUIRED', twofa: true, ...g });
+    return json(okBody, 200, [await startSession(env, request, user.id)]);
+  };
+
   async function createUser(env, request, { name, email, phone, passwordHash, googleId, facebookId, emailVerified = false }) {
     const max = await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM users').first();
     const id = Number(max.n) + 1;
@@ -456,7 +466,7 @@ export function makeAuth(h) {
 
     const flags = await readFlags(env);
     if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
-      return json({ ok: true, user: publicUser(user) }, 200, [await startSession(env, request, user.id)]);
+      return twofaOrSession(env, request, user, { ok: true, user: publicUser(user) });
     }
 
     if (!user.email_verified) {
@@ -496,7 +506,7 @@ export function makeAuth(h) {
       }, 403);
     }
 
-    return json({ ok: true, user: publicUser(user) }, 200, [await startSession(env, request, user.id)]);
+    return twofaOrSession(env, request, user, { ok: true, user: publicUser(user) });
   }
 
   async function verify(env, request, body) {
@@ -760,6 +770,14 @@ export function makeAuth(h) {
     } else if (!user.email_verified) {
       await claimUnverifiedAccount(env, user, nowIso);
     }
+    if (!created) {
+      const g = await tf.gate(env, request, user);
+      if (g) {
+        const headers = new Headers({ location: '/?auth=twofa&t=' + encodeURIComponent(g.ticket) + '&m=' + encodeURIComponent(g.method) + '&to=' + encodeURIComponent(g.sentTo || '') + '#studio/account' });
+        headers.append('Set-Cookie', setCookie('sos_oauth', '', 0, true, request));
+        return new Response(null, { status: 302, headers });
+      }
+    }
     return back(created ? 'welcome' : 'signed-in', request, [await startSession(env, request, user.id)]);
   }
 
@@ -869,5 +887,6 @@ export function makeAuth(h) {
     return json({ ok: true, firstPassword: !user.password_hash });
   }
 
-  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone, phoneStart, phoneVerify, saveProfile, changePassword };
+  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone, phoneStart, phoneVerify, saveProfile, changePassword,
+    twofaVerify: tf.verifyLogin, twofaResend: tf.resendLogin, twofaAccount: tf.account };
 }
