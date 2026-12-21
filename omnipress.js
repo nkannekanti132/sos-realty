@@ -1098,7 +1098,9 @@
   /* Overview and CRM Dashboard panels (movable with Customize layout). */
   /* Overview: contacts in escrow and hot leads. Each row opens the contact; "See all" opens Contacts filtered. */
   function ovContactsPanels(){let all=[];try{all=crmAll();}catch{return '';}if(DataPorts.mode!=='database')return '';
-    const today=MockAPI.localDay(new Date().toISOString()),openTasks=new Map();(MockAPI.getTasks()||[]).filter(t=>t.leadId&&t.status!=='Done').forEach(t=>openTasks.set(t.leadId,(openTasks.get(t.leadId)||0)+1));
+    const today=MockAPI.localDay(new Date().toISOString()),openTasks=new Map();(MockAPI.getTasks()||[]).filter(t=>t.leadId&&t.status!=='Done').forEach(t=>{const c=openTasks.get(t.leadId)||{open:0,today:0,late:0};c.open++;if(taskDueToday(t))c.today++;else if(taskOverdue(t))c.late++;openTasks.set(t.leadId,c);});
+    /* Task counts for a contact: due today, overdue (red), then all open tasks. */
+    const tk=l=>{const c=openTasks.get(l.id);if(!c)return '';return [c.today?`<em class="today">${c.today} due today</em>`:'',c.late?`<em class="late">${c.late} overdue</em>`:'',`${c.open} open task${c.open===1?'':'s'}`].filter(Boolean).join(' · ');};
     const ago=v=>{if(!v)return '—';const d=Math.floor((Date.now()-Date.parse(v))/86400000);return d<=0?'today':d===1?'yesterday':d<30?d+' days ago':crmDate(v);};
     const nm=l=>l.name||[l.firstName,l.lastName].filter(Boolean).join(' ')||l.email||l.id;
     const row=(l,extra)=>`<li><button type="button" class="ov-ct" data-action="ov-lead" data-id="${esc(l.id)}"><b>${esc(nm(l))}</b><small>${extra(l)}</small></button>${l.phone?`<a class="ov-ct-call" href="tel:${esc(String(l.phone).replace(/[^\d+]/g,''))}" title="Call ${esc(l.phone)}">${esc(l.phone)}</a>`:''}</li>`;
@@ -1107,8 +1109,8 @@
     const hot=all.filter(l=>l.heat==='Hot'&&crmOpenLead(l)).sort((a,b)=>(b.score||0)-(a.score||0));
     const panel=(title,ins,list,extra,empty)=>`<section class="adm-panel ov-contacts"><header><h3>${title}</h3><span class="ov-n" aria-label="${list.length} contacts">${list.length}</span>${list.length?`<button type="button" data-action="ov-see" data-ins="${ins}">See all ↗</button>`:''}</header>
       ${list.length?`<ul class="ov-ct-list">${list.slice(0,8).map(l=>row(l,extra)).join('')}</ul>${list.length>8?`<p class="adm-muted ov-more">+${list.length-8} more</p>`:''}`:`<p class="crm-empty">${empty}</p>`}</section>`;
-    return `<div class="adm-row">${panel('In escrow','escrow',esc_,l=>[esc(l.transactionType||l.type||''),l.assignedTo?esc(l.assignedTo):'',fu(l),openTasks.get(l.id)?openTasks.get(l.id)+' open task'+(openTasks.get(l.id)===1?'':'s'):''].filter(Boolean).join(' · '),'No contacts are under contract right now.')}
-      ${panel('Hot leads','hot',hot,l=>[`Score ${l.score||0}`,esc(l.status||''),'Last activity '+ago(l.lastActivity||l.submittedAt),fu(l)].filter(Boolean).join(' · '),'No hot leads right now.')}</div>`;}
+    return `<div class="adm-row">${panel('In escrow','escrow',esc_,l=>[esc(l.transactionType||l.type||''),l.assignedTo?esc(l.assignedTo):'',fu(l),tk(l)].filter(Boolean).join(' · '),'No contacts are under contract right now.')}
+      ${panel('Hot leads','hot',hot,l=>[`Score ${l.score||0}`,esc(l.status||''),'Last activity '+ago(l.lastActivity||l.submittedAt),fu(l),tk(l)].filter(Boolean).join(' · '),'No hot leads right now.')}</div>`;}
   /* License & IDs on the Overview: Realtor public ID, state license, and the days left until the license expires
      (amber within 90 days, red within 30). Editable here; saved in settings (agent_ids). */
   function licPanel(){const v=MockAPI.getAgentIds&&MockAPI.getAgentIds();if(!v)return '';

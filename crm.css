@@ -889,3 +889,4 @@ form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
 .ref-row{grid-template-columns:minmax(0,1fr) auto}
 .ref-row .ref-pick{grid-column:1/-1}
 .ref-table .rp-actions{white-space:nowrap}
+.ov-ct small em.today{color:#1d5fa8;font-style:normal;font-weight:600}
