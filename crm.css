@@ -831,3 +831,17 @@ form.vw-on .top-acts .top-save{display:none!important}
 .crm-sp-tag:hover{background:#e7dcf9}
 
 form.vw-on .lead-search,form.vw-on .lead-search-n{display:none!important}
+
+/* Co-borrowers on a closed loan */
+.cl-cob{display:flex;flex-direction:column;gap:8px}
+.cl-cob-row{display:grid;grid-template-columns:minmax(0,1fr) 180px auto;gap:10px;align-items:end;padding:8px 10px;border:1px solid #eadfca;border-radius:10px;background:#fffdf8}
+.cl-cob-pick{display:flex;flex-direction:column;min-width:0}
+.cl-cob-pick .lead-search{margin-top:0}
+.cl-cob-rel{display:flex;flex-direction:column;font-size:12px}
+.cl-cob-add{align-self:flex-start}
+.cl-cob-list{display:block;margin-top:3px;font-size:12px;line-height:1.5}
+.cl-cob-with{font-size:12.5px;color:#5c574c}
+.crm-sp-tag.cob{border-color:#b7d3c4;background:#eaf6ef;color:#2c6a4a}
+.crm-sp-tag.cob:hover{background:#d9efe2}
+form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
+@media (max-width:700px){.cl-cob-row{grid-template-columns:1fr}}

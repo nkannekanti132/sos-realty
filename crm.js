@@ -50,7 +50,7 @@ export async function nextLeadId(env) {
 }
 
 /* Tables that store a lead's ID, so renumbering keeps every link. */
-const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['leads', 'spouse_id']];
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['leads', 'spouse_id']];
 
 /* Same person by name: the first word of the first name and the last word of the last name, lower case,
    letters only ("Purushotham Reddy | Yadavalli" and "Purushotham | Yadavalli" match). */
@@ -100,6 +100,8 @@ async function mergeLeads(env, keep, gone, by, now) {
     if (cols.includes(c)) stmts.push(env.DB.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} IN (${qs})`).bind(keep.id, ...ids));
   }
   stmts.push(env.DB.prepare(`UPDATE task_trash SET data = json_set(data, '$.lead_id', ?) WHERE json_extract(data, '$.lead_id') IN (${qs})`).bind(keep.id, ...ids));
+  // Co-borrower rows now pointing at the kept contact: drop repeats and any where it is also the loan's main borrower.
+  stmts.push(env.DB.prepare('DELETE FROM loan_borrowers WHERE lead_id = ? AND (loan_id IN (SELECT id FROM closed_loans WHERE lead_id = ?) OR id NOT IN (SELECT MIN(id) FROM loan_borrowers WHERE lead_id = ? GROUP BY loan_id))').bind(keep.id, keep.id, keep.id));
   stmts.push(env.DB.prepare(`UPDATE leads SET spouse_id = ? WHERE spouse_id IN (${qs}) AND id <> ?`).bind(keep.id, ...ids, keep.id));
   const cols = Object.keys(set);
   stmts.push(env.DB.prepare(`UPDATE leads SET ${cols.map(c => c + ' = ?').join(', ')}${cols.length ? ', ' : ''}updated_at = ? WHERE id = ?`).bind(...cols.map(c => set[c]), now, keep.id));
@@ -179,14 +181,19 @@ async function renameL0254Once(env) {
    Client since is the earliest of those closing dates. Runs at start-up and after any closing is saved or
    deleted, so the flag always matches the closings (a deleted closing turns a client back into a lead). */
 /* A household shares its closings: a contact whose spouse has a closing is a Client too (Dec 21, 2026). */
-const OWN_CLOSED = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+/* Co-borrowers on a closed loan (loan_borrowers) are Clients as well. */
+const OWN_CLOSED = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT b.lead_id FROM loan_borrowers b JOIN closed_loans c ON c.id = b.loan_id';
 const CLOSED_LEAD_IDS = `${OWN_CLOSED} UNION SELECT id FROM leads WHERE spouse_id IN (${OWN_CLOSED})`;
 const HOUSE = '(leads.id, leads.spouse_id)';
 const FIRST_CLOSE_SQL = `(SELECT MIN(d) FROM (
     SELECT COALESCE(NULLIF(close_date, ''), SUBSTR(created_at, 1, 10)) AS d FROM closed_homes WHERE lead_id IN ${HOUSE}
-    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id IN ${HOUSE}))`;
+    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id IN ${HOUSE}
+    UNION ALL SELECT COALESCE(NULLIF(c.closing_date, ''), NULLIF(c.funding_date, ''), SUBSTR(c.created_at, 1, 10)) FROM loan_borrowers b JOIN closed_loans c ON c.id = b.loan_id WHERE b.lead_id IN ${HOUSE}))`;
 export async function syncClients(env) {
   await env.DB.batch([
+    // The co-borrower table may not exist yet on the first start-up (closed-loans.js makes it too).
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS loan_borrowers (id INTEGER PRIMARY KEY AUTOINCREMENT, loan_id TEXT NOT NULL, lead_id TEXT NOT NULL,
+    relationship TEXT, created_at TEXT NOT NULL)`),
     env.DB.prepare(`UPDATE leads SET contact_type = 'Client', client_since = ${FIRST_CLOSE_SQL}
       WHERE id IN (${CLOSED_LEAD_IDS}) AND (contact_type IS NOT 'Client' OR client_since IS NOT ${FIRST_CLOSE_SQL})`),
     env.DB.prepare(`UPDATE leads SET contact_type = 'Lead', client_since = NULL WHERE contact_type IS NOT 'Lead' AND id NOT IN (${CLOSED_LEAD_IDS})`)
@@ -633,7 +640,7 @@ export async function crmAction(env, ctx, action, payload) {
      it only reports what would happen. */
   if (action === 'lead.deleteAll') {
     // Lost Clients rows take their names from the lead too. (A database made before Lost Clients has the table: it is created at start-up.)
-    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM lost_loans WHERE lead_id IS NOT NULL';
+    const keepSql = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM lost_loans WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM loan_borrowers';
     const one = sql => env.DB.prepare(sql).first().then(r => Number(r && r.n) || 0);
     const total = await one('SELECT COUNT(*) AS n FROM leads');
     const kept = await one(`SELECT COUNT(*) AS n FROM leads WHERE id IN (${keepSql})`);
@@ -658,6 +665,8 @@ export async function crmAction(env, ctx, action, payload) {
     if (loans && loans.n) return json({ ok: false, error: `This contact has ${loans.n} closed loan${loans.n === 1 ? '' : 's'}. Archive the contact instead, so the loans keep their name.` }, 400);
     const lost = await env.DB.prepare('SELECT COUNT(*) AS n FROM lost_loans WHERE lead_id = ?').bind(id).first().catch(() => null);
     if (lost && lost.n) return json({ ok: false, error: `This contact has ${lost.n} lost loan${lost.n === 1 ? '' : 's'} in Lost Clients. Delete ${lost.n === 1 ? 'it' : 'them'} first, or archive the contact.` }, 400);
+    const cob = await env.DB.prepare('SELECT COUNT(*) AS n FROM loan_borrowers WHERE lead_id = ?').bind(id).first().catch(() => null);
+    if (cob && cob.n) return json({ ok: false, error: `This contact is a co-borrower on ${cob.n} closed loan${cob.n === 1 ? '' : 's'}. Archive the contact instead, or remove them from the loan first.` }, 400);
     // Their spouse no longer points at a deleted lead.
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.batch([
