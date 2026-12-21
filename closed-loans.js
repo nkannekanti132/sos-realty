@@ -1,4 +1,4 @@
-import { nextLeadId, syncClients, findLeadByName, setSpouse } from './crm.js';
+import { nextLeadId, syncClients, findLeadByName, setSpouse, linkLeads } from './crm.js';
 import { nextRecordId } from './record-ids.js';
 import { getDropdowns, listValue } from './dropdowns.js';
 /**
@@ -352,6 +352,14 @@ export async function closedLoansAction(env, ctx, action, payload) {
         if (err) spouseNote = 'Spouse not linked: ' + err;
         else await env.DB.batch([note(leadId, 'status', `Linked as spouse of ${nm(them)} (${sid}) from closed loan ${id}.`), note(sid, 'status', `Linked as spouse of ${nm(me)} (${leadId}) from closed loan ${id}.`)]);
       }
+    }
+  }
+  // Other co-borrowers are linked to the main borrower in Contacts → Relationships (a pair already linked keeps its link).
+  if (Array.isArray(d.coBorrowers)) {
+    const REL = { Partner: 'Partner', Family: 'Relative', Friend: 'Friend', 'Business partner': 'Business partner', Other: 'Other' };
+    for (const x of d.coBorrowers) {
+      const lid = text(x && x.leadId, 60), rel = REL[x && x.relationship];
+      if (lid && rel && lid !== leadId) await linkLeads(env, leadId, lid, rel, by, now, `co-borrowers on closed loan ${id}`, true).catch(() => null);
     }
   }
   await syncClients(env);

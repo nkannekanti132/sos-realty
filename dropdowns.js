@@ -49,6 +49,8 @@ export const DROPDOWNS = [
   { key: 'home.rateType', table: 'Closed Homes', label: 'Fixed/ARM', def: ['Fixed', 'ARM'], use: ['closed_homes', 'rate_type'] },
   { key: 'home.lender', table: 'Closed Homes', label: 'Lender', open: true, use: ['closed_homes', 'lender'] },
 
+  { key: 'contact.relationship', table: 'Contacts', label: 'Relationship', def: ['Partner', 'Parent', 'Child', 'Sibling', 'Grandparent', 'Grandchild', 'Relative', 'Friend', 'Business partner', 'Roommate', 'Other'], use: ['lead_links', 'relationship'], note: 'How two linked contacts are related (Spouse is set in Contact details). Parent and Child, Grandparent and Grandchild, and Employer and Employee read the other way from the other contact; any other value reads the same from both sides.' },
+
   { key: 'lost.reason', table: 'Lost Clients', label: 'Why we lost it', def: ['Rate', 'Fees / closing costs', 'Went with another lender', 'Realtor referral elsewhere', 'Credit / qualification', 'Timing', 'Stopped responding', 'Other'], use: ['lost_loans', 'lost_reason'] },
   { key: 'lost.lender', table: 'Lost Clients', label: 'Lender they went with', open: true, use: ['lost_loans', 'lender'] }
 ];

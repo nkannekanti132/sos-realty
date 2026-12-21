@@ -338,6 +338,8 @@
     NOTE_KINDS:[['call','Call'],['email','Email'],['text','Text'],['meeting','Meeting'],['note','Note']],
     NOTE_OUTCOMES:{call:['Connected','Left voicemail','No answer','Wrong number'],email:['Sent','Replied','Bounced'],text:['Sent','Replied'],meeting:['Completed','Rescheduled','No-show'],note:[]},
     async leadDetail(id){if(!remote.on)return offline;return mutate('lead.detail',{id});},
+    async linkLead(id,otherId,relationship){if(!remote.on)return offline;const res=await mutate('lead.link',{id,otherId,relationship});await pull();return res;},
+    async unlinkLead(linkId){if(!remote.on)return offline;const res=await mutate('lead.unlink',{linkId});await pull();return res;},
     async updateLead(id,patch){if(!remote.on)return offline;const l=(remote.leads||[]).find(x=>String(x.id)===String(id));if(l)Object.assign(l,patch);const res=await mutate('lead.update',{id,...patch});await pull();return res;},
     async bulkLeads(ids,patch){if(!remote.on)return offline;const res=await mutate('lead.bulk',{ids:[...ids],...patch});await pull();return res;},
     async deleteAllLeads(confirm){if(!remote.on)return offline;const res=await mutate('lead.deleteAll',confirm?{confirm}:{});if(res&&res.ok&&!res.preview)await pull();return res;},

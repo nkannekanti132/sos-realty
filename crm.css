@@ -845,3 +845,17 @@ form.vw-on .lead-search,form.vw-on .lead-search-n{display:none!important}
 .crm-sp-tag.cob:hover{background:#d9efe2}
 form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
 @media (max-width:700px){.cl-cob-row{grid-template-columns:1fr}}
+
+/* Relationships panel */
+.crm-rel-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.crm-rel-list li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid #eee5d3;border-radius:8px;background:#fffdf8}
+.crm-rel-list li.crm-empty{border:0;background:none;padding:0}
+.crm-rel-who{flex:1 1 140px;min-width:0}
+.crm-rel-list select{font:inherit;font-size:13px;padding:3px 6px;border:1px solid #d9cfb8;border-radius:6px;background:#fff}
+.crm-rel-kind{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:#f3eefc;color:#5b3d99}
+.crm-rel-add{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end}
+.crm-rel-add label{display:flex;flex-direction:column;font-size:12px}
+.crm-rel-pick{display:flex;flex-direction:column;min-width:0}
+.crm-rel-pick .lead-search{margin-top:0}
+@media (max-width:700px){.crm-rel-add{grid-template-columns:1fr}}
+.crm-rel-add select{font:inherit;font-size:13.5px;padding:7px 8px;border:1px solid #d9cfb8;border-radius:8px;background:#fff;min-width:0}
