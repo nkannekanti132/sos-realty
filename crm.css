@@ -859,3 +859,8 @@ form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
 .crm-rel-pick .lead-search{margin-top:0}
 @media (max-width:700px){.crm-rel-add{grid-template-columns:1fr}}
 .crm-rel-add select{font:inherit;font-size:13.5px;padding:7px 8px;border:1px solid #d9cfb8;border-radius:8px;background:#fff;min-width:0}
+/* Overdue task box: red, like Due today is gold (Dec 21, 2026) */
+.adm-pipeline button.late{border-color:#e3a3a3;background:#fff3f3}
+.adm-pipeline button.late b{color:#c03636}
+.adm-pipeline button.late:hover{background:#ffe9e9}
+.adm-pipeline button.late.on{border-color:#c03636;box-shadow:0 0 0 1px #c03636 inset}
