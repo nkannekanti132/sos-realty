@@ -30,8 +30,58 @@ const text = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
 const realDate = s => { const d = new Date(s + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
 const pacificToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
+/* People fields shared by every Vendors list (Dec 21, 2026): first and last name, email, phone, company.
+   name is always first + last. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export function splitPersonName(n) {
+  const w = String(n || '').trim().split(/\s+/).filter(Boolean);
+  return w.length < 2 ? { first: w[0] || '', last: '' } : { first: w.slice(0, -1).join(' '), last: w[w.length - 1] };
+}
+/* Check first/last name, email and phone (from firstName/lastName, or a single name to split). */
+export function cleanPerson(d, who) {
+  let first = text(d.firstName, 60), last = text(d.lastName, 80);
+  if (!first && !last && text(d.name, 120)) ({ first, last } = splitPersonName(text(d.name, 120)));
+  if (!first && !last) return { error: `Enter the ${who}’s first and last name.` };
+  const email = text(d.email, 200).toLowerCase();
+  if (email && !EMAIL.test(email)) return { error: 'Enter a valid email, like name@company.com.' };
+  const phone = text(d.phone, 40);
+  if (phone && phone.replace(/\D/g, '').length < 10) return { error: 'Enter the phone number with area code.' };
+  return { first, last, name: [first, last].filter(Boolean).join(' '), email, phone };
+}
+/* Add the person columns to an existing table and fill first/last from the old single name. */
+export async function personColumnsMigrate(env, table, extra = []) {
+  const cols = (await env.DB.prepare(`PRAGMA table_info(${table})`).all()).results.map(c => c.name);
+  if (!cols.length) return;
+  for (const [c, t] of [['first_name', 'TEXT'], ['last_name', 'TEXT'], ['email', 'TEXT'], ['phone', 'TEXT'], ...extra])
+    if (!cols.includes(c)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${c} ${t}`).run();
+  for (const r of (await env.DB.prepare(`SELECT id, name FROM ${table} WHERE first_name IS NULL AND last_name IS NULL`).all()).results) {
+    const n = splitPersonName(r.name);
+    await env.DB.prepare(`UPDATE ${table} SET first_name = ?, last_name = ? WHERE id = ?`).bind(n.first, n.last, r.id).run();
+  }
+}
+const migrated = new WeakSet();
+/* Realtor partner IDs become RP-0001, RP-0002… (oldest first); links from contacts follow. Runs once per start-up. */
+export async function partnersMigrate(env) {
+  if (migrated.has(env.DB)) return;
+  await personColumnsMigrate(env, 'realtor_partners', [['brokerage', 'TEXT']]);
+  const rows = (await env.DB.prepare('SELECT id FROM realtor_partners ORDER BY created_at, id').all()).results;
+  const odd = rows.filter(r => !/^RP-\d{4,}$/.test(r.id));
+  if (odd.length) {
+    let n = Math.max(0, ...rows.filter(r => /^RP-\d{4,}$/.test(r.id)).map(r => Number(r.id.slice(3))));
+    for (const r of odd) {
+      const nid = 'RP-' + String(++n).padStart(4, '0');
+      await env.DB.batch([
+        env.DB.prepare('UPDATE realtor_partners SET id = ? WHERE id = ?').bind(nid, r.id),
+        env.DB.prepare('UPDATE leads SET referred_by_ref = ? WHERE referred_by_ref = ?').bind(nid, r.id)
+      ]).catch(() => null);
+    }
+  }
+  migrated.add(env.DB);
+}
+
 const out = r => ({
-  id: r.id, name: r.name, state: r.state || '', listReports: r.listreports || 'Not asked', active: !!r.active,
+  id: r.id, name: r.name, firstName: r.first_name || '', lastName: r.last_name || '', email: r.email || '', phone: r.phone || '', brokerage: r.brokerage || '',
+  state: r.state || '', listReports: r.listreports || 'Not asked', active: !!r.active,
   lastContacted: r.last_contacted || '', comments: r.comments || '', createdBy: r.created_by || '', updatedAt: r.updated_at
 });
 
@@ -43,8 +93,9 @@ export async function partnersState(env, isAdmin) {
 
 /* Check and clean one partner. Returns { row } or { error }. */
 function clean(d) {
-  const name = text(d.name, 120);
-  if (!name) return { error: 'Enter the partner’s name.' };
+  const p = cleanPerson(d, 'partner');
+  if (p.error) return p;
+  const name = p.name;
   const state = partnerState(d.state);
   if (state && !PARTNER_STATES.includes(state)) return { error: `"${text(d.state, 30)}" is not a US state. Use a two-letter code like NV.` };
   const lrRaw = String(d.listReports == null ? '' : d.listReports).trim();
@@ -55,7 +106,7 @@ function clean(d) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(last) || !realDate(last) || last < '2000-01-01') return { error: 'Enter a real Last Contacted date.' };
     if (last > pacificToday()) return { error: 'Last Contacted cannot be in the future.' };
   }
-  return { row: { name, state, listReports, active, last, comments: text(d.comments, 2000) } };
+  return { row: { name, first: p.first, last_: p.last, email: p.email, phone: p.phone, brokerage: text(d.brokerage, 160), state, listReports, active, last, comments: text(d.comments, 2000) } };
 }
 
 /* partner.save, partner.delete, partner.contacted. Returns a Response, or null for any other action. */
@@ -83,11 +134,17 @@ export async function partnersAction(env, ctx, action, payload) {
   const r = c.row;
   const dupe = await env.DB.prepare('SELECT id FROM realtor_partners WHERE lower(name) = lower(?) AND state IS ? AND id <> ?').bind(r.name, r.state || null, id || '').first();
   if (dupe) return json({ ok: false, error: `${r.name}${r.state ? ' (' + r.state + ')' : ''} is already in Realtor partners.` }, 400);
-  const rowId = id || 'RP-' + crypto.randomUUID().slice(0, 8);
-  await env.DB.prepare(`INSERT INTO realtor_partners (id, name, state, listreports, active, last_contacted, comments, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, listreports = excluded.listreports, active = excluded.active,
+  await partnersMigrate(env);
+  let rowId = id;
+  if (!rowId) {
+    const max = await env.DB.prepare("SELECT MAX(CAST(substr(id, 4) AS INTEGER)) n FROM realtor_partners WHERE id GLOB 'RP-[0-9]*'").first();
+    rowId = 'RP-' + String((Number(max && max.n) || 0) + 1).padStart(4, '0');
+  }
+  await env.DB.prepare(`INSERT INTO realtor_partners (id, name, first_name, last_name, email, phone, brokerage, state, listreports, active, last_contacted, comments, created_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET name = excluded.name, first_name = excluded.first_name, last_name = excluded.last_name, email = excluded.email, phone = excluded.phone,
+      brokerage = excluded.brokerage, state = excluded.state, listreports = excluded.listreports, active = excluded.active,
       last_contacted = excluded.last_contacted, comments = excluded.comments, updated_at = excluded.updated_at`)
-    .bind(rowId, r.name, r.state || null, r.listReports, r.active, r.last || null, r.comments, by, now, now).run();
+    .bind(rowId, r.name, r.first, r.last_, r.email || null, r.phone || null, r.brokerage || null, r.state || null, r.listReports, r.active, r.last || null, r.comments, by, now, now).run();
   return json({ ok: true, id: rowId });
 }

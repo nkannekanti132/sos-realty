@@ -14,8 +14,8 @@ import { dropdownsState, dropdownAction, getDropdowns, listValue } from './dropd
 import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
-import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction } from './vendors.js';
-import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES } from './partners.js';
+import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction, vendorsMigrate } from './vendors.js';
+import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES, partnersMigrate } from './partners.js';
 import { importRows } from './importer.js';
 import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
 import { RENTALS_SCHEMA, RENTALS_RESET_TABLES, rentalsState, rentalsAction, scanRentals } from './rentals.js';
@@ -213,6 +213,8 @@ async function migrate(env) {
   // The seller's actual monthly payment (PITI: principal, interest, taxes, insurance and any MI).
   if (adCols.length && !adCols.some(c => c.name === 'monthly_payment')) await env.DB.prepare('ALTER TABLE assumable_data ADD COLUMN monthly_payment REAL').run();
   await crmMigrate(env);
+  await partnersMigrate(env).catch(e => console.log('partnersMigrate', e && e.message));
+  await vendorsMigrate(env).catch(e => console.log('vendorsMigrate', e && e.message));
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await lostLoansMigrate(env);

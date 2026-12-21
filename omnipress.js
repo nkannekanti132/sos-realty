@@ -653,20 +653,34 @@
     if(el.name==='noteRate'||el.name==='buydown'){const r=clBuydownRates(f.elements.noteRate.value,f.elements.buydown.value);[1,2,3,4].forEach(i=>{const o=$('#chRate'+i);if(o)o.value=r[i-1];});return false;}
     if(el.name==='closeDate'){const y=$('#chYearOut');if(y)y.value=String(el.value||'').slice(0,4);return false;}
     return false;}
+  /* ======================= Vendors: one layout for Realtor Partners, CPAs, Attorneys, Other Referral Sources =======================
+     Every list: ID | Name | Email | Phone | Company | (its own columns) | Referrals | Active | Last Contacted | Comments.
+     Clicking the ID or the name opens the record read-only (View); Edit switches to editing. */
+  const vnPerson=(cur,companyLabel,companyField)=>{const v=k=>esc(cur?(cur[k]??''):'');return `
+      <label>First Name<input name="firstName" maxlength="60" value="${v('firstName')}" autocomplete="off"></label>
+      <label>Last Name<input name="lastName" maxlength="80" value="${v('lastName')}" autocomplete="off"></label>
+      <label>Email<input name="email" type="email" maxlength="200" value="${v('email')}" placeholder="name@company.com" autocomplete="off"></label>
+      <label>Phone<input name="phone" type="tel" maxlength="40" value="${v('phone')}" placeholder="(702) 555-0100" autocomplete="off"></label>
+      <label class="wide">${companyLabel}<input name="${companyField}" maxlength="160" value="${v(companyField)}" autocomplete="off"></label>`;};
+  const vnIdCell=(id,act)=>`<td data-sort="${esc(id)}"><button type="button" class="adm-link rec-id" data-action="${act}" data-id="${esc(id)}" title="Open ${esc(id)}">${esc(id)}</button></td>`;
+  const vnNameCell=(x,act)=>`<td data-sort="${esc(String(x.lastName||x.name).toLowerCase())}"><button type="button" class="adm-link vn-name" data-action="${act}" data-id="${esc(x.id)}" title="Open ${esc(x.name)}"><b>${esc(x.name)}</b></button>${x.website?`<small><a href="${esc(x.website)}" target="_blank" rel="noopener">Website ↗</a></small>`:''}</td>`;
+  const vnContactCells=x=>`<td>${x.email?`<a href="mailto:${esc(x.email)}">${esc(x.email)}</a>`:'<span class="adm-muted">—</span>'}</td><td>${x.phone?`<a href="tel:${esc(x.phone.replace(/[^\d+]/g,''))}">${esc(x.phone)}</a>`:'<span class="adm-muted">—</span>'}</td>`;
+  const vnNameCheck=(f,err)=>{if(!String(f.elements.firstName?.value||'').trim()&&!String(f.elements.lastName?.value||'').trim()){err.hidden=false;err.textContent='Enter the first and last name.';f.elements.firstName.focus();return false;}return true;};
+  const vnFullName=d=>[d.firstName,d.lastName].map(x=>String(x||'').trim()).filter(Boolean).join(' ');
   /* ======================= Admin → Realtor Partners ======================= */
   const rpDaysAgo=d=>{if(!d)return null;const t=new Date(),today=Date.UTC(t.getFullYear(),t.getMonth(),t.getDate());return Math.round((today-Date.parse(d+'T00:00:00Z'))/864e5);};
   const fmtDate=d=>{const [y,m,dd]=String(d).split('-').map(Number);return y?new Date(Date.UTC(y,m-1,dd)).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'';};
   const rpAgo=n=>n==null?'':n<=0?'today':n===1?'yesterday':n<60?n+' days ago':n<730?Math.round(n/30.4)+' months ago':Math.round(n/365)+' years ago';
   function rpFiltered(){const q=String(A.rpQ||'').toLowerCase().trim();
-    return MockAPI.getPartners().filter(p=>(!q||[p.name,p.state,p.comments].join(' ').toLowerCase().includes(q))&&(!A.rpState||p.state===A.rpState)
+    return MockAPI.getPartners().filter(p=>(!q||[p.id,p.name,p.email,p.phone,p.brokerage,p.state,p.comments].join(' ').toLowerCase().includes(q))&&(!A.rpState||p.state===A.rpState)
       &&(!A.rpActive||(A.rpActive==='Active')===p.active)&&(!A.rpLR||p.listReports===A.rpLR));}
   function rpRows(){const ls=rpFiltered(),all=MockAPI.getPartners();
     if(!all.length)return `<p class="crm-empty big">No realtor partners yet. Click <b>+ Add partner</b> to add the first one.</p>`;
     const stale=ls.filter(p=>p.active&&(rpDaysAgo(p.lastContacted)==null||rpDaysAgo(p.lastContacted)>30)).length;
     return `<div class="ch-kpis"><div><span>PARTNERS</span><b>${ls.length}</b>${ls.length<all.length?`<small>of ${all.length}</small>`:''}</div><div><span>ACTIVE</span><b>${ls.filter(p=>p.active).length}</b></div><div><span>LISTREPORTS ACCEPTED</span><b>${ls.filter(p=>p.listReports==='Yes').length}</b></div><div><span>ACTIVE, NOT CONTACTED IN 30 DAYS</span><b>${stale}</b></div></div>
-      ${ls.length?`<div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table rp-table"><thead><tr><th>Name</th><th>State</th><th>Referrals</th><th>ListReports Accepted</th><th>Active</th><th>Last Contacted</th><th>Comments</th><th></th></tr></thead><tbody>
-      ${ls.map(p=>{const n=rpDaysAgo(p.lastContacted);return `<tr class="${p.active?'':'rp-inactive'}"><td data-sort="${esc(p.name.toLowerCase())}"><b>${esc(p.name)}</b></td><td>${esc(p.state||'—')}</td>${refCountCell(p.id)}
-        <td data-sort="${p.listReports}"><span class="rp-pill lr-${slug(p.listReports)}">${esc(p.listReports)}</span></td>
+      ${ls.length?`<div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table rp-table"><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Phone</th><th>Brokerage</th><th>State</th><th>ListReports Accepted</th><th>Referrals</th><th>Active</th><th>Last Contacted</th><th>Comments</th><th></th></tr></thead><tbody>
+      ${ls.map(p=>{const n=rpDaysAgo(p.lastContacted);return `<tr class="${p.active?'':'rp-inactive'}">${vnIdCell(p.id,'rp-edit')}${vnNameCell(p,'rp-edit')}${vnContactCells(p)}<td>${esc(p.brokerage||'—')}</td><td>${esc(p.state||'—')}</td>
+        <td data-sort="${p.listReports}"><span class="rp-pill lr-${slug(p.listReports)}">${esc(p.listReports)}</span></td>${refCountCell(p.id)}
         <td data-sort="${p.active?1:0}"><span class="rp-pill ${p.active?'on':'off'}">${p.active?'Active':'Inactive'}</span></td>
         <td data-sort="${esc(p.lastContacted||'0000')}">${p.lastContacted?`${esc(fmtDate(p.lastContacted))}<small class="adm-muted rp-ago ${p.active&&n>30?'late':''}">${rpAgo(n)}</small>`:'<span class="adm-muted">Never</span>'}</td>
         <td class="rp-comments">${p.comments?`<span title="${esc(p.comments)}">${esc(p.comments)}</span>`:'<span class="adm-muted">—</span>'}</td>
@@ -675,8 +689,8 @@
   function rpForm(){const e=A.rpEdit;if(!e)return '';const cur=e!=='new'?MockAPI.getPartners().find(p=>p.id===e):null,ch=MockAPI.partnerChoices(),v=k=>esc(cur?(cur[k]??''):'');
     const today=new Date(),max=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
     const st=cur?cur.state:'NV',lr=cur?cur.listReports:'Not asked',act=cur?cur.active:true;
-    return `<form class="crm-panel ch-form" id="admPartnerForm" novalidate><header><h3>${cur?'Edit '+esc(cur.name):'Add a realtor partner'}</h3><button type="button" class="adm-link" data-action="rp-cancel">Cancel</button></header><div class="crm-grid ch-grid">
-      <label class="wide">Name<input name="name" required maxlength="120" value="${v('name')}" placeholder="First and last name" autocomplete="off"></label>
+    return `<form class="crm-panel ch-form" id="admPartnerForm" novalidate><header><h3>${cur?`Edit ${esc(cur.name)} <small class="adm-muted">${esc(cur.id)}</small>`:'Add a realtor partner'}</h3><button type="button" class="adm-link" data-action="rp-cancel">Cancel</button></header><div class="crm-grid ch-grid">
+      ${vnPerson(cur,'Brokerage','brokerage')}
       <label>State<select name="state"><option value="">—</option>${ch.states.map(x=>`<option ${x===st?'selected':''}>${x}</option>`).join('')}</select></label>
       <label>ListReports Accepted<select name="listReports">${ch.listReports.map(x=>`<option ${x===lr?'selected':''}>${x}</option>`).join('')}</select></label>
       <label>Active<select name="active"><option value="Yes" ${act?'selected':''}>Yes</option><option value="No" ${act?'':'selected'}>No</option></select></label>
@@ -686,21 +700,21 @@
   function admPartners(){if(DataPorts.mode!=='database')return `<p class="crm-empty big">Realtor partners are saved in the database. Start the site with the local server and sign in as an admin.</p>`;
     const ch=MockAPI.partnerChoices(),used=[...new Set(MockAPI.getPartners().map(p=>p.state).filter(Boolean))].sort();
     const sel=(name,label,list)=>`<select name="${name}" aria-label="${label}"><option value="">${label}</option>${list.map(x=>`<option ${String(A[name]||'')===String(x)?'selected':''}>${esc(x)}</option>`).join('')}</select>`;
-    return `<div class="crm-top"><form class="adm-filters crm-filters" id="admPartnerFilters" onsubmit="return false"><label class="adm-search"><input name="rpQ" value="${esc(A.rpQ||'')}" placeholder="Search name, state, comments…" aria-label="Search realtor partners"></label>${sel('rpState','Any state',used)}${sel('rpActive','Active or not',['Active','Inactive'])}${sel('rpLR','ListReports',ch.listReports)}</form>
+    return `<div class="crm-top"><form class="adm-filters crm-filters" id="admPartnerFilters" onsubmit="return false"><label class="adm-search"><input name="rpQ" value="${esc(A.rpQ||'')}" placeholder="Search ID, name, email, phone, brokerage…" aria-label="Search realtor partners"></label>${sel('rpState','Any state',used)}${sel('rpActive','Active or not',['Active','Inactive'])}${sel('rpLR','ListReports',ch.listReports)}</form>
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="rp-edit" data-id="new">+ Add partner</button>${imButton('realtor_partners')}<button type="button" class="adm-mini ghost" data-action="rp-export">Export CSV</button></div></div>
       ${imPanel('realtor_partners')}${rpForm()}<div id="rpResults">${rpRows()}</div>`;}
   async function rpDo(action,t){const id=t.dataset.id;
-    if(action==='rp-edit'){A.rpEdit=id;paint();setTimeout(()=>{const f=$('#admPartnerForm');f?.elements.name?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
+    if(action==='rp-edit'){A.rpEdit=id;paint();setTimeout(()=>{const f=$('#admPartnerForm');f?.elements.firstName?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
     if(action==='rp-cancel'){A.rpEdit=null;paint();return true;}
     if(action==='rp-del'){const p=MockAPI.getPartners().find(x=>x.id===id);if(!confirm(`Delete ${p?.name||'this partner'} from Realtor partners? This cannot be undone.`))return true;const res=await MockAPI.deletePartner(id);feedback(res&&res.ok===false?res.error:'Partner deleted.');if(A.rpEdit===id)A.rpEdit=null;paint();return true;}
     if(action==='rp-contacted'){t.disabled=true;const res=await MockAPI.partnerContacted(id);feedback(res&&res.ok===false?res.error:'Last Contacted set to today.');paint();return true;}
-    if(action==='rp-export'){const rows=rpFiltered().map(p=>({Name:p.name,State:p.state,'ListReports Accepted':p.listReports,Active:p.active?'Yes':'No','Last Contacted':p.lastContacted,Comments:p.comments}));download('sos-realtor-partners.csv',toCSV(rows),'text/csv');feedback(`Exported ${rows.length} partner${rows.length===1?'':'s'}.`);return true;}
+    if(action==='rp-export'){const rows=rpFiltered().map(p=>({ID:p.id,'First Name':p.firstName,'Last Name':p.lastName,Email:p.email,Phone:p.phone,Brokerage:p.brokerage,State:p.state,'ListReports Accepted':p.listReports,Active:p.active?'Yes':'No','Last Contacted':p.lastContacted,Comments:p.comments}));download('sos-realtor-partners.csv',toCSV(rows),'text/csv');feedback(`Exported ${rows.length} partner${rows.length===1?'':'s'}.`);return true;}
     return false;}
   async function rpSubmit(f){const d=Object.fromEntries(new FormData(f)),err=$('.auth-error',f);if(A.rpEdit&&A.rpEdit!=='new')d.id=A.rpEdit;
-    if(!String(d.name||'').trim()){err.hidden=false;err.textContent='Enter the partner’s name.';f.elements.name.focus();return;}
+    if(!vnNameCheck(f,err))return;d.name=vnFullName(d);
     const btn=$('.crm-form-foot button',f);btn.disabled=true;let res;try{res=await MockAPI.savePartner(d);}finally{btn.disabled=false;}
     if(res&&res.ok===false){err.hidden=false;err.textContent=res.error||'Not saved.';return;}
-    const added=!d.id;A.rpEdit=null;feedback(added?`${d.name.trim()} added to Realtor partners.`:'Partner saved.');paint();}
+    const added=!d.id;A.rpEdit=null;feedback(added?`${d.name} added to Realtor partners${res&&res.id?' as '+res.id:''}.`:'Partner saved.');paint();}
   function rpInput(e){const el=e.target,ff=el.closest&&el.closest('#admPartnerFilters');if(!ff||!el.name)return false;if(A[el.name]===el.value)return true;A[el.name]=el.value;const r=$('#rpResults');if(r)r.innerHTML=rpRows();return true;}
   /* Filters: "(Blank)" in a drop-down finds records where that field is empty. */
   const BLANK='__blank__',BLANK_OPT=v=>`<option value="${BLANK}" ${v===BLANK?'selected':''}>(Blank)</option>`;
@@ -711,16 +725,14 @@
     referrer:{tab:'referrers',one:'referral source',a:'a referral source',many:'Other Referral Sources',spec:'How you know them (friend, neighbor, coworker…)',specL:'How you know them',firmL:'Company'}};
   const vdKind=()=>A.tab==='attorneys'?'attorney':A.tab==='referrers'?'referrer':'cpa';
   function vdFiltered(kind){const f=A.vd?.[kind]||{},q=String(f.q||'').toLowerCase().trim();
-    return MockAPI.getVendors(kind).filter(v=>(!q||[v.id,v.name,v.firm,v.specialty,v.phone,v.email,v.city,v.state,v.comments].join(' ').toLowerCase().includes(q))&&(!f.active||(f.active==='Active')===v.active));}
+    return MockAPI.getVendors(kind).filter(v=>(!q||[v.id,v.name,v.firstName,v.lastName,v.firm,v.specialty,v.phone,v.email,v.city,v.state,v.comments].join(' ').toLowerCase().includes(q))&&(!f.active||(f.active==='Active')===v.active));}
   function vdRows(kind){const k=VD[kind],ls=vdFiltered(kind),all=MockAPI.getVendors(kind);
     if(!all.length)return `<p class="crm-empty big">No ${k.many} yet. Click <b>+ Add ${k.one}</b> to add the first one.</p>`;
     const stale=ls.filter(v=>v.active&&(rpDaysAgo(v.lastContacted)==null||rpDaysAgo(v.lastContacted)>90)).length;
     return `<div class="ch-kpis"><div><span>${k.many.toUpperCase()}</span><b>${ls.length}</b>${ls.length<all.length?`<small>of ${all.length}</small>`:''}</div><div><span>ACTIVE</span><b>${ls.filter(v=>v.active).length}</b></div><div><span>ACTIVE, NOT CONTACTED IN 90 DAYS</span><b>${stale}</b></div></div>
-      ${ls.length?`<div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table vd-table"><thead><tr><th>ID</th><th>Name</th><th>${k.firmL}</th><th>${k.specL}</th><th>Referrals</th><th>Phone</th><th>Email</th><th>City, State</th><th>Active</th><th>Last Contacted</th><th>Comments</th><th></th></tr></thead><tbody>
-      ${ls.map(v=>{const n=rpDaysAgo(v.lastContacted);return `<tr class="${v.active?'':'rp-inactive'}"><td data-sort="${esc(v.id)}"><button type="button" class="adm-link" data-action="vd-edit" data-id="${esc(v.id)}">${esc(v.id)}</button></td>
-        <td data-sort="${esc(v.name.toLowerCase())}"><b>${esc(v.name)}</b>${v.website?`<small><a href="${esc(v.website)}" target="_blank" rel="noopener">Website ↗</a></small>`:''}</td><td>${esc(v.firm||'—')}</td><td>${esc(v.specialty||'—')}</td>${refCountCell(v.id)}
-        <td>${v.phone?`<a href="tel:${esc(v.phone.replace(/[^\d+]/g,''))}">${esc(v.phone)}</a>`:'—'}</td><td>${v.email?`<a href="mailto:${esc(v.email)}">${esc(v.email)}</a>`:'—'}</td>
-        <td>${esc([v.city,v.state].filter(Boolean).join(', ')||'—')}</td><td data-sort="${v.active?1:0}"><span class="rp-pill ${v.active?'on':'off'}">${v.active?'Active':'Inactive'}</span></td>
+      ${ls.length?`<div class="adm-table-wrap"><table data-total="${all.length}" class="adm-table vd-table"><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Phone</th><th>${k.firmL}</th><th>${k.specL}</th><th>City, State</th><th>Referrals</th><th>Active</th><th>Last Contacted</th><th>Comments</th><th></th></tr></thead><tbody>
+      ${ls.map(v=>{const n=rpDaysAgo(v.lastContacted);return `<tr class="${v.active?'':'rp-inactive'}">${vnIdCell(v.id,'vd-edit')}${vnNameCell(v,'vd-edit')}${vnContactCells(v)}
+        <td>${esc(v.firm||'—')}</td><td>${esc(v.specialty||'—')}</td><td>${esc([v.city,v.state].filter(Boolean).join(', ')||'—')}</td>${refCountCell(v.id)}<td data-sort="${v.active?1:0}"><span class="rp-pill ${v.active?'on':'off'}">${v.active?'Active':'Inactive'}</span></td>
         <td data-sort="${esc(v.lastContacted||'0000')}">${v.lastContacted?`${esc(fmtDate(v.lastContacted))}<small class="adm-muted rp-ago ${v.active&&n>90?'late':''}">${rpAgo(n)}</small>`:'<span class="adm-muted">Never</span>'}</td>
         <td class="rp-comments">${v.comments?`<span title="${esc(v.comments)}">${esc(v.comments)}</span>`:'<span class="adm-muted">—</span>'}</td>
         <td class="rp-actions"><button type="button" class="adm-link" data-action="vd-contacted" data-id="${esc(v.id)}" title="Set Last Contacted to today">Contacted today</button><button type="button" class="adm-link" data-action="vd-edit" data-id="${esc(v.id)}">Edit</button><button type="button" class="adm-link danger" data-action="vd-del" data-id="${esc(v.id)}">Delete</button></td></tr>`;}).join('')}
@@ -728,11 +740,8 @@
   function vdForm(kind){const e=A.vdEdit,k=VD[kind];if(!e)return '';const cur=e!=='new'?MockAPI.getVendors(kind).find(v=>v.id===e):null,ch=MockAPI.partnerChoices(),v=x=>esc(cur?(cur[x]??''):'');
     const today=new Date(),max=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`,st=cur?cur.state:(kind==='referrer'?'':'NV'),act=cur?cur.active:true;
     return `<form class="crm-panel ch-form" id="admVendorForm" data-kind="${kind}" novalidate><header><h3>${cur?`Edit ${esc(cur.name)} <small class="adm-muted">${esc(cur.id)}</small>`:`Add ${k.a}`}</h3><button type="button" class="adm-link" data-action="vd-cancel">Cancel</button></header><div class="crm-grid ch-grid">
-      <label class="wide">Name<input name="name" required maxlength="120" value="${v('name')}" placeholder="First and last name" autocomplete="off"></label>
-      <label>${k.firmL}<input name="firm" maxlength="160" value="${v('firm')}" autocomplete="off"></label>
+      ${vnPerson(cur,k.firmL,'firm')}
       <label>${k.specL}<input name="specialty" maxlength="160" value="${v('specialty')}" placeholder="${esc(k.spec.replace(/^[^(]*\(|\)$/g,''))}"></label>
-      <label>Phone<input name="phone" type="tel" maxlength="40" value="${v('phone')}" placeholder="(702) 555-0100"></label>
-      <label>Email<input name="email" type="email" maxlength="200" value="${v('email')}" placeholder="name@firm.com"></label>
       <label>City<input name="city" maxlength="80" value="${v('city')}"></label>
       <label>State<select name="state"><option value="">—</option>${ch.states.map(x=>`<option ${x===st?'selected':''}>${x}</option>`).join('')}</select></label>
       <label>Website<input name="website" maxlength="300" value="${v('website')}" placeholder="firm.com"></label>
@@ -746,17 +755,17 @@
       <div class="crm-top-actions"><button type="button" class="adm-mini" data-action="vd-edit" data-id="new">+ Add ${k.one}</button><button type="button" class="adm-mini ghost" data-action="vd-export">Export CSV</button></div></div>
       ${vdForm(kind)}<div id="vdResults">${vdRows(kind)}</div>`;}
   async function vdDo(action,t){const id=t.dataset.id,kind=vdKind(),k=VD[kind];
-    if(action==='vd-edit'){A.vdEdit=id;paint();setTimeout(()=>{const f=$('#admVendorForm');f?.elements.name?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
+    if(action==='vd-edit'){A.vdEdit=id;paint();setTimeout(()=>{const f=$('#admVendorForm');f?.elements.firstName?.focus();f?.scrollIntoView({block:'start',behavior:'smooth'});},0);return true;}
     if(action==='vd-cancel'){A.vdEdit=null;paint();return true;}
     if(action==='vd-del'){const v=MockAPI.getVendors(kind).find(x=>x.id===id);if(!confirm(`Delete ${v?.name||'this '+k.one} from ${k.many}? This cannot be undone.`))return true;const res=await MockAPI.deleteVendor(id);feedback(res&&res.ok===false?res.error:`${v?.name||'Entry'} deleted.`);if(A.vdEdit===id)A.vdEdit=null;paint();return true;}
     if(action==='vd-contacted'){t.disabled=true;const res=await MockAPI.vendorContacted(id);feedback(res&&res.ok===false?res.error:'Last Contacted set to today.');paint();return true;}
-    if(action==='vd-export'){const rows=vdFiltered(kind).map(v=>({ID:v.id,Name:v.name,[k.firmL]:v.firm,[k.specL]:v.specialty,Phone:v.phone,Email:v.email,City:v.city,State:v.state,Website:v.website,Active:v.active?'Yes':'No','Last Contacted':v.lastContacted,Comments:v.comments}));download(`sos-${k.tab}.csv`,toCSV(rows),'text/csv');feedback(`Exported ${rows.length}.`);return true;}
+    if(action==='vd-export'){const rows=vdFiltered(kind).map(v=>({ID:v.id,'First Name':v.firstName,'Last Name':v.lastName,[k.firmL]:v.firm,[k.specL]:v.specialty,Phone:v.phone,Email:v.email,City:v.city,State:v.state,Website:v.website,Active:v.active?'Yes':'No','Last Contacted':v.lastContacted,Comments:v.comments}));download(`sos-${k.tab}.csv`,toCSV(rows),'text/csv');feedback(`Exported ${rows.length}.`);return true;}
     return false;}
   async function vdSubmit(f){const kind=f.dataset.kind,k=VD[kind],d=Object.fromEntries(new FormData(f)),err=$('.auth-error',f);d.kind=kind;if(A.vdEdit&&A.vdEdit!=='new')d.id=A.vdEdit;
-    if(!String(d.name||'').trim()){err.hidden=false;err.textContent='Enter the name.';f.elements.name.focus();return;}
+    if(!vnNameCheck(f,err))return;d.name=vnFullName(d);
     const btn=$('.crm-form-foot button',f);btn.disabled=true;let res;try{res=await MockAPI.saveVendor(d);}finally{btn.disabled=false;}
     if(res&&res.ok===false){err.hidden=false;err.textContent=res.error||'Not saved.';return;}
-    const added=!d.id;A.vdEdit=null;feedback(added?`${d.name.trim()} added to ${k.many}${res&&res.id?' as '+res.id:''}.`:'Saved.');paint();}
+    const added=!d.id;A.vdEdit=null;feedback(added?`${d.name} added to ${k.many}${res&&res.id?' as '+res.id:''}.`:'Saved.');paint();}
   function vdInput(e){const el=e.target,ff=el.closest&&el.closest('#admVendorFilters');if(!ff||!el.name)return false;const kind=ff.dataset.kind;A.vd=A.vd||{};A.vd[kind]=A.vd[kind]||{};if(A.vd[kind][el.name]===el.value)return true;A.vd[kind][el.name]=el.value;const r=$('#vdResults');if(r)r.innerHTML=vdRows(kind);return true;}
   /* ======================= Admin → Closed Loans ======================= */
   const clPct=n=>n==null?'—':(+n.toFixed(3))+'%';
