@@ -178,10 +178,13 @@ async function renameL0254Once(env) {
 /* Leads and clients share one table. A lead with at least one closed home or closed loan is a Client, and
    Client since is the earliest of those closing dates. Runs at start-up and after any closing is saved or
    deleted, so the flag always matches the closings (a deleted closing turns a client back into a lead). */
-const CLOSED_LEAD_IDS = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+/* A household shares its closings: a contact whose spouse has a closing is a Client too (Dec 21, 2026). */
+const OWN_CLOSED = 'SELECT lead_id FROM closed_homes WHERE lead_id IS NOT NULL UNION SELECT lead_id FROM closed_loans WHERE lead_id IS NOT NULL';
+const CLOSED_LEAD_IDS = `${OWN_CLOSED} UNION SELECT id FROM leads WHERE spouse_id IN (${OWN_CLOSED})`;
+const HOUSE = '(leads.id, leads.spouse_id)';
 const FIRST_CLOSE_SQL = `(SELECT MIN(d) FROM (
-    SELECT COALESCE(NULLIF(close_date, ''), SUBSTR(created_at, 1, 10)) AS d FROM closed_homes WHERE lead_id = leads.id
-    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id = leads.id))`;
+    SELECT COALESCE(NULLIF(close_date, ''), SUBSTR(created_at, 1, 10)) AS d FROM closed_homes WHERE lead_id IN ${HOUSE}
+    UNION ALL SELECT COALESCE(NULLIF(closing_date, ''), NULLIF(funding_date, ''), SUBSTR(created_at, 1, 10)) FROM closed_loans WHERE lead_id IN ${HOUSE}))`;
 export async function syncClients(env) {
   await env.DB.batch([
     env.DB.prepare(`UPDATE leads SET contact_type = 'Client', client_since = ${FIRST_CLOSE_SQL}
@@ -581,7 +584,7 @@ export async function crmAction(env, ctx, action, payload) {
         JSON.stringify(cleanTags(payload.tags)), text(payload.assignedTo, 120), isDate(payload.nextFollowUp) ? payload.nextFollowUp : null, JSON.stringify(cleanProfile(payload.profile)), now).run();
     if (txn(payload.transactionType)) await env.DB.prepare('UPDATE leads SET transaction_type = ? WHERE id = ?').bind(txn(payload.transactionType), id).run();
     await env.DB.prepare('UPDATE leads SET referred_by = ?, credit_score = ?, credit_score_date = ?, middle_name = ? WHERE id = ?').bind(text(payload.referredBy, 120) || null, score === '' ? null : score, scoreDate || null, text(payload.middleName, 60) || null, id).run();
-    if (text(payload.spouseId, 60)) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) await addNote(env, id, 'created', 'Spouse not linked: ' + err, '', by, now); }
+    if (text(payload.spouseId, 60)) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) await addNote(env, id, 'created', 'Spouse not linked: ' + err, '', by, now); else await syncClients(env); }
     await addNote(env, id, 'created', payload.imported ? 'Imported from a spreadsheet.' : 'Added by hand.', '', by, now);
     return json({ ok: true, id });
   }
@@ -594,7 +597,7 @@ export async function crmAction(env, ctx, action, payload) {
     if (changes.includes('bad-score')) return json({ ok: false, error: 'Credit score must be a whole number from 300 to 850.' }, 400);
     if (changes.includes('bad-score-date')) return json({ ok: false, error: 'The credit score date must be a real date, not in the future.' }, 400);
     const spouseChange = action === 'lead.update' && 'spouseId' in payload;
-    if (spouseChange) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) return json({ ok: false, error: err }, 400); }
+    if (spouseChange) { const err = await setSpouse(env, id, text(payload.spouseId, 60), now); if (err) return json({ ok: false, error: err }, 400); await syncClients(env); }
     if (!sets.length && !spouseChange) return json({ ok: false, error: 'Nothing to change.' }, 400);
     sets.push('updated_at = ?'); vals.push(now);
     await env.DB.prepare(`UPDATE leads SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
