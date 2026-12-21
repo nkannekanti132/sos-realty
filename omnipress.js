@@ -2374,6 +2374,26 @@
         <section class="crm-panel"><header><h3>Recently active</h3></header><ul class="crm-mini-list">${recent.map(l=>leadRow(l,`Last activity ${esc(crmRel(l.lastActivity))}`)).join('')}</ul></section>
       </div>`;}
 
+  /* ---------- Save buttons at the top as well as the bottom ----------
+     Every longer form (4 or more fields) gets a copy of its bottom buttons (Save, and Cancel/Close when there is
+     one) at the top, next to its title. The copies are the same buttons, so they work the same way. */
+  const TOP_SKIP='.adm-filters,#admTaskForm,#studioAuthForm,#studioCodeForm,#studioTwofaForm,#crmTaskForm,#tfConfirmForm,#tfCheckForm,#licForm,[data-notop],.tf-row';
+  function topSaves(){document.querySelectorAll('#studioOverlay form:not([data-top]),.studio-overlay form:not([data-top])').forEach(f=>{f.dataset.top='1';
+      if(f.matches(TOP_SKIP)||f.closest('[data-notop]'))return;
+      const fields=f.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea,.rt-edit');if(fields.length<4)return;
+      const subs=[...f.querySelectorAll('button[type=submit],button:not([type])')].filter(b=>!b.closest('.tf-row,.rt-bar,.sp-bar'));if(!subs.length)return;
+      const save=subs[subs.length-1],row=save.parentElement;
+      const cancel=row&&[...row.querySelectorAll('button[type=button],a')].find(b=>/^\s*(cancel|close)\s*$/i.test(b.textContent));
+      const bar=document.createElement('div');bar.className='top-acts';bar.setAttribute('role','group');bar.setAttribute('aria-label','Form actions');
+      const s2=save.cloneNode(true);s2.type='submit';s2.removeAttribute('id');s2.classList.add('top-save');bar.appendChild(s2);
+      if(cancel){const c2=cancel.cloneNode(true);c2.removeAttribute('id');bar.appendChild(c2);}
+      // Next to the title when the form has one, otherwise at the very top.
+      const head=f.querySelector(':scope > header, :scope > fieldset > legend, :scope > h3, :scope > h2, :scope > .adm-edit-head');
+      if(head&&head.tagName==='HEADER'){head.appendChild(bar);head.classList.add('has-top-acts');}
+      else if(head){head.after(bar);}else f.prepend(bar);
+      // Keep the top button's label in step with the bottom one (e.g. Saving…, Save task / Close).
+      new MutationObserver(()=>{if(s2.textContent!==save.textContent)s2.textContent=save.textContent;s2.disabled=save.disabled;s2.hidden=save.hidden;}).observe(save,{childList:true,characterData:true,subtree:true,attributes:true});});}
+
   /* ---------- Record IDs are links in every table ----------
      Any record ID shown as plain text in an admin table (a contact L-0001, closed loan M-0001, closed home H-0001,
      lost loan X-0001, payments LP-/CP-, partner RP-, CPA-/ATT- vendors, builder offer BO-, deal D-) or an MLS number
@@ -3640,7 +3660,7 @@
     document.body.appendChild(el);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFresh>10000)freshen();});
   setInterval(()=>{if(Date.now()-lastFresh>=60000)freshen();},15000);
-  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);vwScan();idLinkify();document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay #aslMap:not([data-on])').forEach(aslMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
+  const tblScan=()=>{document.querySelectorAll('#studioOverlay table.adm-table:not([data-enh]):not([data-noenh])').forEach(tblEnhance);document.querySelectorAll('#studioOverlay .crm-lead-body:not([data-lay])').forEach(crmLayoutApply);document.querySelectorAll('#studioOverlay .w-screen:not([data-lay])').forEach(boardApply);vwScan();idLinkify();topSaves();document.querySelectorAll('#studioOverlay #pdMap:not([data-on])').forEach(pdMapInit);document.querySelectorAll('#studioOverlay #aslMap:not([data-on])').forEach(aslMapInit);document.querySelectorAll('#crmDetailsForm:not([data-orig])').forEach(f=>{const d=Object.fromEntries(new FormData(f));f.dataset.orig=JSON.stringify(d);});document.querySelectorAll('#admTaskForm:not([data-orig])').forEach(f=>{const id=f.dataset.id,t=id&&MockAPI.getTasks().find(x=>x.id===id);f.dataset.orig=JSON.stringify(t?Object.fromEntries(TASK_KEYS.map(k=>[k,t[k]??''])):{});});document.querySelectorAll('#studioOverlay select[name="leadId"]:not([data-ls]),#studioOverlay select[name="taskLead"]:not([data-ls])').forEach(leadSearch);document.querySelectorAll('textarea[data-autogrow]').forEach(autoGrow);};
   if(!window.__tblObs){window.__tblObs=true;let pend=false;new MutationObserver(()=>{if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;tblScan();});}).observe(document.body,{childList:true,subtree:true});}
   function paintAdm(){const b=$('#admTable');if(b&&A.tab==='listings'){b.innerHTML=listingTable();if(DataPorts.liveFeed)ensureAdminList();return;}if(b&&(A.tab==='leads'||A.tab==='tasks')){const fq=document.activeElement?.closest('#admLeadFilters,#admTaskFilters')?document.activeElement.name:null;b.innerHTML=A.tab==='tasks'?admTasks():admLeads();if(A.tab==='tasks'&&A.taskEdit)taskFormFit();if(fq){const el=b.querySelector(`[name="${fq}"]`);if(el){el.focus();const v=el.value;if(el.setSelectionRange&&el.type!=='select-one')el.setSelectionRange(v.length,v.length);}}return;}paint();}
   function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);}

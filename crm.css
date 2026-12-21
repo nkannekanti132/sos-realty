@@ -820,3 +820,9 @@ form.vw-on .tk-note-edit:has(textarea[name=newNote]){display:none}
 .val-area{margin:6px 0 8px;font:600 15px 'DM Sans',sans-serif;color:#0a1830}
 .adm-pipeline button.val-ok b{color:#16803c}
 .val-table td:nth-child(5){color:#9b2c2c}
+
+/* Save buttons at the top of forms */
+.top-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+header.has-top-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header.has-top-acts .top-acts{margin:0 0 0 auto}
+form.vw-on .top-acts .top-save{display:none!important}
