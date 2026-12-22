@@ -2575,7 +2575,9 @@
       vwEnter(f);});
     for(const k of [...vwEditKeys])if(!live.has(k))vwEditKeys.delete(k);}
   function vwEnter(f){f.classList.add('vw-on');
-    f.querySelectorAll('input,select,textarea').forEach(el=>{if(el.type==='hidden'||el.disabled)return;el.disabled=true;el.dataset.vwDis='1';
+    /* Text fields are read-only (not disabled) so their text can be selected and copied; drop-downs and boxes are disabled. */
+    f.querySelectorAll('input,select,textarea').forEach(el=>{if(el.type==='hidden'||el.disabled||el.readOnly)return;
+      if(el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&!/^(checkbox|radio|range|color|file|button|submit)$/.test(el.type))){el.readOnly=true;el.dataset.vwRo='1';}else{el.disabled=true;}el.dataset.vwDis='1';
       // Empty fields read "—" (dates too, instead of mm/dd/yyyy).
       if(!el.value&&el.tagName!=='SELECT'&&!/^(checkbox|radio|range|color|file)$/.test(el.type)){el.dataset.vwPh=el.getAttribute('placeholder')??'';el.placeholder='—';if(/^(date|datetime-local|month|time|week|number)$/.test(el.type)){el.dataset.vwType=el.type;el.type='text';}}});
     // "Edit task" / "Edit closed loan" read "View …" while viewing.
@@ -2589,7 +2591,7 @@
     f.querySelectorAll('[data-action$="-cancel"],[data-action="adm-task-edit"][data-id=""]').forEach(c=>{if(/cancel/i.test(c.textContent))c.textContent='Close';});
     const tag=document.createElement('span');tag.className='vw-tag';tag.textContent='View only';(f.querySelector('legend.tk-legend > span')||f.querySelector('header h3')||f.querySelector('legend')||f).appendChild(tag);}
   function vwExit(f,focusEl){vwEditKeys.add(vwKey(f));f.classList.remove('vw-on');
-    f.querySelectorAll('[data-vw-dis]').forEach(el=>{el.disabled=false;delete el.dataset.vwDis;
+    f.querySelectorAll('[data-vw-dis]').forEach(el=>{if(el.dataset.vwRo){el.readOnly=false;delete el.dataset.vwRo;}else el.disabled=false;delete el.dataset.vwDis;
       if('vwPh' in el.dataset){if(el.dataset.vwType){el.type=el.dataset.vwType;delete el.dataset.vwType;}el.dataset.vwPh?el.placeholder=el.dataset.vwPh:el.removeAttribute('placeholder');delete el.dataset.vwPh;}});
     if(f._vwTitle){f._vwTitle[0].nodeValue=f._vwTitle[1];f._vwTitle=null;}
     f.querySelectorAll('[data-vw-ce]').forEach(el=>{el.contentEditable='true';delete el.dataset.vwCe;});
@@ -2598,7 +2600,12 @@
     (focusEl&&!focusEl.disabled?focusEl:f.querySelector('input:not([type=hidden]):not([disabled]),select,textarea,.rt-edit'))?.focus();}
   document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-vw-edit]');if(!b)return;e.preventDefault();e.stopPropagation();vwExit(b.closest('form'));},true);
   // Double-click a field in view mode to start editing it.
-  document.addEventListener('dblclick',e=>{const f=e.target.closest&&e.target.closest('form.vw-on');if(!f)return;const lab=e.target.closest('label,.studio-field,.rt-wrap');
+  // Nothing is saved from View mode (Enter in a read-only field would otherwise submit the form).
+  document.addEventListener('submit',e=>{if(e.target.classList&&e.target.classList.contains('vw-on')){e.preventDefault();e.stopImmediatePropagation();}},true);
+  document.addEventListener('dblclick',e=>{const f=e.target.closest&&e.target.closest('form.vw-on');if(!f)return;
+    // A double-click on text selects a word (for copying); it switches to editing only on a drop-down or box.
+    if(e.target.closest('[data-vw-ro],.rt-edit,.rt-view')||String(window.getSelection&&window.getSelection()||'').trim())return;
+    const lab=e.target.closest('label,.studio-field,.rt-wrap');
     const el=lab&&lab.querySelector('input:not([type=hidden]),select,textarea,.rt-edit');vwExit(f,el);});
 
   /* ---------- Spelling ----------
