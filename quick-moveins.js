@@ -166,17 +166,6 @@ export async function renderPage(env, url) {
   return html.slice(0, 3000000);
 }
 const hasPrices = html => /\$\s?\d{3},\d{3}/.test(pageText(html));
-/* The quick way first; the browser when the quick way fails or shows no prices (and the budget allows). */
-async function bestPage(env, url, budget) {
-  let html = '', err = null;
-  try { html = await getPage(url); } catch (e) { err = e; }
-  if ((err || !hasPrices(html)) && budget.renders > 0 && browserAvailable(env)) {
-    budget.renders--;
-    try { const r = await renderPage(env, url); budget.used++; return { html: r, rendered: true }; } catch (e) { budget.errors.push(String(e && e.message || e)); if (err) throw err; }
-  }
-  if (err) throw err;
-  return { html, rendered: false };
-}
 /* A long page is read in parts so no homes are cut off. */
 export function chunks(text, size = 12000, max = 4) {
   const lines = String(text || '').split('\n'), out = [];
@@ -216,33 +205,44 @@ async function saveHomes(env, src, homes, now, markGone) {
   return { added, seen, gone };
 }
 
-/* Scan one builder: its page plus up to 8 quick move-in pages it links to. Pages that need the browser: at most 5 per builder. */
+/* Scan one builder: its page plus up to 8 quick move-in pages it links to. Each page is read the quick way first;
+   if that finds no homes, it is opened in Cloudflare's browser (at most 5 pages per builder) and read again. */
 export async function scanQmiSource(env, src, flags) {
   const now = new Date().toISOString(), found = [], budget = { renders: 5, used: 0, errors: [] };
   let error = '', pagesRead = 0;
-  try {
-    const first = await bestPage(env, src.url, budget);
-    const pages = [[src.url, first.html]], links = qmiLinks(first.html, src.url).filter(u => u !== src.url);
-    for (const link of links) { try { pages.push([link, (await bestPage(env, link, budget)).html]); } catch { /* skip a linked page that fails */ } }
-    for (const [url, h] of pages) {
-      const text = qmiExcerpt(pageText(h), 48000);
-      if (!/\$\s?\d{3},\d{3}/.test(text)) continue;
-      pagesRead++;
-      for (const part of chunks(text)) {
-        for (const raw of await aiHomes(env, flags.builder_rates_model, src.builder, url, part)) {
-          const o = cleanHome({ ...raw, found_by: 'AI scan' }, src.builder, url);
-          if (o) found.push(o);
-        }
-      }
+  const homesIn = async (url, html) => {
+    const text = qmiExcerpt(pageText(html), 48000), out = [];
+    if (!/\$\s?\d{3},\d{3}/.test(text)) return out;
+    pagesRead++;
+    for (const part of chunks(text)) for (const raw of await aiHomes(env, flags.builder_rates_model, src.builder, url, part)) {
+      const o = cleanHome({ ...raw, found_by: 'AI scan' }, src.builder, url);
+      if (o) out.push(o);
     }
+    return out;
+  };
+  /* One page: returns its homes and every HTML seen (for links). */
+  const readPage = async url => {
+    let plain = '', err = null, homes = [];
+    try { plain = await getPage(url); homes = await homesIn(url, plain); } catch (e) { err = e; }
+    if (homes.length || budget.renders <= 0 || !browserAvailable(env)) { if (err && !plain) throw err; return { homes, htmls: [plain] }; }
+    budget.renders--;
+    try { const r = await renderPage(env, url); budget.used++; return { homes: await homesIn(url, r), htmls: [plain, r] }; }
+    catch (e) { budget.errors.push(String(e && e.message || e)); if (err && !plain) throw err; return { homes, htmls: [plain] }; }
+  };
+  try {
+    const first = await readPage(src.url);
+    found.push(...first.homes);
+    const links = [...new Set(first.htmls.flatMap(h => qmiLinks(h, src.url)))].filter(u => u !== src.url).slice(0, 8);
+    for (const link of links) { try { found.push(...(await readPage(link)).homes); } catch { /* skip a linked page that fails */ } }
   } catch (err) { error = String(err && err.message || err).slice(0, 400); }
   const res = error ? { added: 0, seen: 0, gone: 0 } : await saveHomes(env, src, found, now, true);
   const how = budget.used ? ` (opened ${budget.used} page${budget.used === 1 ? '' : 's'} in the browser)` : '';
-  const status = error ? 'Error' : found.length ? 'Found homes' + how : pagesRead ? 'No homes found' + how
-    : browserAvailable(env) ? 'No prices on the page, even in the browser' + (budget.errors.length ? ': ' + budget.errors[0].slice(0, 160) : '') + ' (use Paste text)' : 'No prices on the page (it may load homes with JavaScript: use Paste text)';
+  const status = error ? 'Error' : found.length ? 'Found homes' + how
+    : budget.errors.length ? 'No homes found; the browser said: ' + budget.errors[0].slice(0, 160) + ' (use Paste text)'
+    : pagesRead ? 'No homes found' + how + ' (use Paste text)' : 'No prices on the page' + how + ' (use Paste text)';
   await env.DB.prepare('UPDATE qmi_sources SET last_scan_at = ?, last_status = ?, last_error = ?, last_found = ?, queued = 0, updated_at = ? WHERE id = ?')
     .bind(now, status, error, found.length, now, src.id).run();
-  return { id: src.id, builder: src.builder, found: found.length, rendered: budget.used, ...res, error };
+  return { id: src.id, builder: src.builder, found: found.length, rendered: budget.used, pages: pagesRead, browserErrors: budget.errors.slice(0, 3), ...res, error };
 }
 
 export async function scanAllQmi(env, who = 'Daily scan', onlyId = '') {
