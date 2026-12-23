@@ -1240,3 +1240,31 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .tf-danger{color:#b91c1c!important;border-color:#fca5a5!important}
 .auth-trust{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-size:.92rem;color:#374151}
 .tf-qr{display:block;width:fit-content}
+
+/* ---------- Help: User and Admin guides (Dec 22, 2026) ---------- */
+.studio-help{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+.guide-loading{padding:40px 0;color:#6b7280}
+.guide-switch{display:flex;justify-content:flex-end;margin-bottom:10px}
+.guide-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;align-items:start}
+.guide-toc{position:sticky;top:84px;max-height:calc(100vh - 110px);overflow:auto;padding:14px 16px;border:1px solid #eadfca;border-radius:12px;background:#fffdf8;font-size:13.5px}
+.guide-toc b{display:block;margin-bottom:8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#80621a}
+.guide-toc ul{margin:0 0 12px;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.guide-toc a{color:#1f2937;text-decoration:none}.guide-toc a:hover{color:#9a6b00;text-decoration:underline}
+.guide-body{min-width:0;line-height:1.65;color:#1f2937;font-size:15.5px}
+.guide-body h1{font-size:30px;margin:0 0 12px}
+.guide-body h2{font-size:22px;margin:34px 0 10px;padding-top:6px;border-top:1px solid #eee5d3;scroll-margin-top:90px}
+.guide-body h3{font-size:17px;margin:22px 0 8px;scroll-margin-top:90px}
+.guide-body hr{display:none}
+.guide-body blockquote{margin:12px 0;padding:10px 14px;border-left:4px solid #b8975a;background:#fbf6ea;border-radius:0 8px 8px 0}
+.guide-body blockquote p{margin:0}
+.guide-body code{background:#f3f0e8;padding:1px 5px;border-radius:4px;font-size:.92em}
+.guide-body ul,.guide-body ol{padding-left:22px}
+.guide-table{overflow-x:auto;margin:12px 0}
+.guide-body table{border-collapse:collapse;width:100%;font-size:14px}
+.guide-body th,.guide-body td{border:1px solid #e7dfcc;padding:7px 10px;text-align:left;vertical-align:top}
+.guide-body th{background:#f6f0e2}
+.guide-diagram{margin:16px 0 20px;padding:16px;border:1px solid #eee5d3;border-radius:12px;background:#fff;overflow-x:auto;text-align:center}
+.guide-diagram svg{max-width:100%;height:auto}
+.guide-diagram:not([data-processed]){color:transparent;min-height:80px}
+@media (max-width:900px){.guide-layout{grid-template-columns:1fr}.guide-toc{position:static;max-height:none}}
+@media print{body.guide-printing *{visibility:hidden}body.guide-printing .guide-body,body.guide-printing .guide-body *{visibility:visible}body.guide-printing .guide-body{position:absolute;left:0;top:0;width:100%}body.guide-printing .guide-diagram{break-inside:avoid}}

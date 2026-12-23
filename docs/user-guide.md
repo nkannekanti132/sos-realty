@@ -1,0 +1,210 @@
+# Cherish Homes Realty: User Guide
+
+This guide is for home buyers, sellers, investors and anyone visiting **cherishhomesrealty.com**. It covers finding homes, assumable loans, saving homes, setting up alerts, managing your account and reaching Janardhan.
+
+> **Who's behind the site:** Janardhan Vangala, Realtor with SOS Realty Group LLC (Nevada license S.0199103) and mortgage loan officer with Tri Valley Home Loans (NMLS #2234508).
+
+---
+
+## 1. Getting around the site
+
+The menu at the top of every page groups the site into six areas. On a phone, tap the **☰** menu button.
+
+```mermaid
+flowchart LR
+  Home([Home page]) --> Buy
+  Home --> Investors
+  Home --> Assumable
+  Home --> NC[New Construction]
+  Home --> Sell
+  Home --> About
+  Buy --> B1[Search homes] & B2[Map search] & B3[Just listed] & B4[Price reductions] & B5[Open houses] & B6[Mortgage calculator] & B7[Saved homes & alerts]
+  Investors --> I1[Turnkey rentals<br/>tenant in place]
+  Assumable --> A1[All assumable properties] & A2[How assumable loans work<br/>+ estimator]
+  NC --> N1[New homes & builder deals] & N2[Search all new homes]
+  Sell --> S1[Home valuation request] & S2[Past sales] & S3[Seller resources]
+  About --> AB1[Meet Janardhan] & AB2[Buyer resources] & AB3[Blog] & AB4[Send a message]
+```
+
+You don't need an account to browse. An account lets you save homes and searches, get listing alerts, and see more detail on assumable and rental homes.
+
+---
+
+## 2. Finding a home
+
+```mermaid
+flowchart TD
+  Start([Buy → Search homes]) --> F[Set filters:<br/>city, price, beds, baths,<br/>type, status, views]
+  F --> R[Results list]
+  R -->|Map search| M[Map: pan & zoom<br/>to the area you want]
+  M --> R
+  R --> P[Open a home]
+  P --> H{What next?}
+  H -->|♥| Save[Save to your favorites]
+  H --> Tour[Schedule a tour]
+  H --> Info[Request info]
+  H --> Share[Share the link]
+  H --> Sim[Look at similar homes]
+```
+
+**Ways to search**
+| Page | Use it for |
+|---|---|
+| **Search homes** | Quick search with the main filters |
+| **Advanced property search** | Every filter, including views (Mountain, Strip, Lake, Golf, City), pool, one story, RV parking, new construction and price decreases |
+| **Map search** | Drawing your search around a neighborhood |
+| **Featured listings** | Homes Janardhan recommends |
+| **Just listed** | The newest homes on the market |
+| **Price reductions** | Homes whose price recently dropped |
+| **Open houses** | Upcoming open houses, by day |
+| **Past sales** | Homes that have sold, to compare prices |
+
+**On a home's page** you'll find photos, the details, an **estimated monthly payment**, schools (Clark County School District), Walk Score and a map link. If the home is assumable, the page also shows the loan that can be taken over.
+
+### Scheduling a tour
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant Site as Home page
+  participant J as Janardhan
+  You->>Site: Schedule tour
+  Site->>You: Pick a day and time<br/>(Morning 9–12 · Afternoon 12–4 · Evening 4–7)
+  You->>Site: Request this tour
+  Site->>J: Your request is sent right away
+  J-->>You: Confirms the time by phone, text or email
+```
+
+---
+
+## 3. Assumable homes
+
+An **assumable loan** lets you take over the seller's existing mortgage, often at a much lower interest rate than today's. FHA, VA and USDA loans are usually assumable.
+
+```mermaid
+flowchart TD
+  A[Find a home marked Assumable] --> B[Look at the loan:<br/>rate, remaining balance, payment]
+  B --> C[Use the estimator:<br/>price − remaining balance = cash or 2nd loan needed]
+  C --> D{Does it work for you?}
+  D -->|Yes| E[Request info / schedule a tour]
+  E --> F[Janardhan checks you qualify<br/>with the loan's servicer]
+  F --> G[Make an offer]
+  G --> H[Servicer approves the assumption]
+  H --> I([Close: you keep the seller's low rate])
+  D -->|Not sure| J[Read How assumable loans work<br/>or send a message]
+```
+
+- **All assumable properties** lists every home where an assumable loan was found. You can sort it by rate.
+- **How assumable loans work & estimator** explains the process and estimates your payment and the cash you'd need.
+- Until you sign in and accept the investor/viewer agreement, some details (address, photos) may be hidden. You still see the numbers and the zip code.
+
+---
+
+## 4. Investors: turnkey rentals
+
+**Investors → Turnkey rentals** lists homes for sale that already have a tenant and a lease, so rent starts on day one. Each listing shows the price, the current rent, and the numbers investors look at first.
+
+---
+
+## 5. New construction
+
+**New Construction** shows new homes and current **builder deals** (rate buydowns, closing-cost credits and similar). Deals appear only between their start and end dates. Use **Talk with Janardhan about builders** before you visit a sales office. Bringing your own agent usually has to be arranged on the first visit.
+
+---
+
+## 6. Selling your home
+
+```mermaid
+flowchart LR
+  V[Sell → Home valuation request] --> T[Tell us about your home]
+  T --> S[Send my request]
+  S --> J[Janardhan prepares a<br/>price opinion from recent sales]
+  J --> M[Meets you to go over<br/>pricing, staging and timing]
+```
+
+**Past sales**, **Seller resources**, **Home staging** and **Home improvements** help you prepare.
+
+---
+
+## 7. Your account
+
+### Creating an account and signing in
+
+```mermaid
+flowchart TD
+  A([Sign in / sign up]) --> B{How?}
+  B -->|Email| C[Enter email → code sent → type the code]
+  B -->|Phone| D[Text me a code → type the code]
+  B -->|Password| E[Use a password]
+  B -->|Google| G[Continue with Google]
+  B -->|Facebook| FB[Continue with Facebook]
+  C & D & E & G & FB --> T{Two-step sign-in on?}
+  T -->|No| OK([Signed in])
+  T -->|Yes| S[Enter the code from your app,<br/>text message or email]
+  S --> OK
+  E -.->|Forgot password| R[Reset link by email]
+```
+
+### Two-step sign-in (recommended)
+
+Two-step sign-in asks for a second code after your password, so nobody can get in with your password alone. Turn it on under **Account → Settings → Two-step sign-in**.
+
+```mermaid
+flowchart LR
+  A[Account settings] --> B[Two-step sign-in → Set up]
+  B --> C{Pick a method}
+  C -->|Authenticator app| D[Scan the QR code<br/>Google Authenticator, Microsoft Authenticator, 1Password…]
+  C -->|Text message| E[Codes go to your verified phone]
+  C -->|Email| F[Codes go to your email]
+  D & E & F --> G[Type a code to confirm]
+  G --> H[Save your 10 backup codes<br/>somewhere safe]
+```
+
+- **Trust this browser for 30 days** skips the second step on your own computer.
+- Lost your phone? Use one of your **backup codes**. Each one works once.
+
+### Saved homes, saved searches and listing alerts
+
+```mermaid
+flowchart LR
+  H[Tap ♥ on any home] --> O[Saved homes & searches]
+  S[Run a search] --> SS[Save this search] --> O
+  O --> A[Create a listing alert]
+  A --> F{How often?}
+  F --> I[Instant]
+  F --> D[Daily]
+  I & D --> E([New matches arrive by email])
+```
+
+---
+
+## 8. Contacting Janardhan
+
+Use **About → Send a message**, **Request info** on any home, or call **(702) 215-1838**.
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant Site
+  participant J as Janardhan
+  You->>Site: Send a message / Request info
+  Site->>J: Saved and sent to Janardhan immediately
+  J-->>You: Replies, usually the same day
+  Note over You,J: Mortgage questions are answered<br/>by Janardhan as your loan officer too
+```
+
+---
+
+## 9. Mortgage calculator
+
+**Buy → Mortgage calculator** estimates your monthly payment from the home price, down payment, interest rate, loan term, property tax rate and home insurance. It shows principal and interest, taxes and insurance separately. Mortgage insurance, HOA fees and closing costs are not included. The numbers are estimates only, not a loan offer.
+
+---
+
+## 10. Privacy
+
+Your information is used only to help you buy, sell or finance a home. See the **Privacy** and **Terms** links at the bottom of every page.
+
+---
+
+*This guide is updated as new features are added to the site.*

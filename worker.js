@@ -1027,6 +1027,15 @@ export default {
   async fetch(request, rawEnv) {
     const env = withSecrets(rawEnv);
     const url = new URL(request.url);
+    // The admin guide is for signed-in admins only (Help → Admin guide). Everything else outside /api/ is a plain file.
+    if (url.pathname === '/docs/admin-guide.md') {
+      await ensure(env);
+      const user = await currentUser(env, request).catch(() => null);
+      if (!user || user.role !== 'admin') return new Response('Admins only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      const r = await env.ASSETS.fetch(request);
+      const h = new Headers(r.headers); h.set('Cache-Control', 'private, no-store');
+      return new Response(r.body, { status: r.status, headers: h });
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       await ensure(env);
