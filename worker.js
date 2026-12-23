@@ -28,6 +28,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
+import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmi } from './quick-moveins.js';
 import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
@@ -90,6 +91,7 @@ const SCHEMA = [
   ...VENDORS_SCHEMA,
   ...SHOWINGS_SCHEMA,
   ...PUSH_SCHEMA,
+  ...QMI_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -600,6 +602,8 @@ async function mutate(env, request, body) {
   if (showingResult) return showingResult;
   const pushResult = await pushAction(env, { user, client, admin }, action, payload);
   if (pushResult) return pushResult;
+  const qmiResult = await qmiAction(env, { user, client, admin }, action, payload);
+  if (qmiResult) return qmiResult;
   const closedResult = await closedAction(env, { user, client, admin }, action, payload);
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
@@ -989,7 +993,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1033,6 +1037,7 @@ export default {
       await runScheduled(env).catch(() => {});
       await runGreetings(env).catch(() => {});
       await runBuilderRates(env).catch(() => {});
+      await runQmi(env).catch(() => {});
     })());
   },
   async fetch(request, rawEnv) {

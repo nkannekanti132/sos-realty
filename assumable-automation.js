@@ -101,6 +101,9 @@ export const FLAGS = [
     info: 'Yes = every morning the site reads each builder’s offer page and adds any new rate offers as New, for you to verify. You can always scan by hand.' },
   { key: 'builder_rates_model', group: 'Builder Rate Offers', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
     info: 'The Workers AI model that reads builder pages. If it fails, the site tries its standard models.' },
+  // Admin → Review → Builder Quick Move-in Homes.
+  { key: 'qmi_daily', group: 'Builder Quick Move-in Homes', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
+    info: 'Yes = every morning the site reads each builder’s Las Vegas pages and updates the quick move-in homes (new ones added, sold ones marked Gone). It uses the same AI model as Builder Rate Offers. MLS new-construction homes are always shown.' },
   // Admin → Price Changes.
   { key: 'relist_days', group: 'Price Changes', name: 'Relisted: look back', type: 'number', def: '180', min: 7, max: 730, step: 1, unit: 'days',
     info: 'An active listing is shown as Relisted when the same address was Withdrawn, Canceled or Expired within this many days before it came back on the market. Its price change is then measured from the earlier listing.' },
@@ -1329,6 +1332,18 @@ async function loadCatalogSnapshot(env) {
   } catch {
     return null;
   }
+}
+
+/** Admin → Builder Quick Move-in Homes: new-construction homes for sale in the listing cache (NewConstructionYN, or the
+ *  condition New Construction / Under Construction / To Be Built), each with its first photo. Read-only. */
+export async function newConstructionListings(env) {
+  const snap = await loadCatalogSnapshot(env);
+  if (!snap) return { pulledAt: '', properties: [] };
+  const photo = new Map();
+  (snap.media || []).forEach(m => { if (m && m.MediaURL && !photo.has(m.ResourceRecordKey)) photo.set(m.ResourceRecordKey, m.MediaURL); });
+  const properties = (snap.properties || []).filter(p => (p.NewConstructionYN || /new construction|under construction|to be built/i.test(p.PropertyCondition || ''))
+    && /^(Active|Coming Soon)$/i.test(String(p.StandardStatus || ''))).map(p => ({ ...p, photo: photo.get(p.ListingKey) || '' }));
+  return { pulledAt: snap.pulledAt || '', properties };
 }
 
 function saleStatus(status) {

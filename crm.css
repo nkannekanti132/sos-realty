@@ -949,3 +949,29 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 .sh-pick header{display:flex;justify-content:space-between;align-items:center}
 .sh-pick label{display:flex;flex-direction:column;font-size:13px;gap:4px}
 .sh-pick select,.sh-pick input{font:inherit;padding:8px;border:1px solid #d9cfb8;border-radius:8px}
+/* Admin → Builder Quick Move-in Homes (Dec 22, 2026) */
+.qm-builders{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.qm-chip{border:1px solid #e1d8c4;background:#fffdf8;border-radius:999px;padding:5px 11px;font:13px 'DM Sans',sans-serif;cursor:pointer;color:#33302a}
+.qm-chip b{color:#8a6d2b;margin-left:3px}.qm-chip.on{background:#1f2a44;border-color:#1f2a44;color:#fff}.qm-chip.on b{color:#e8c77a}
+#qmFilters input[type=number]{width:110px}
+.qm-count{margin:4px 0 10px}
+.qm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.qm-card{display:flex;flex-direction:column;border:1px solid #eadfca;border-radius:12px;background:#fffdf8;overflow:hidden}
+.qm-card.is-gone{opacity:.6}
+.qm-photo{position:relative;height:150px;background:#efe8d8;display:flex;align-items:center;justify-content:center}
+.qm-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.qm-photo span{font:600 46px 'DM Serif Display',Georgia,serif;color:#c9bfa8}
+.qm-ready{position:absolute;left:8px;bottom:8px;background:rgba(31,42,68,.88);color:#fff;font:600 11px 'DM Sans',sans-serif;padding:3px 8px;border-radius:6px;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:3px;flex:1}
+.qm-price{font:700 19px 'DM Sans',sans-serif;color:#1f2a44}.qm-price s{font-size:13px;font-weight:400;color:#8b857a}
+.qm-body h4{margin:0;font:600 14px 'DM Sans',sans-serif}
+.qm-addr{all:unset;cursor:pointer;color:#1f2a44;text-decoration:underline;text-decoration-color:#d4c49a}
+.qm-where,.qm-builder,.qm-facts,.qm-inc{margin:0;font-size:13px;color:#5b564c}
+.qm-inc{color:#7a5a12;background:#fbf3df;border-radius:6px;padding:4px 7px;margin-top:3px}
+.qm-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.qm-tag{font:600 11px 'DM Sans',sans-serif;padding:2px 7px;border-radius:5px;background:#eef1f7;color:#33405e}
+.qm-tag.site{background:#eef6ee;color:#2f5b33}.qm-tag.gone{background:#f6e7e4;color:#8a2f22}
+.qm-acts{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:auto;padding-top:8px}
+.qm-acts a.adm-mini{text-decoration:none}
+.qm-more{text-align:center;margin:14px 0}
+@media (max-width:760px){.qm-grid{grid-template-columns:1fr}#qmFilters input[type=number]{width:46%}}

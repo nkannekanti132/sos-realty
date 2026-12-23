@@ -27,6 +27,7 @@ mindmap
       Price Changes
       Builder Deals
       Builder Rate Offers
+      Builder Quick Move-in Homes
       TurnKey Rentals
       Tasks
     Data
@@ -421,6 +422,32 @@ flowchart TD
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
 - **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
 
+
+### Builder Quick Move-in Homes
+
+**Review → Builder Quick Move-in Homes** (admins only) lists the new homes Las Vegas builders have built or are building now, in one place:
+
+- **From the MLS:** every new-construction home for sale in the listing cache (marked New Construction, Under Construction or To Be Built), with the builder and plan from the MLS. These update with each feed pull.
+- **From builder websites:** **Scan builder websites** reads each builder's Las Vegas page, opens up to 8 quick move-in / move-in ready pages linked from it, and AI lists the homes. The scan also runs every morning (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**).
+- A home on both shows **once**, with its MLS number and a **Builder page** link. A builder-site home that a later scan no longer finds becomes **Gone** (tick **Include gone** to see them).
+- Many builder sites load their homes with JavaScript or block automated visits. For those, open the builder's page in your browser, select all, copy, and use **Paste page text**. Or click **+ Add home**.
+- Filter by builder (click a builder chip), city, beds, price, source and **Move-in ready only**. Switch between **Cards** and **Table**, **Copy list** to text a client, or **Export CSV**.
+- **Builder websites** lists the pages scanned. Edit a page, turn scanning off, or add a builder there.
+
+```mermaid
+flowchart LR
+  MLS[MLS feed pull] --> CACHE[Listing cache]
+  CACHE -->|New construction, for sale| LIST[Builder Quick Move-in Homes]
+  SCAN[Scan builder websites<br/>daily or by hand] --> PAGES[Builder Las Vegas page<br/>+ up to 8 quick move-in pages]
+  PAGES --> AI[AI lists the homes]
+  PASTE[Paste page text] --> AI
+  ADD[+ Add home] --> SITE
+  AI --> SITE[Builder-site homes]
+  SITE -->|Same address as an MLS listing| MERGE[Shown once, with both links]
+  SITE -->|Not found by the next scan| GONE[Gone]
+  SITE --> LIST
+  MERGE --> LIST
+```
 ---
 
 ## 10. Vendors
