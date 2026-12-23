@@ -890,3 +890,62 @@ form.vw-on .cl-cob-add,form.vw-on .cl-cob-del{display:none!important}
 .ref-row .ref-pick{grid-column:1/-1}
 .ref-table .rp-actions{white-space:nowrap}
 .ov-ct small em.today{color:#1d5fa8;font-style:normal;font-weight:600}
+
+/* View mode: read-only text can be selected and copied (Dec 22, 2026) */
+form.vw-on input[data-vw-ro],form.vw-on textarea[data-vw-ro]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;color:#111827!important;-webkit-text-fill-color:#111827;opacity:1!important;outline:none;cursor:text;resize:none!important;user-select:text}
+form.vw-on input[data-vw-ro]::placeholder,form.vw-on textarea[data-vw-ro]::placeholder{color:#9ca3af!important;-webkit-text-fill-color:#9ca3af}
+form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:text;cursor:text}
+
+/* ---------- Showings: Homes & showings panel, CRM → Showings (Dec 22, 2026) ---------- */
+.sh-panel header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sh-head-acts{margin-left:auto;display:flex;gap:8px}
+.sh-new{font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:#fde8e8;color:#b91c1c}
+.sh-filter{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+.sh-filter button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid #e2d8c3;border-radius:999px;background:#fff;cursor:pointer}
+.sh-filter button.on{background:#0a1830;color:#fff;border-color:#0a1830}
+.sh-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.sh-card{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;padding:10px;border:1px solid #eadfca;border-left:4px solid #c9bfa8;border-radius:10px;background:#fffdf8}
+.sh-card.s-sched{border-left-color:#d0782a}.sh-card.s-tour{border-left-color:#6b5bd2}.sh-card.s-watch{border-left-color:#1d5fa8}
+.sh-card.s-offer{border-left-color:#c9a24e}.sh-card.s-uc,.sh-card.s-closed{border-left-color:#1f7a52}.sh-card.s-rej{border-left-color:#9aa1ad;opacity:.85}
+.sh-card.has-new{box-shadow:0 0 0 2px #f5b4b4 inset}
+.sh-photo{width:120px;height:86px;border-radius:8px;overflow:hidden;background:#f1ede4;display:flex;align-items:center;justify-content:center;font-size:28px}
+.sh-photo img{width:100%;height:100%;object-fit:cover}
+.sh-main{min-width:0;display:flex;flex-direction:column;gap:4px}
+.sh-addr{font-weight:700;font-size:15px;text-align:left}
+.sh-facts{font-size:13.5px;color:#374151}
+.sh-chg{font-weight:700;margin-left:4px}.sh-chg.down{color:#1f7a52}.sh-chg.up{color:#b91c1c}
+.sh-tag{font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:#eef3fc;color:#2f5597}.sh-tag.warn{background:#fff1e0;color:#9a5a00}
+.sh-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.sh-stage{font:inherit;font-size:13px;font-weight:600;padding:3px 6px;border:1px solid #d9cfb8;border-radius:6px;background:#fff}
+.sh-when{font-weight:600}.sh-when.late{color:#b91c1c}
+.sh-why{font-size:12px;padding:1px 7px;border-radius:999px;background:#f1f1f1;color:#4b5563}
+.sh-offer{font-size:12.5px;font-weight:600;color:#80621a}
+.sh-stars{display:inline-flex}.sh-stars button{font-size:16px;line-height:1;padding:0 1px;border:0;background:none;color:#d6d0c2;cursor:pointer}.sh-stars button.on{color:#e0a100}
+.sh-fb{display:flex;flex-direction:column;gap:2px}
+.sh-buyer{align-self:flex-start;font-size:12.5px;font-weight:700;padding:2px 9px;border-radius:999px;background:#f1ede4}
+.sh-buyer.b-love{background:#fde8ef;color:#b0234f}.sh-buyer.b-watch{background:#eaf1fb;color:#1d5fa8}.sh-buyer.b-pass{background:#f1f1f1;color:#4b5563}.sh-buyer.b-tour{background:#fff1e0;color:#9a5a00}
+.sh-buyer.is-new::after{content:"NEW";margin-left:6px;font-size:10px;color:#b91c1c}
+.sh-buyer-c{font-size:12.5px;color:#4b5563;font-style:italic}
+.sh-notes{margin:2px 0;font-size:13px;color:#4b5563;white-space:pre-wrap}
+.sh-acts{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
+.sh-form{margin-top:8px;padding:12px;border:1px solid #e7dfcc;border-radius:10px;background:#fff}
+.sh-panel > .sh-form{margin:0 0 12px}
+.sh-find{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.sh-find label{display:flex;flex-direction:column;font-size:12.5px}
+.sh-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sh-share{grid-column:1/-1;flex-direction:row!important;align-items:center;gap:8px}
+.sh-foot{margin:10px 0 0;font-size:12.5px}
+@media (max-width:800px){.sh-card{grid-template-columns:1fr}.sh-photo{width:100%;height:150px}.sh-grid{grid-template-columns:1fr 1fr}}
+.sh-kpis button small{display:block;font-size:11px}
+.sh-tours .sh-day{padding:10px 0;border-top:1px solid #eee5d3}.sh-tours .sh-day:first-of-type{border-top:0}
+.sh-day header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sh-day-acts{margin-left:auto;display:flex;gap:14px;font-size:13px}
+.sh-day ol{margin:8px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.sh-t{display:inline-block;min-width:68px;font-weight:700}
+.sh-table .sh-stage{font-size:12.5px}
+.sh-table tr.sh-row-new td{background:#fff6f6}
+.sh-pick{position:fixed;inset:0;z-index:9999;background:rgba(10,24,48,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.sh-pick form{position:static;width:min(460px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.sh-pick header{display:flex;justify-content:space-between;align-items:center}
+.sh-pick label{display:flex;flex-direction:column;font-size:13px;gap:4px}
+.sh-pick select,.sh-pick input{font:inherit;padding:8px;border:1px solid #d9cfb8;border-radius:8px}

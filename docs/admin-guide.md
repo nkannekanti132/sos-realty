@@ -1,0 +1,512 @@
+# Cherish Homes Realty: Admin Guide
+
+For admins of **cherishhomesrealty.com** (production) and **qa.cherishhomesrealty.com** (QA, with fictional data). It covers every Admin page, how the records connect, and the daily routines.
+
+> Open the admin area from **Account → Open admin dashboard**. Only users with the **admin** role can see it, and only admins can open this guide.
+
+---
+
+## 1. How the admin area is organized
+
+The left menu is grouped as below. You can reorder it under **Settings → Arrange menu**.
+
+```mermaid
+mindmap
+  root((Admin))
+    Overview
+    CRM
+      Dashboard
+      Contacts
+      Pipeline
+      Showings
+      Referral Sources
+      Refi Opportunities
+    Review
+      Listings and Loans
+      Assumable for Review
+      Price Changes
+      Builder Deals
+      Builder Rate Offers
+      TurnKey Rentals
+      Tasks
+    Data
+      Closed Loans
+      Loan Payments
+      Lost Clients
+      Closed Homes
+      Home Payments
+    Vendors
+      Realtor Partners
+      Users
+      Investor Access
+      CPAs
+      Attorneys
+      Other Referral Sources
+    Settings
+      Greetings
+      Today's Rates
+      Website Menu
+      Configurations
+      Validation Errors
+      Dropdowns
+      Database
+      Backups
+```
+
+### How things work on every page
+
+| What | How |
+|---|---|
+| **IDs are links** | Any ID in a table (L-0012, M-0040, H-0007, RP-0001, CPA-0001…) opens that record. |
+| **View and Edit** | Clicking a name or ID opens the record **read-only** (VIEW ONLY tag). You can select and copy text. Click **Edit** to change it. |
+| **Save at top and bottom** | Longer forms have Save (and Cancel/Close) at the top and the bottom. |
+| **Tables** | Click a header to sort. Drag a header's edge to resize (double-click the edge to reset). Each table shows its record count. |
+| **Search boxes on contact pickers** | Any "pick a contact" list has a search box above it: type a name, email or ID. |
+| **Export CSV** | Most lists export exactly what's on screen. |
+| **After an update** | A tab that was already open keeps the old version. Press **Ctrl+Shift+R** (Mac: **Cmd+Shift+R**) to load the latest. |
+
+```mermaid
+stateDiagram-v2
+  [*] --> View: click name or ID
+  [*] --> Edit: click Edit on the row / + Add
+  View --> Edit: Edit button<br/>(or double-click a drop-down)
+  Edit --> View: Save
+  Edit --> [*]: Cancel / Close
+  View --> [*]: Close
+```
+
+### The admin app on your iPhone
+
+The admin area installs on an iPhone as an app. It isn't in the App Store: it's this website, opened from its own home-screen icon. Because it *is* the website, **every deploy to production updates the app automatically** the next time you open it.
+
+```mermaid
+flowchart TD
+  A[iPhone → Safari] --> B[Open cherishhomesrealty.com<br/>sign in as admin → Admin]
+  B --> C[Share button ⬆ → Add to Home Screen]
+  C --> D[Name: SOS Admin → Add]
+  D --> E([SOS Admin icon on the home screen])
+  E --> F[Opens full screen, straight into Admin]
+  F --> G[Sign in once inside the app<br/>Safari's sign-in is not shared]
+  G --> H[Today · Tasks · Contacts · Showings · More]
+```
+
+- **Install it from Safari** (not Chrome) while signed in as an admin. The home-screen icon and name are only offered to admins.
+- **QA** installs the same way from qa.cherishhomesrealty.com as a separate **SOS QA** app (orange band on the icon), so you can try changes before they reach production.
+- **On a phone** (in the app or in Safari), the side menu becomes a **bottom tab bar**: **Today** (Overview), **Tasks**, **Contacts**, **Showings** and **More** (the full menu).
+- **Tasks on a phone** are cards grouped by when they're due (Overdue · Today · Tomorrow · Rest of this week…). Tap the **circle** to mark a task done, tap the task to open it, and tap **+** to add one. **Filters** opens the filter drop-downs.
+- **Contacts on a phone** are cards: stage, score, next follow-up (red when overdue), open tasks and upcoming showings, with **📞 call, 💬 text and ✉️ email** buttons. Tap a card to open the contact, which has **Log note** and **+ Task** next to Email / Call / Text.
+- **Showings on a phone**: today's **tour** comes first. Each stop has **✓ Toured, 👁 Watch, ✕ Reject** (asks for the reason) and **Directions**, plus **Route in Google Maps** for the whole day. Below that, every home is a card with its buyer.
+
+```mermaid
+flowchart LR
+  T[Showings tab] --> D[Tour day: stops in time order]
+  D --> R[Route in Google Maps]
+  D --> S1[Stop: Directions]
+  S1 --> A{After the showing}
+  A -->|✓ Toured| X[Stage → Toured]
+  A -->|👁 Watch| W[Stage → Watch list]
+  A -->|✕ Reject| J[Pick a reason → Rejected]
+  X & W & J --> H[Written to the buyer's history]
+```
+- **Updates:** close the app (swipe it away) and open it again to load the latest version right away.
+
+#### Phone notifications
+
+Turn them on **inside the installed app** (iPhone allows notifications only for apps on the Home Screen, iOS 16.4 or later): tap **Turn on** on the Today screen, or go to **Account → Settings → Phone notifications**. Choose which ones you want, and use **Send a test** to check.
+
+| Notification | When | Tapping it opens |
+|---|---|---|
+| **Buyer answers** | A buyer marks a home Love it, Watch, Request a showing or Not for me, or leaves a note | That buyer's contact |
+| **New leads** | Someone sends a message or inquiry from the website, or a past contact writes again | The contact |
+| **Tasks due** | 7 AM Las Vegas time, if any tasks are due today or overdue | Tasks |
+| **Showing reminder** | About an hour before each scheduled showing | Showings |
+
+```mermaid
+sequenceDiagram
+  participant Site as Website / server
+  participant Push as Apple push service
+  participant Phone as SOS Admin on your iPhone
+  Site->>Site: Event (buyer answer, new lead,<br/>7 AM tasks, showing in 1 hour)
+  Site->>Push: Encrypted, signed message<br/>to each admin phone that wants it
+  Push->>Phone: Notification
+  Phone->>Site: Tap → opens the right screen
+```
+
+- Each phone is turned on separately. **Turn off on this phone** stops them there.
+- If you said *Don't Allow* by mistake: iPhone **Settings → Notifications → SOS Admin → Allow Notifications**.
+- QA and Production send separately. The QA app only gets QA's notifications.
+- The server checks for showings and the 7 AM summary every 15 minutes. Each alert is sent only once.
+
+---
+
+## 2. Your daily routine
+
+```mermaid
+flowchart TD
+  A([Sign in]) --> B[Overview]
+  B --> C[Priority 1 / 2 due today]
+  B --> D[In escrow:<br/>due today · overdue · open tasks]
+  B --> E[Hot leads]
+  B --> F[License & IDs:<br/>days until license renewal]
+  C & D & E --> T[Tasks page:<br/>click a count box to filter]
+  T --> W[Work the task → Done]
+  W --> N[Log a note / call on the contact]
+  N --> R[Referral Sources:<br/>who hasn't been contacted in 90 days?]
+```
+
+The Overview widgets can be moved and shown or hidden with **Customize layout**. If two-step sign-in is not on, a banner at the top recommends turning it on.
+
+---
+
+## 3. Contacts (CRM)
+
+### A contact's life
+
+```mermaid
+stateDiagram-v2
+  [*] --> Lead: web form, import,<br/>or + Add contact
+  Lead --> Lead: notes, calls, tasks,<br/>follow-ups
+  Lead --> Client: a closed home or loan<br/>(own, as co-borrower,<br/>or the spouse's)
+  Client --> Lead: the only closing is removed
+  Lead --> Archived: Archive
+  Client --> Archived: Archive
+  Archived --> Lead: Restore
+```
+
+**Client** status is never typed. It's worked out from closings:
+- the contact's own closed homes and closed loans,
+- loans where they are a **co-borrower**,
+- their **spouse's** closings.
+
+"Client since" is the date of the household's earliest closing.
+
+### The contact screen
+
+```mermaid
+flowchart LR
+  C[Contact L-xxxx] --> D[Contact details<br/>stage, type, owner, next follow-up,<br/>tags, Spouse, Referred by]
+  C --> P[Profile]
+  C --> N[Notes & activity history]
+  C --> T[Tasks<br/>+ Add task]
+  C --> R[Relationships]
+  C --> CH[Closed homes]
+  C --> CL[Closed loans<br/>own · co-borrower · spouse's]
+  R --> R1[Spouse<br/>from Contact details]
+  R --> R2[Partner, Parent, Child, Sibling,<br/>Relative, Friend, Business partner…]
+  R --> R3[Referred by / referred others]
+```
+
+- **Next follow-up** is a date on the contact, separate from task due dates. When it's in the past, the contact shows **Follow-up overdue**. Change or clear the date in Contact details.
+- **Spouse**: pick from contacts (searchable). Both contacts are linked to each other.
+- **Relationships**: link any two contacts. **Parent/Child**, **Grandparent/Grandchild** and **Employer/Employee** read the other way round from the other contact; other relationships read the same from both sides. You can edit the list under **Settings → Dropdowns → Contacts → Relationship**.
+
+### Duplicates
+
+```mermaid
+flowchart TD
+  A[Contacts → Possible duplicates] --> B{Same person?}
+  B -->|Yes| C[Merge: pick the record to keep]
+  C --> D[Notes, tasks, closings, co-borrower rows,<br/>relationships and referrals move to the kept record]
+  D --> E[Blank fields on the kept record<br/>are filled from the others]
+  B -->|No| F[Not a duplicate: stays hidden until another<br/>matching contact appears]
+```
+
+Take a backup (Settings → Backups → **Backup now**) before a large merge.
+
+---
+
+## 4. Homes & showings (buyers)
+
+Every contact has a **Homes & showings** list (IDs **SH-0001…**) for the homes you show them, especially contacts in **Touring**.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Suggested: + Add home / + Buyer's list
+  Suggested --> ShowingScheduled: date & time set
+  ShowingScheduled --> Toured
+  Toured --> SecondShowing: wants another look
+  SecondShowing --> Toured
+  Toured --> WatchList
+  WatchList --> Offer
+  Toured --> Offer
+  Offer --> UnderContract: offer status Accepted
+  Offer --> OfferLost: Rejected / Withdrawn
+  UnderContract --> Closed
+  Suggested --> Rejected: with a reason
+  Toured --> Rejected
+  WatchList --> Rejected
+  Suggested --> OffMarket
+  state "Showing scheduled" as ShowingScheduled
+  state "Second showing" as SecondShowing
+  state "Watch list" as WatchList
+  state "Under contract" as UnderContract
+  state "Offer lost" as OfferLost
+  state "Off market" as OffMarket
+```
+
+**Adding homes**
+- On the contact: **Homes & showings → + Add home**, type the **MLS #** and click **Look up** (fills address, price, beds, baths, sq ft and photo from the feed), or type the details.
+- From any listing on the site: **+ Buyer's list** (admins only) → pick the buyer (Touring contacts are listed first) → stage and showing time.
+- The same home can't be added twice to one buyer.
+
+**Working the list**
+- Change the **stage** from the drop-down, or use the quick links (Toured, Watch, 2nd showing, Offer, Reject).
+- **Reject** asks for a reason (Price, Location, Layout, Condition, Size, HOA, Schools, Lot / yard, Noise / traffic, Sold to someone else, Other; edit under **Dropdowns → Showings**).
+- **Offer**: amount, date and status (Drafting, Submitted, Countered, Accepted, Rejected, Withdrawn). *Accepted* moves the home to **Under contract**; *Rejected/Withdrawn* moves it to **Offer lost**.
+- **★ rating** and **Your notes** are private: the buyer never sees them.
+- Untick **Show this home to the buyer** to keep a home off their list.
+- Every add, stage change, showing time and offer is written to the contact's **history**.
+- Prices: when the price changes after you add a home, the card shows **↓ / ↑** and the difference.
+
+**What the buyer sees and does**
+
+```mermaid
+sequenceDiagram
+  actor A as You (admin)
+  participant Site
+  actor B as Buyer
+  A->>Site: Add homes, schedule showings
+  B->>Site: Signs in with the contact's email
+  Site->>B: Saved homes → Homes Janardhan picked for you
+  B->>Site: Love it / Watch / Request a showing / Not for me + reason, note
+  Site->>A: Red "new from the buyer" badge on the contact,<br/>New buyer feedback on Showings, note in history
+  A->>Site: Schedule, reject, offer…
+```
+
+The buyer only sees homes marked *Show to the buyer*, with the stage, price, details and showing time. Never your notes, rating or offer amounts.
+
+### CRM → Showings
+
+```mermaid
+flowchart TD
+  P[CRM → Showings] --> K[Boxes: upcoming · this week · toured 30 days · watch list ·<br/>offers out · under contract · new buyer feedback · buyers asking for a showing]
+  P --> TD[Tour days: each day and buyer, stops in time order]
+  TD --> R[Route in Google Maps<br/>all stops, in order]
+  TD --> C[Copy itinerary<br/>paste into a text or email to the buyer]
+  P --> T[Table of every home:<br/>filter by when, stage, buyer · Export CSV]
+  T --> O[Click the ID → opens the buyer's contact at that home]
+```
+
+From a contact, **Plan tour day** opens Showings filtered to that buyer.
+
+---
+
+## 5. Referral sources
+
+**Referred by** on a contact links to whoever sent them:
+
+```mermaid
+flowchart LR
+  subgraph Sources
+    L[Contact<br/>L-…]
+    RP[Realtor partner<br/>RP-…]
+    CPA[CPA<br/>CPA-…]
+    ATT[Attorney<br/>ATT-…]
+    RS[Other referral source<br/>RS-… friend, coworker…]
+    TX[Typed name<br/>not linked]
+  end
+  L & RP & CPA & ATT & RS & TX -->|Referred by| C[New contact]
+  C --> RSP[CRM → Referral Sources]
+  RSP --> K[Referred · last 12 months · became clients ·<br/>closed loans & volume · last contacted]
+  K --> A1[Contacted today]
+  K --> A2[Add task: thank-you / check-in]
+  TX -.->|Make referral source| RS
+```
+
+- A typed name that exactly matches one contact, partner, CPA, attorney or referral source links itself.
+- **Not contacted in 90 days** filters to the sources that need a touch.
+- Partners, CPAs, Attorneys and Other Referral Sources each have a **Referrals** column.
+
+---
+
+## 6. Tasks
+
+```mermaid
+flowchart TD
+  N[+ Add task<br/>or + Add task on a contact] --> F[Task form:<br/>task, description rich text, owner, sub-owner,<br/>priority 1–5, frequency, category, due date, contact]
+  F -->|autosaves while editing| S[(Saved)]
+  S --> V{View}
+  V --> FV[Full view]
+  V --> GC[Group by category]
+  V --> BD[Board]
+  BD --> BY{Board by}
+  BY --> DUE[Due date: Overdue · Today · Tomorrow ·<br/>Rest of this week · Rest of this month · Later · No due date]
+  BY --> CAT[Category] & PRI[Priority] & ST[Status] & OW[Owner]
+  DUE & CAT & PRI & ST & OW --> DRAG[Drag a card to another column<br/>to change it]
+```
+
+- **Count boxes** (Open, Overdue, Due today, by status, No due date, No category, No owner): clicking one **resets the filter drop-downs** and shows that list. Overdue is red.
+- **Priority 1/2 due today** boxes appear on the Tasks page and on the Overview.
+- Every change is recorded in the task's **history**. Deleted tasks go to **Recently deleted**, where they can be restored.
+- **Settings → Validation Errors** lists open tasks that break a rule (for example, no owner or no due date).
+
+---
+
+## 7. Closings, payments and loans
+
+```mermaid
+erDiagram
+  CONTACT ||--o{ CLOSED_LOAN : "main borrower"
+  CONTACT ||--o{ LOAN_BORROWER : "co-borrower"
+  CLOSED_LOAN ||--o{ LOAN_BORROWER : "has"
+  CONTACT ||--o{ CLOSED_HOME : "buyer/seller"
+  CONTACT ||--o{ LOST_CLIENT : "closed elsewhere"
+  CLOSED_LOAN ||--o{ LOAN_PAYMENT : "commission paid"
+  CLOSED_HOME ||--o{ HOME_PAYMENT : "commission paid"
+  CONTACT ||--o| CONTACT : "spouse"
+  CONTACT }o--o{ CONTACT : "relationship"
+```
+
+| Page | IDs | What it holds |
+|---|---|---|
+| Closed Loans | **M-…** | Each funded loan: borrower, co-borrowers, property, amount, rate, type, dates |
+| Loan Payments | **LP-…** | Compensation received per loan |
+| Lost Clients | **X-…** | Clients who closed with another lender (they feed Refi Opportunities) |
+| Closed Homes | **H-…** | Each home sale or purchase you represented |
+| Home Payments | **CP-…** | Commission received per home |
+
+**IDs never change once given.** New records get the next number.
+
+### Co-borrowers
+
+```mermaid
+flowchart TD
+  A[Closed loan → Edit → + Add co-borrower] --> B[Search & pick the contact]
+  B --> C{Relationship}
+  C -->|Spouse| D[Both contacts linked as spouses<br/>unless one is married to someone else]
+  C -->|Partner / Family / Friend /<br/>Business partner / Other| E[Linked in Relationships<br/>Family → Relative]
+  D & E --> F[Loan shows on every borrower's contact]
+  F --> G[Every borrower becomes a Client]
+```
+
+---
+
+## 8. Refi Opportunities and Today's Rates
+
+```mermaid
+flowchart LR
+  R[Settings → Today's Rates<br/>enter today's rate per product] --> RF[CRM → Refi Opportunities]
+  CL[Closed Loans M-] --> RF
+  LC[Lost Clients X-] --> RF
+  CH[Closed Homes H- bought with a loan] --> RF
+  RF --> S[Who could save, and how much per month]
+  S --> T[Create tasks for the best ones]
+```
+
+---
+
+## 9. Listings, assumable loans and the MLS feed
+
+Every day at **6 AM Pacific** (and whenever you click **Scan listings now**), the site reads the MLS (Trestle) feed:
+
+```mermaid
+flowchart TD
+  F[(MLS feed via Trestle)] --> S[Daily scan 6 AM Pacific<br/>or Scan listings now]
+  S --> A[Look for assumable loans in<br/>Public remarks · Agent remarks · Both]
+  S --> RT[Look for tenant / lease in place]
+  S --> PC[Record price changes]
+  S --> RC[Re-check homes still active<br/>not checked for 2+ days]
+  A --> RV[Assumable for Review]
+  RV --> D{Approve?}
+  D -->|Yes| PUB[Shows on the site as Assumable]
+  D -->|No| X[Hidden]
+  RT --> TR[TurnKey Rentals]
+  PC --> PCH[Price Changes page]
+```
+
+- The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
+- **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
+- **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
+- **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
+
+---
+
+## 10. Vendors
+
+All vendor lists use the same layout and fields:
+
+| Common columns | Each list's own columns |
+|---|---|
+| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+
+- Forms start with **First Name, Last Name, Email, Phone**.
+- **Contacted today** sets Last Contacted. More than 90 days, or never, shows in red.
+- **Users** lists everyone with a site account and their role. **Investor Access** controls the investor agreement.
+
+---
+
+## 11. Settings
+
+| Page | What it does |
+|---|---|
+| **Greetings** | Automatic emails for birthdays (from Date of Birth), loan anniversaries and home-closing anniversaries. Runs daily in Pacific time, at most once per person, occasion and year. With Production = No, every email goes to the test address with [TEST] in the subject. |
+| **Today's Rates** | Today's rate per loan product. Used by Refi Opportunities. |
+| **Website Menu** | The public site's top menu and its drop-downs. |
+| **Configurations** | Site-wide switches and addresses (Production on/off, sender email, test email…). |
+| **Validation Errors** | Data problems found by the rules, mostly in open tasks. Click a row to fix it. |
+| **Dropdowns** | Edit the choice lists (stages, sources, categories, relationships…). Values in use can't be removed. |
+| **Database** | Import from CSV/Excel and look at table data. |
+| **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
+| **Arrange menu** | Reorder and show or hide the admin menu items. |
+
+### Backups
+
+```mermaid
+flowchart LR
+  D[Daily 6 AM Pacific] --> B[(R2 backup storage<br/>90 days)]
+  M[Backup now] --> B
+  B --> DL[Download a copy]
+  B --> O[Open to restore]
+  O --> T[Pick a table → compare with now:<br/>deleted · changed · added since the backup]
+  T --> R1[Put back single records]
+  T --> R2[Restore the whole table]
+```
+
+Nothing outside the table you pick is touched. Downloaded copies contain clients' personal details, so keep them somewhere safe.
+
+Sign-in sessions and the Gmail connection are not included in backups. They come back when people sign in and Gmail is reconnected.
+
+---
+
+## 12. Security
+
+```mermaid
+flowchart TD
+  A[Account → Settings → Two-step sign-in] --> B{Method}
+  B --> APP[Authenticator app — best]
+  B --> SMS[Text message]
+  B --> EM[Email]
+  APP & SMS & EM --> C[Confirm with a code]
+  C --> D[Save the 10 backup codes]
+  D --> E([Each sign-in asks for a code,<br/>unless the browser is trusted for 30 days])
+```
+
+- Codes expire after 10 minutes and allow 5 tries. An app code can't be used twice.
+- Never paste passwords, API keys (Trestle, Twilio, Facebook) or secrets into chat, email or tasks. They belong in Cloudflare secrets.
+
+---
+
+## 13. QA, production and releases
+
+```mermaid
+flowchart LR
+  DEV[New feature or fix] --> QA[qa branch → qa.cherishhomesrealty.com<br/>fictional data]
+  QA --> TEST[Test on QA]
+  TEST --> PR[Pull request qa → prod on GitHub]
+  PR --> APP[Approve & merge<br/>repo admin]
+  APP --> PROD[prod branch → cherishhomesrealty.com]
+  DATA[Data-only fix] -.->|allowed directly| PROD
+```
+
+- **Code** changes always go to **qa** first. Production only changes through a reviewed pull request from qa to prod.
+- **Data fixes** (correcting records) can be made directly in production.
+- QA has its own database with fictional data, so test freely there. Demo sign-ins work only on QA.
+- After a deploy, reload open tabs with **Ctrl+Shift+R**.
+
+---
+
+## Keeping this guide current
+
+These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
+
+*Last updated: December 22, 2026 (Homes & showings, iPhone admin app).*

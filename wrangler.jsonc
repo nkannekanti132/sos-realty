@@ -5,14 +5,14 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/docs/admin-guide.md", "/app.webmanifest"]
   },
   // Pulls the live Trestle feed and scans it for assumable listings once a day at 14:00 UTC
   // (6:00 AM Pacific in winter, 7:00 AM in summer), once TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET are set.
   // If TRESTLE_VOW_CLIENT_ID and TRESTLE_VOW_CLIENT_SECRET are also set, that pull uses the VOW key so
   // PrivateRemarks (agent remarks) are included. The public catalog stays on the IDX key.
   // Admins can also force a pull from Admin → Assumable for review → Pull live feed now.
-  "triggers": { "crons": ["0 14 * * *"] },
+  "triggers": { "crons": ["0 14 * * *", "*/15 * * * *"] },
   // Plain-text settings, matched to the Cloudflare dashboard so deployments stay in sync.
   // The Google client ID is public by design. GOOGLE_CLIENT_SECRET stays a Cloudflare secret, never here.
   // OTP_FROM_EMAIL must be on a custom domain onboarded to Cloudflare Email Service (Email Sending);

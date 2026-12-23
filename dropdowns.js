@@ -49,6 +49,7 @@ export const DROPDOWNS = [
   { key: 'home.rateType', table: 'Closed Homes', label: 'Fixed/ARM', def: ['Fixed', 'ARM'], use: ['closed_homes', 'rate_type'] },
   { key: 'home.lender', table: 'Closed Homes', label: 'Lender', open: true, use: ['closed_homes', 'lender'] },
 
+  { key: 'showing.reject', table: 'Showings', label: 'Reason a home was rejected', def: ['Price', 'Location', 'Layout', 'Condition', 'Size', 'HOA', 'Schools', 'Lot / yard', 'Noise / traffic', 'Sold to someone else', 'Other'], use: ['client_homes', 'reject_reason'], note: 'Why a buyer passed on a home (Contacts → Homes & showings). Buyers pick from the same list when they answer Not for me.' },
   { key: 'contact.relationship', table: 'Contacts', label: 'Relationship', def: ['Partner', 'Parent', 'Child', 'Sibling', 'Grandparent', 'Grandchild', 'Relative', 'Friend', 'Business partner', 'Roommate', 'Other'], use: ['lead_links', 'relationship'], note: 'How two linked contacts are related (Spouse is set in Contact details). Parent and Child, Grandparent and Grandchild, and Employer and Employee read the other way from the other contact; any other value reads the same from both sides.' },
 
   { key: 'lost.reason', table: 'Lost Clients', label: 'Why we lost it', def: ['Rate', 'Fees / closing costs', 'Went with another lender', 'Realtor referral elsewhere', 'Credit / qualification', 'Timing', 'Stopped responding', 'Other'], use: ['lost_loans', 'lost_reason'] },

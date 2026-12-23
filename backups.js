@@ -7,7 +7,7 @@
    Short-lived sign-in records and the Gmail connection tokens are not backed up (they are re-created by
    signing in or reconnecting Gmail). */
 
-export const BACKUP_SKIP = new Set(['sessions', 'ended_sessions', 'login_codes', 'otp_sends', 'gmail_auth', 'twofa_tickets', 'twofa_trusted']);
+export const BACKUP_SKIP = new Set(['sessions', 'ended_sessions', 'login_codes', 'otp_sends', 'gmail_auth', 'twofa_tickets', 'twofa_trusted', 'push_keys', 'push_subs', 'push_sent']);
 const KEEP_DAYS = 90;
 const PAGE = 5000;
 
