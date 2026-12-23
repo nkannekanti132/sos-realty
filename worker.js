@@ -1032,6 +1032,19 @@ export default {
   async fetch(request, rawEnv) {
     const env = withSecrets(rawEnv);
     const url = new URL(request.url);
+    // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
+    if (url.pathname === '/app.webmanifest') {
+      const qa = /(^|\.)qa\.|sos-realty-qa\./i.test(url.hostname), s = qa ? '-qa' : '';
+      return new Response(JSON.stringify({
+        name: qa ? 'SOS Admin (QA)' : 'SOS Admin', short_name: qa ? 'SOS QA' : 'SOS Admin',
+        description: 'Cherish Homes Realty admin: today, tasks, contacts and showings.',
+        id: '/?app=admin', start_url: '/?app=admin#studio/admin', scope: '/', display: 'standalone', orientation: 'portrait',
+        background_color: '#0a1830', theme_color: qa ? '#3b1d5e' : '#0a1830',
+        icons: [{ src: `/assets/app/icon-192${s}.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: `/assets/app/icon-512${s}.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+          { src: `/assets/app/apple-touch-icon${s}.png`, sizes: '180x180', type: 'image/png' }]
+      }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' } });
+    }
     // The admin guide is for signed-in admins only (Help → Admin guide). Everything else outside /api/ is a plain file.
     if (url.pathname === '/docs/admin-guide.md') {
       await ensure(env);

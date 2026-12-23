@@ -75,6 +75,27 @@ stateDiagram-v2
   View --> [*]: Close
 ```
 
+### The admin app on your iPhone
+
+The admin area installs on an iPhone as an app. It isn't in the App Store: it's this website, opened from its own home-screen icon. Because it *is* the website, **every deploy to production updates the app automatically** the next time you open it.
+
+```mermaid
+flowchart TD
+  A[iPhone → Safari] --> B[Open cherishhomesrealty.com<br/>sign in as admin → Admin]
+  B --> C[Share button ⬆ → Add to Home Screen]
+  C --> D[Name: SOS Admin → Add]
+  D --> E([SOS Admin icon on the home screen])
+  E --> F[Opens full screen, straight into Admin]
+  F --> G[Sign in once inside the app<br/>Safari's sign-in is not shared]
+  G --> H[Today · Tasks · Contacts · Showings · More]
+```
+
+- **Install it from Safari** (not Chrome) while signed in as an admin. The home-screen icon and name are only offered to admins.
+- **QA** installs the same way from qa.cherishhomesrealty.com as a separate **SOS QA** app (orange band on the icon), so you can try changes before they reach production.
+- **On a phone** (in the app or in Safari), the side menu becomes a **bottom tab bar**: **Today** (Overview), **Tasks**, **Contacts**, **Showings** and **More** (the full menu).
+- **Tasks on a phone** are cards grouped by when they're due (Overdue · Today · Tomorrow · Rest of this week…). Tap the **circle** to mark a task done, tap the task to open it, and tap **+** to add one. **Filters** opens the filter drop-downs.
+- **Updates:** close the app (swipe it away) and open it again to load the latest version right away.
+
 ---
 
 ## 2. Your daily routine
@@ -447,4 +468,4 @@ flowchart LR
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
-*Last updated: December 22, 2026 (Homes & showings added).*
+*Last updated: December 22, 2026 (Homes & showings, iPhone admin app).*
