@@ -953,7 +953,7 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 .qm-builders{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
 .qm-chip{border:1px solid #e1d8c4;background:#fffdf8;border-radius:999px;padding:5px 11px;font:13px 'DM Sans',sans-serif;cursor:pointer;color:#33302a}
 .qm-chip b{color:#8a6d2b;margin-left:3px}.qm-chip.on{background:#1f2a44;border-color:#1f2a44;color:#fff}.qm-chip.on b{color:#e8c77a}
-#qmFilters input[type=number]{width:110px}
+#qmFilters input[type=number]{width:120px;padding:10px 12px;border:1px solid #d9d3c4;border-radius:10px;background:#fff;font:14px 'DM Sans',sans-serif}
 .qm-count{margin:4px 0 10px}
 .qm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .qm-card{display:flex;flex-direction:column;border:1px solid #eadfca;border-radius:12px;background:#fffdf8;overflow:hidden}
