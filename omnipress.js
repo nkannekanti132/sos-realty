@@ -2112,6 +2112,7 @@
         <label>Email<input value="${esc(u.email)}" disabled><small>Your email is how you sign in, so it can’t be changed here.</small></label>
         <p class="auth-error" role="alert" hidden></p><div class="acct-card-foot"><span class="acct-ok" role="status"></span><button class="studio-btn" type="submit">Save details</button></div></form>
       <div class="acct-card"><h3>Phone number</h3>${phoneBlock(u)}</div>
+      ${u.role==='admin'?`<div class="acct-card push-card" id="acctPush"><h3>Phone notifications ${PUSH.sub?'<span class="tf-on">On</span>':''}</h3>${pushCard()}</div>`:''}
       <div class="acct-card tf-card" id="acctTwofa"><h3>Two-step sign-in ${u.twofaMethod?'<span class="tf-on">On</span>':'<span class="tf-off">Off · recommended</span>'}</h3>${twofaCard(u)}</div>
       <form class="acct-card" id="acctPasswordForm" novalidate><h3>${u.hasPassword?'Change password':'Set a password'}</h3>
         ${u.hasPassword?`<label>Current password<input name="current" type="password" autocomplete="current-password" required></label>`:`<p class="acct-note">You sign in with ${esc(via||'Google or Facebook')}. Set a password to also sign in with your email and password.</p>`}
@@ -2306,7 +2307,7 @@
     const src={};leads.filter(l=>inRange.has(MockAPI.localDay(l.submittedAt))).forEach(l=>{src[l.source||'other']=(src[l.source||'other']||0)+1;});
     const pv=sum(cur,'views');
     const kpi=(label,val,d,sub='')=>`<article class="adm-kpi"><span>${label}</span><strong>${val}</strong><p>${d}${sub?` <small>${sub}</small>`:''}</p></article>`;
-    return `${twofaNudge(MockAPI.currentUser())}${taskPriBoxes(MockAPI.getTasks()||[])}${licPanel()}${ovContactsPanels()}${rfOverviewPanel()}<div class="adm-kpis">${kpi('Visitors',fmtN(sum(cur,'visitors')),delta(sum(cur,'visitors'),sum(prev,'visitors')),'vs previous period')}${kpi('Page views',fmtN(pv),delta(pv,sum(prev,'views')))}${kpi('Leads',fmtN(sum(cur,'leads')),delta(sum(cur,'leads'),sum(prev,'leads')),`${leads.filter(l=>l.status==='New').length} new in inbox`)}${kpi('Lead conversion',conv.toFixed(2)+'%',delta(conv,convP))}${kpi('Assumable listings',`${as.length}<small>/${ls.length}</small>`,`<em class="up">${as.length?pct(Math.min(...as.map(h=>h.assumableRate))):'—'}</em>`,'lowest rate')}${kpi('Loan-verified',`${ver.length}<small>/${as.length}</small>`,need.length?`<em class="down">${need.length} need review</em>`:'<em class="up">All verified</em>')}</div>
+    return `${twofaNudge(MockAPI.currentUser())}${pushNudge()}${taskPriBoxes(MockAPI.getTasks()||[])}${licPanel()}${ovContactsPanels()}${rfOverviewPanel()}<div class="adm-kpis">${kpi('Visitors',fmtN(sum(cur,'visitors')),delta(sum(cur,'visitors'),sum(prev,'visitors')),'vs previous period')}${kpi('Page views',fmtN(pv),delta(pv,sum(prev,'views')))}${kpi('Leads',fmtN(sum(cur,'leads')),delta(sum(cur,'leads'),sum(prev,'leads')),`${leads.filter(l=>l.status==='New').length} new in inbox`)}${kpi('Lead conversion',conv.toFixed(2)+'%',delta(conv,convP))}${kpi('Assumable listings',`${as.length}<small>/${ls.length}</small>`,`<em class="up">${as.length?pct(Math.min(...as.map(h=>h.assumableRate))):'—'}</em>`,'lowest rate')}${kpi('Loan-verified',`${ver.length}<small>/${as.length}</small>`,need.length?`<em class="down">${need.length} need review</em>`:'<em class="up">All verified</em>')}</div>
       <div class="adm-row"><section class="adm-panel wide"><header><h3>Traffic</h3><div class="adm-legend"><span style="--c:#c9a24e">Visitors</span><span style="--c:#4f7cac">Searches</span><span style="--c:#1f7a52">Saves</span></div></header>${lineChart(cur,[['visitors','Visitors','#c9a24e'],['searches','Searches','#4f7cac'],['saves','Saves','#1f7a52']])}</section>
         <section class="adm-panel"><header><h3>Needs verification</h3><button data-action="adm-tab" data-tab="listings" data-ver="no">View all ↗</button></header>${need.length?`<ul class="adm-todo">${need.map(h=>`<li><img src="${esc(h.image)}" alt=""><div><b>${esc(h.name)}</b><span>${esc(h.loanType)} · ${pct(h.assumableRate)} · ${usd(h.loanBalance)} balance</span></div><button class="adm-mini" data-action="adm-quick-verify" data-id="${h.id}">${ICON.check}Verify</button></li>`).join('')}</ul>`:'<p class="adm-empty">Every assumable listing has a verified loan.</p>'}</section></div>
       <div class="adm-row three"><section class="adm-panel"><header><h3>Top pages</h3></header>${bars(Object.entries(pages).sort((a,b)=>b[1]-a[1]))}</section><section class="adm-panel"><header><h3>Most viewed homes</h3></header>${bars(topHomes)}</section><section class="adm-panel"><header><h3>Inbox leads by source</h3><button data-action="adm-tab" data-tab="leads">Inbox ↗</button></header>${bars(Object.entries(src).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{const t=k.replace(/-/g,' ');return [t[0].toUpperCase()+t.slice(1),v];}))}</section></div>
@@ -3770,6 +3771,55 @@
     if(on){document.documentElement.classList.add('sos-app');const vp=document.querySelector('meta[name=viewport]');if(vp&&!/viewport-fit/.test(vp.content))vp.content+=', viewport-fit=cover';}
     return {on,standalone:sa,sent:false};})();
   const isPhone=()=>window.matchMedia?matchMedia('(max-width: 760px)').matches:innerWidth<=760;
+  /* ---------- Phone notifications (admins; Dec 22, 2026) ----------
+     The app registers /sw.js, asks permission when you tap Turn on notifications, and sends the phone's address to
+     the server (push.subscribe). iPhone allows this only in the app added to the Home Screen (iOS 16.4+). */
+  const PUSH={reg:null,sub:null,prefs:null,loaded:false,loading:false,dismissed:(()=>{try{return localStorage.getItem('sos-push-later')==='1';}catch{return false;}})()};
+  const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+  const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const PUSH_KINDS=[['feedback','Buyer answers on homes (Love it, Watch, Request a showing, Not for me)'],['leads','New website leads and inquiries'],['tasks','7 AM: tasks due today and overdue'],['showings','About an hour before each showing']];
+  async function pushReg(){if(!pushSupported())return null;if(PUSH.reg)return PUSH.reg;try{PUSH.reg=await navigator.serviceWorker.register('/sw.js',{scope:'/'});}catch(e){PUSH.reg=null;}return PUSH.reg;}
+  async function pushLoad(){if(PUSH.loading||PUSH.loaded)return;PUSH.loading=true;try{const r=await pushReg();PUSH.sub=r?await r.pushManager.getSubscription():null;
+      if(PUSH.sub){const s=await MockAPI.pushAction('push.status');const me=(s&&s.devices||[]).find(d=>d.endpoint===PUSH.sub.endpoint);
+        if(me)PUSH.prefs=me.prefs;else{const res=await MockAPI.pushAction('push.subscribe',{subscription:PUSH.sub.toJSON(),device:pushDevice()});PUSH.prefs={};if(res&&res.ok===false)PUSH.sub=null;}}}
+    catch(e){}PUSH.loading=false;PUSH.loaded=true;if(state.route==='admin'||state.route==='account')paint();}
+  const pushDevice=()=>{const ua=navigator.userAgent;return (/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':/Android/.test(ua)?'Android':/Mac/.test(ua)?'Mac':/Windows/.test(ua)?'Windows':'Browser')+(APP.standalone?' app':' browser');};
+  function pushCard(){
+    if(!pushSupported())return isIOS()&&!APP.standalone?`<p class="adm-muted">On iPhone, notifications work only in the <b>SOS Admin</b> app on your Home Screen. Open it from the home-screen icon and turn them on there.</p>`:`<p class="adm-muted">This browser can't show notifications. Use the SOS Admin app on your iPhone.</p>`;
+    if(window.Notification&&Notification.permission==='denied')return `<p class="adm-muted">Notifications are blocked for this app. On iPhone: <b>Settings → Notifications → ${document.documentElement.classList.contains('env-qa')?'SOS QA':'SOS Admin'} → Allow Notifications</b>, then come back here.</p>`;
+    if(!PUSH.loaded)return '<p class="adm-muted">Checking…</p>';
+    if(!PUSH.sub)return `<p>Get an alert on this phone when a buyer answers about a home, a new lead comes in, tasks are due, or a showing is coming up.</p><button type="button" class="studio-btn" data-action="push-on">Turn on notifications</button>`;
+    const p=PUSH.prefs||{};return `<p class="adm-muted">On for this ${esc(pushDevice())}. Choose what to get:</p>
+      <div class="push-prefs">${PUSH_KINDS.map(([k,l])=>`<label><input type="checkbox" data-push-pref="${k}" ${p[k]===false?'':'checked'}> ${esc(l)}</label>`).join('')}</div>
+      <div class="push-acts"><button type="button" class="adm-mini" data-action="push-test">Send a test</button><button type="button" class="adm-link" data-action="push-off">Turn off on this phone</button></div>`;}
+  function pushNudge(){if(!APP.on||PUSH.dismissed||!pushSupported()||(PUSH.loaded&&PUSH.sub))return '';if(window.Notification&&Notification.permission==='denied')return '';
+    return `<div class="tf-nudge push-nudge" role="note"><span class="tf-nudge-ico" aria-hidden="true">🔔</span><div><b>Turn on notifications?</b><p>Buyer answers, new leads, tasks due at 7 AM and showing reminders, on this phone.</p>
+      <div class="tf-nudge-acts"><button type="button" class="studio-btn" data-action="push-on">Turn on</button><button type="button" class="adm-link" data-action="push-later">Not now</button></div></div></div>`;}
+  const urlB64=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0));};
+  document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-action^="push-"]');if(!b)return;e.preventDefault();e.stopPropagation();pushDo(b.dataset.action,b);},true);
+  document.addEventListener('change',async e=>{const c=e.target.closest&&e.target.closest('[data-push-pref]');if(!c||!PUSH.sub)return;const prefs={};document.querySelectorAll('[data-push-pref]').forEach(x=>prefs[x.dataset.pushPref]=x.checked);PUSH.prefs=prefs;
+    const res=await MockAPI.pushAction('push.prefs',{endpoint:PUSH.sub.endpoint,prefs});feedback(res&&res.ok===false?res.error:'Saved.');});
+  async function pushDo(a,b){
+    if(a==='push-later'){PUSH.dismissed=true;try{localStorage.setItem('sos-push-later','1');}catch{}paint();return;}
+    if(a==='push-on'){const perm=Notification.requestPermission();b.disabled=true;
+      try{if((await perm)!=='granted'){feedback('Notifications were not allowed. You can allow them in iPhone Settings → Notifications.');b.disabled=false;paint();return;}
+        const r=await pushReg();if(!r)throw new Error('This browser could not start notifications.');await navigator.serviceWorker.ready;
+        const k=await MockAPI.pushAction('push.key');if(!k||!k.publicKey)throw new Error(k&&k.error||'The server did not answer.');
+        let sub=await r.pushManager.getSubscription();if(!sub)sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(k.publicKey)});
+        const res=await MockAPI.pushAction('push.subscribe',{subscription:sub.toJSON(),device:pushDevice()});if(res&&res.ok===false)throw new Error(res.error);
+        PUSH.sub=sub;PUSH.prefs={};PUSH.loaded=true;feedback('Notifications are on. Sending a test…');paint();await MockAPI.pushAction('push.test',{endpoint:sub.endpoint});
+      }catch(err){feedback(err.message||'Notifications could not be turned on.');b.disabled=false;}return;}
+    if(a==='push-test'){b.disabled=true;const res=await MockAPI.pushAction('push.test',{endpoint:PUSH.sub&&PUSH.sub.endpoint});b.disabled=false;feedback(res&&res.ok===false?res.error:'Test sent. It should arrive in a few seconds.');return;}
+    if(a==='push-off'){b.disabled=true;try{const ep=PUSH.sub&&PUSH.sub.endpoint;await PUSH.sub?.unsubscribe();await MockAPI.pushAction('push.unsubscribe',{endpoint:ep});}catch{}PUSH.sub=null;PUSH.prefs=null;feedback('Notifications are off on this phone.');paint();return;}}
+  /* Links from notifications: ?go=tasks | showings | lead:L-0012 (also sent by the app's background script when the app is already open). */
+  let goPending=(()=>{const m=/[?&]go=([^&#]+)/.exec(location.search);return m?decodeURIComponent(m[1]):'';})();
+  function goLink(go){if(!go)return;const u=MockAPI.currentUser&&MockAPI.currentUser();if(!u||u.role!=='admin'){goPending=go;return;}goPending='';
+    try{history.replaceState(null,'',location.pathname+location.search.replace(/[?&]go=[^&#]*/,'').replace(/^&/,'?')+location.hash);}catch{}
+    if(state.route!=='admin')open('admin');
+    setTimeout(()=>{const click=(k)=>{const x=document.createElement('button');Object.assign(x.dataset,k);x.hidden=true;(document.querySelector('.adm-side')||document.body).appendChild(x);x.click();x.remove();};
+      if(go.startsWith('lead:')){click({action:'adm-tab',tab:'leads'});setTimeout(()=>click({action:'crm-open',id:go.slice(5)}),300);}
+      else click({action:'adm-tab',tab:go==='showings'?'showings':go==='tasks'?'tasks':'overview'});},350);}
+  if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='sos-go'){const m=/[?&]go=([^&#]+)/.exec(e.data.url||'');if(m)goLink(decodeURIComponent(m[1]));}});
   /* Home-screen tags, added only for signed-in admins (visitors never get an install prompt for the admin app). */
   function appHead(){if(document.getElementById('appManifest'))return;const u=MockAPI.currentUser&&MockAPI.currentUser();if(!u||u.role!=='admin')return;
     const qa=document.documentElement.classList.contains('env-qa'),s=qa?'-qa':'',add=(tag,attrs)=>{const el=document.createElement(tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));document.head.appendChild(el);return el;};
@@ -4230,7 +4280,7 @@ if(e.type==='change'&&e.target.dataset.taskStatus){const task=MockAPI.getTasks()
   }
   function admTop(){const m=$('.adm-main');if(m)m.scrollTop=0;}
   function paint(){refMemo=null;const content=$('#studioContent');if(!content)return;
-    {const u=MockAPI.currentUser&&MockAPI.currentUser();if(u&&u.role==='admin'){appHead();if(APP.on&&!APP.sent&&state.route!=='admin'){APP.sent=true;setTimeout(()=>open('admin'),0);}else if(state.route==='admin')APP.sent=true;}}
+    {const u=MockAPI.currentUser&&MockAPI.currentUser();if(u&&u.role==='admin'){appHead();if(!PUSH.loaded&&(APP.on||state.route==='account'))setTimeout(pushLoad,0);if(goPending){const g=goPending;goPending='';setTimeout(()=>goLink(g),0);APP.sent=true;}if(APP.on&&!APP.sent&&state.route!=='admin'){APP.sent=true;setTimeout(()=>open('admin'),0);}else if(state.route==='admin')APP.sent=true;}}
     const keep=state.route==='admin'&&!!content.querySelector('.adm-side');
     const navTop=keep?(content.querySelector('.adm-side nav')?.scrollTop||0):0;
     const pageTop=keep?(root?.scrollTop||0):0;

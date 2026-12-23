@@ -16,6 +16,7 @@ import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
 import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction, vendorsMigrate } from './vendors.js';
+import { PUSH_SCHEMA, pushAction, runPushSchedule } from './push.js';
 import { SHOWINGS_SCHEMA, SHOWINGS_RESET_TABLES, showingsState, showingsAction, SHOWING_STAGES, OFFER_STATUSES } from './showings.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES, partnersMigrate } from './partners.js';
 import { importRows } from './importer.js';
@@ -88,6 +89,7 @@ const SCHEMA = [
   ...PARTNERS_SCHEMA,
   ...VENDORS_SCHEMA,
   ...SHOWINGS_SCHEMA,
+  ...PUSH_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -596,6 +598,8 @@ async function mutate(env, request, body) {
   if (vendorResult) return vendorResult;
   const showingResult = await showingsAction(env, { user, client, admin }, action, payload);
   if (showingResult) return showingResult;
+  const pushResult = await pushAction(env, { user, client, admin }, action, payload);
+  if (pushResult) return pushResult;
   const closedResult = await closedAction(env, { user, client, admin }, action, payload);
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
@@ -1022,6 +1026,8 @@ export default {
     const env = withSecrets(rawEnv);
     ctx.waitUntil((async () => {
       await ensure(env);
+      // Every 15 minutes: phone notifications only (showing reminders, the 7 AM task summary).
+      if (event.cron === '*/15 * * * *') { await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message)); return; }
       // Each job runs even if the other fails. The backup runs first, before the jobs change anything.
       await runBackups(env, recordErrors).catch(() => {});
       await runScheduled(env).catch(() => {});

@@ -1411,3 +1411,9 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
   .studio-overlay.is-admin [data-action="sh-export"]{display:none!important}
   .sh-tours header .adm-muted{display:none}
 }
+/* Phone notifications */
+.push-prefs{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px}
+.push-prefs label{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;line-height:1.35}
+.push-prefs input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:#0a1830}
+.push-acts{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.push-nudge{background:#eef3fc;border-color:#b9cdf0}

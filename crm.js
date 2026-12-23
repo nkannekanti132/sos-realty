@@ -1,5 +1,6 @@
 import { addColumn } from './db-columns.js';
 import { getDropdowns, listValue } from './dropdowns.js';
+import { notifyAdmins } from './push.js';
 /**
  * CRM for SOS Realty: lead records, activity log, tasks linked to leads,
  * site-activity tracking per lead and a simple engagement score.
@@ -506,6 +507,7 @@ export async function captureLead(env, payload, user, client) {
         .bind('N-' + crypto.randomUUID(), existing.id, 'status', `${isClient ? 'Repeat client' : 'Returning lead'} sent a new inquiry: stage changed from ${existing.status} to New${existing.archived ? ' and restored from the archive' : ''}.`, 'New', 'Website', now));
     }
     await env.DB.batch(stmts);
+    await notifyAdmins(env, 'leads', { title: `${reopened ? (existing.contact_type === 'Client' ? 'Repeat client' : 'Returning lead') : 'New inquiry'}: ${leadName(existing)}`, body: (body || 'Sent another inquiry.').slice(0, 160), url: `/?app=admin&go=lead:${existing.id}#studio/admin`, tag: 'lead-' + existing.id });
     return { id: existing.id, merged: true, reopened };
   }
   const id = await nextLeadId(env);
@@ -513,6 +515,7 @@ export async function captureLead(env, payload, user, client) {
   await env.DB.prepare('INSERT INTO leads (id, name, first_name, last_name, email, phone, intent, source, home, message, status, submitted_at, sample, lead_type, user_id, client_id, updated_at, tags, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
     .bind(id, joinName(np.first, np.last), np.first, np.last, email, text(payload.phone, 40), text(payload.intent, 30) || 'info', text(payload.source, 60), text(payload.home, 200) || '—', text(payload.message, 2000),
       'New', now, typeFromIntent(payload.intent), user ? user.id : null, client || null, now, '[]', '{}').run();
+  await notifyAdmins(env, 'leads', { title: `New lead: ${joinName(np.first, np.last) || email || 'Website visitor'}`, body: [text(payload.source, 60).replace(/-/g, ' '), text(payload.home, 200) !== '—' ? text(payload.home, 120) : '', text(payload.message, 120)].filter(Boolean).join(' · ') || 'From the website.', url: `/?app=admin&go=lead:${id}#studio/admin`, tag: 'lead-' + id, urgent: true });
   return { id, merged: false };
 }
 

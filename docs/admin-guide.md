@@ -110,6 +110,33 @@ flowchart LR
 ```
 - **Updates:** close the app (swipe it away) and open it again to load the latest version right away.
 
+#### Phone notifications
+
+Turn them on **inside the installed app** (iPhone allows notifications only for apps on the Home Screen, iOS 16.4 or later): tap **Turn on** on the Today screen, or go to **Account → Settings → Phone notifications**. Choose which ones you want, and use **Send a test** to check.
+
+| Notification | When | Tapping it opens |
+|---|---|---|
+| **Buyer answers** | A buyer marks a home Love it, Watch, Request a showing or Not for me, or leaves a note | That buyer's contact |
+| **New leads** | Someone sends a message or inquiry from the website, or a past contact writes again | The contact |
+| **Tasks due** | 7 AM Las Vegas time, if any tasks are due today or overdue | Tasks |
+| **Showing reminder** | About an hour before each scheduled showing | Showings |
+
+```mermaid
+sequenceDiagram
+  participant Site as Website / server
+  participant Push as Apple push service
+  participant Phone as SOS Admin on your iPhone
+  Site->>Site: Event (buyer answer, new lead,<br/>7 AM tasks, showing in 1 hour)
+  Site->>Push: Encrypted, signed message<br/>to each admin phone that wants it
+  Push->>Phone: Notification
+  Phone->>Site: Tap → opens the right screen
+```
+
+- Each phone is turned on separately. **Turn off on this phone** stops them there.
+- If you said *Don't Allow* by mistake: iPhone **Settings → Notifications → SOS Admin → Allow Notifications**.
+- QA and Production send separately. The QA app only gets QA's notifications.
+- The server checks for showings and the 7 AM summary every 15 minutes. Each alert is sent only once.
+
 ---
 
 ## 2. Your daily routine

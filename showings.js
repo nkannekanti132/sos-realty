@@ -9,6 +9,7 @@
  * reason), or Request a showing, plus a comment. Every change is written to the contact's history.
  */
 import { getDropdowns } from './dropdowns.js';
+import { notifyAdmins } from './push.js';
 
 export const SHOWING_STAGES = ['Suggested', 'Showing scheduled', 'Toured', 'Second showing', 'Watch list', 'Offer', 'Under contract', 'Closed', 'Rejected', 'Offer lost', 'Off market'];
 export const OFFER_STATUSES = ['Drafting', 'Submitted', 'Countered', 'Accepted', 'Rejected', 'Withdrawn'];
@@ -86,7 +87,7 @@ export async function showingsAction(env, ctx, action, payload) {
   if (action === 'showing.react') {
     if (!ctx.user || !ctx.user.email) return json({ ok: false, error: 'Sign in to answer.' }, 401);
     const id = text(payload.id, 20);
-    const row = await env.DB.prepare(`SELECT h.*, l.email AS lead_email FROM client_homes h JOIN leads l ON l.id = h.lead_id WHERE h.id = ?`).bind(id).first();
+    const row = await env.DB.prepare(`SELECT h.*, l.email AS lead_email, l.first_name AS lead_first, l.last_name AS lead_last, l.name AS lead_name FROM client_homes h JOIN leads l ON l.id = h.lead_id WHERE h.id = ?`).bind(id).first();
     if (!row || !row.shared || String(row.lead_email || '').toLowerCase() !== String(ctx.user.email).toLowerCase()) return json({ ok: false, error: 'That home is not on your list.' }, 404);
     const reaction = BUYER_REACTIONS.includes(payload.reaction) ? payload.reaction : (payload.reaction === '' ? '' : row.buyer_reaction || '');
     const reason = reaction === 'Pass' ? text(payload.reason, 60) : '';
@@ -96,6 +97,11 @@ export async function showingsAction(env, ctx, action, payload) {
         .bind(reaction || null, reason || null, comment || null, now, now, id),
       note(env, row.lead_id, `Buyer feedback on ${row.address} (${id}): ${{ Love: 'Loves it', Watch: 'Wants to watch it', Pass: 'Not for them', Tour: 'Asked for a showing', '': 'Cleared their answer' }[reaction]}${reason ? ' — ' + reason : ''}${comment ? '. “' + comment + '”' : ''}`, ctx.user.name || 'Buyer', now)
     ]);
+    if (reaction || comment) await notifyAdmins(env, 'feedback', {
+      title: `${[row.lead_first, row.lead_last].filter(Boolean).join(' ') || row.lead_name || ctx.user.name || 'Buyer'}: ${{ Love: '♥ loves it', Watch: '👁 watching', Pass: '✕ not for them', Tour: '📅 wants a showing', '': 'left a note' }[reaction]}`,
+      body: `${row.address}${reason ? ' — ' + reason : ''}${comment ? ' · “' + comment.slice(0, 100) + '”' : ''}`,
+      url: `/?app=admin&go=lead:${row.lead_id}#studio/admin`, tag: 'fb-' + id, urgent: reaction === 'Tour'
+    });
     return json({ ok: true });
   }
 

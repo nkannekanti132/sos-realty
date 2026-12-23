@@ -320,6 +320,7 @@
     async saveShowing(row){if(!remote.on)return offline;const res=await mutate('showing.save',row);await pull();return res;},
     async deleteShowing(id){if(!remote.on)return offline;const res=await mutate('showing.delete',{id});await pull();return res;},
     async showingsSeen(leadId){if(!remote.on)return offline;(remote.showings||[]).forEach(h=>{if(h.leadId===leadId)h.buyerNew=false;});return mutate('showing.seen',{leadId});},
+    async pushAction(action,payload){if(!remote.on)return offline;return mutate(action,payload||{});},
     async reactShowing(id,reaction,reason,comment){if(!remote.on)return offline;const res=await mutate('showing.react',{id,reaction,reason,comment});await pull();return res;},
     getVendors(kind){const all=remote.on&&remote.session?.role==='admin'?(remote.vendors||[]):[];return kind?all.filter(v=>v.kind===kind):all;},
     async saveVendor(row){if(!remote.on)return offline;const res=await mutate('vendor.save',row);await pull();return res;},
