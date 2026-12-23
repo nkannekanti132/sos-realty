@@ -28,7 +28,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
-import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmi } from './quick-moveins.js';
+import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
 import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
@@ -1031,13 +1031,16 @@ export default {
     ctx.waitUntil((async () => {
       await ensure(env);
       // Every 15 minutes: phone notifications only (showing reminders, the 7 AM task summary).
-      if (event.cron === '*/15 * * * *') { await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message)); return; }
+      if (event.cron === '*/15 * * * *') {
+        await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
+        await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 3 builders per run
+        return;
+      }
       // Each job runs even if the other fails. The backup runs first, before the jobs change anything.
       await runBackups(env, recordErrors).catch(() => {});
       await runScheduled(env).catch(() => {});
       await runGreetings(env).catch(() => {});
       await runBuilderRates(env).catch(() => {});
-      await runQmi(env).catch(() => {});
     })());
   },
   async fetch(request, rawEnv) {

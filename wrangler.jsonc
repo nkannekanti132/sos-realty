@@ -32,6 +32,7 @@
   ],
   // Cloudflare Workers AI: reads listing remarks for the turnkey rentals scan (see rentals.js).
   "ai": { "binding": "AI" },
+  "browser": { "binding": "BROWSER" },
   "d1_databases": [
     {
       "binding": "DB",
@@ -87,6 +88,7 @@
         }
       ],
       "ai": { "binding": "AI" },
+      "browser": { "binding": "BROWSER" },
       // QA has its own database, never the production one. It is bound by name: the first QA deploy
       // uses the D1 database called "sos-realty-qa", or creates it if it does not exist yet.
       // Once it exists, add its "database_id" here so later deploys do not depend on that lookup.

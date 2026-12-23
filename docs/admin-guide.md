@@ -428,7 +428,9 @@ flowchart TD
 **Review → Builder Quick Move-in Homes** (admins only) lists the new homes Las Vegas builders have built or are building now, in one place:
 
 - **From the MLS:** every new-construction home for sale in the listing cache (marked New Construction, Under Construction or To Be Built), with the builder and plan from the MLS. These update with each feed pull.
-- **From builder websites:** **Scan builder websites** reads each builder's Las Vegas page, opens up to 8 quick move-in / move-in ready pages linked from it, and AI lists the homes. The scan also runs every morning (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**).
+- **From builder websites:** the site reads each builder's Las Vegas page, opens up to 8 quick move-in / move-in ready pages linked from it, and AI lists the homes. Pages that load their homes with JavaScript (Lennar, Pulte, KB and most big builders) are opened in **Cloudflare's browser** first, up to 5 pages per builder.
+- **When it runs:** 3 builders every 15 minutes, so every builder is read about once a day (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**). **Scan builder websites** puts all of them in line now (done in about an hour and a half); **Scan** next to one builder under **Builder websites** reads that builder right away.
+- **Cost:** the browser is part of the Workers Paid plan: 10 browser hours a month are included; the daily scan uses a few hours a month.
 - A home on both shows **once**, with its MLS number and a **Builder page** link. A builder-site home that a later scan no longer finds becomes **Gone** (tick **Include gone** to see them).
 - Many builder sites load their homes with JavaScript or block automated visits. For those, open the builder's page in your browser, select all, copy, and use **Paste page text**. Or click **+ Add home**.
 - Filter by builder (click a builder chip), city, beds, price, source and **Move-in ready only**. Switch between **Cards** and **Table**, **Copy list** to text a client, or **Export CSV**.
@@ -438,8 +440,10 @@ flowchart TD
 flowchart LR
   MLS[MLS feed pull] --> CACHE[Listing cache]
   CACHE -->|New construction, for sale| LIST[Builder Quick Move-in Homes]
-  SCAN[Scan builder websites<br/>daily or by hand] --> PAGES[Builder Las Vegas page<br/>+ up to 8 quick move-in pages]
-  PAGES --> AI[AI lists the homes]
+  SCAN[3 builders every 15 min<br/>or Scan by hand] --> PAGES[Builder Las Vegas page<br/>+ up to 8 quick move-in pages]
+  PAGES -->|Prices in the page| AI[AI lists the homes]
+  PAGES -->|No prices: homes load with JavaScript| BR[Cloudflare browser<br/>opens the page]
+  BR --> AI
   PASTE[Paste page text] --> AI
   ADD[+ Add home] --> SITE
   AI --> SITE[Builder-site homes]

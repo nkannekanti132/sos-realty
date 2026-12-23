@@ -103,7 +103,7 @@ export const FLAGS = [
     info: 'The Workers AI model that reads builder pages. If it fails, the site tries its standard models.' },
   // Admin → Review → Builder Quick Move-in Homes.
   { key: 'qmi_daily', group: 'Builder Quick Move-in Homes', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
-    info: 'Yes = every morning the site reads each builder’s Las Vegas pages and updates the quick move-in homes (new ones added, sold ones marked Gone). It uses the same AI model as Builder Rate Offers. MLS new-construction homes are always shown.' },
+    info: 'Yes = about once a day the site reads each builder’s Las Vegas pages (3 builders every 15 minutes, opening pages that need it in Cloudflare’s browser) and updates the quick move-in homes: new ones added, sold ones marked Gone. It uses the same AI model as Builder Rate Offers. MLS new-construction homes are always shown.' },
   // Admin → Price Changes.
   { key: 'relist_days', group: 'Price Changes', name: 'Relisted: look back', type: 'number', def: '180', min: 7, max: 730, step: 1, unit: 'days',
     info: 'An active listing is shown as Relisted when the same address was Withdrawn, Canceled or Expired within this many days before it came back on the market. Its price change is then measured from the earlier listing.' },
