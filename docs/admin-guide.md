@@ -43,6 +43,8 @@ mindmap
       Attorneys
       Other Referral Sources
     Settings
+      Phone Notifications
+      Admin Guide
       Greetings
       Today's Rates
       Website Menu
@@ -112,7 +114,7 @@ flowchart LR
 
 #### Phone notifications
 
-Turn them on **inside the installed app** (iPhone allows notifications only for apps on the Home Screen, iOS 16.4 or later): tap **Turn on** on the Today screen, or go to **Account → Settings → Phone notifications**. Choose which ones you want, and use **Send a test** to check.
+Turn them on **inside the installed app** (iPhone allows notifications only for apps on the Home Screen, iOS 16.4 or later): tap **Turn on** on the Today screen, or open **More → Settings → Phone Notifications** (also under **Account → Account settings**). Choose which ones you want, and use **Send a test** to check.
 
 | Notification | When | Tapping it opens |
 |---|---|---|
@@ -335,7 +337,7 @@ flowchart TD
   DUE & CAT & PRI & ST & OW --> DRAG[Drag a card to another column<br/>to change it]
 ```
 
-- **Count boxes** (Open, Overdue, Due today, by status, No due date, No category, No owner): clicking one **resets the filter drop-downs** and shows that list. Overdue is red.
+- **Count boxes** (Open, Overdue, Due today, Due tomorrow, by status, No due date, No category, No owner): clicking one **resets the filter drop-downs** and shows that list. Overdue is red.
 - **Priority 1/2 due today** boxes appear on the Tasks page and on the Overview.
 - Every change is recorded in the task's **history**. Deleted tasks go to **Recently deleted**, where they can be restored.
 - **Settings → Validation Errors** lists open tasks that break a rule (for example, no owner or no due date).
