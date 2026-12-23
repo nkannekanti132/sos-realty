@@ -254,9 +254,9 @@ export async function scanAllQmi(env, who = 'Daily scan', onlyId = '') {
   return results;
 }
 
-/* Every 15 minutes: scan up to 3 builders that were queued (Scan builder websites) or, when Scan daily is Yes,
+/* Every 15 minutes: scan up to 2 builders that were queued (Scan builder websites) or, when Scan daily is Yes,
    not scanned in the last 20 hours. So the whole list is read about once a day, a few builders at a time. */
-export async function runQmiTick(env, per = 3) {
+export async function runQmiTick(env, per = 2) {
   await qmiSeed(env).catch(() => {});
   const flags = await readFlags(env), daily = flags.qmi_daily === 'Yes', since = new Date(Date.now() - 20 * 3600e3).toISOString();
   const due = (await env.DB.prepare(`SELECT * FROM qmi_sources WHERE active = 1 AND COALESCE(url, '') <> '' AND (queued = 1 OR (? = 1 AND (last_scan_at IS NULL OR last_scan_at < ?)))

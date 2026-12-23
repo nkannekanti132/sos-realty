@@ -429,7 +429,7 @@ flowchart TD
 
 - **From the MLS:** every new-construction home for sale in the listing cache (marked New Construction, Under Construction or To Be Built), with the builder and plan from the MLS. These update with each feed pull.
 - **From builder websites:** the site reads each builder's Las Vegas page, opens up to 8 quick move-in / move-in ready pages linked from it, and AI lists the homes. Pages that load their homes with JavaScript (Lennar, Pulte, KB and most big builders) are opened in **Cloudflare's browser** first, up to 5 pages per builder.
-- **When it runs:** 3 builders every 15 minutes, so every builder is read about once a day (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**). **Scan builder websites** puts all of them in line now (done in about an hour and a half); **Scan** next to one builder under **Builder websites** reads that builder right away.
+- **When it runs:** 2 builders every 15 minutes, so every builder is read about once a day (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**). **Scan builder websites** puts all of them in line now (done in about 2 hours); **Scan** next to one builder under **Builder websites** reads that builder right away.
 - **Cost:** the browser is part of the Workers Paid plan: 10 browser hours a month are included; the daily scan uses a few hours a month.
 - A home on both shows **once**, with its MLS number and a **Builder page** link. A builder-site home that a later scan no longer finds becomes **Gone** (tick **Include gone** to see them).
 - Many builder sites load their homes with JavaScript or block automated visits. For those, open the builder's page in your browser, select all, copy, and use **Paste page text**. Or click **+ Add home**.
@@ -440,7 +440,7 @@ flowchart TD
 flowchart LR
   MLS[MLS feed pull] --> CACHE[Listing cache]
   CACHE -->|New construction, for sale| LIST[Builder Quick Move-in Homes]
-  SCAN[3 builders every 15 min<br/>or Scan by hand] --> PAGES[Builder Las Vegas page<br/>+ up to 8 quick move-in pages]
+  SCAN[2 builders every 15 min<br/>or Scan by hand] --> PAGES[Builder Las Vegas page<br/>+ up to 8 quick move-in pages]
   PAGES -->|Prices in the page| AI[AI lists the homes]
   PAGES -->|No prices: homes load with JavaScript| BR[Cloudflare browser<br/>opens the page]
   BR --> AI

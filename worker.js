@@ -1033,7 +1033,7 @@ export default {
       // Every 15 minutes: phone notifications only (showing reminders, the 7 AM task summary).
       if (event.cron === '*/15 * * * *') {
         await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
-        await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 3 builders per run
+        await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 2 builders per run
         return;
       }
       // Each job runs even if the other fails. The backup runs first, before the jobs change anything.
