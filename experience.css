@@ -1366,3 +1366,48 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
   .tm-due{display:inline-flex;gap:4px;align-items:baseline}
   .tm-due br{display:none}
 }
+/* ---------- Phone: Contacts and Showings (Dec 22, 2026) ---------- */
+.phone-only{display:none}
+.sh-stop-acts{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px 68px}
+.sh-stop-acts .adm-mini{font-size:12.5px;padding:5px 10px}
+.sh-buyer-name{align-self:flex-start;font-size:13px;font-weight:700}
+@media(max-width:760px){
+  .phone-only{display:inline-flex}
+  #admLeadFilters,#admShFilters{display:grid!important;grid-template-columns:1fr auto;align-items:center}
+  #admLeadFilters .adm-search,#admShFilters .adm-search{grid-column:1}
+  #admLeadFilters:not(.tm-fopen) select,#admShFilters:not(.tm-fopen) select{display:none!important}
+  #admLeadFilters.tm-fopen select,#admShFilters.tm-fopen select{grid-column:1/-1}
+  #admLeadFilters .crm-star-filter{grid-column:2;grid-row:2}
+  .adm-main:has(.crm-lead-head) .crm-nav,.adm-main:has(.crm-lead-head) .crm-top-actions,.studio-overlay.is-admin [data-w-act="edit"]{display:none!important}
+  .studio-overlay.is-admin .crm-insights,.studio-overlay.is-admin .adm-main:has(.cm-list) .adm-foot{display:none}
+  .cm-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .cm-card{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #e7dfcc;border-radius:12px;background:#fff}
+  .cm-main{flex:1;min-width:0;display:flex;gap:10px;align-items:center;border:0;background:none;padding:0;text-align:left;font:inherit;color:#0a1830;cursor:pointer}
+  .cm-av{flex:none;width:42px;height:42px;border-radius:50%;background:#0a1830;color:#e7c77a;font:700 15px 'DM Sans',sans-serif;display:grid;place-items:center}
+  .cm-txt{min-width:0;display:flex;flex-direction:column;gap:3px}
+  .cm-txt b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cm-star{font-style:normal;color:#c9a24e}
+  .cm-txt small{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:#4b5563}
+  .cm-sub .late{color:#c03636;font-weight:700}
+  .cm-heat{font-weight:600}.cm-heat.h-hot{color:#c03636}.cm-heat.h-warm{color:#b45309}.cm-heat.h-cold{color:#6b7280}
+  .cm-acts{display:flex;gap:4px;flex:none}
+  .cm-acts a{width:38px;height:38px;display:grid;place-items:center;border:1px solid #e7dfcc;border-radius:50%;text-decoration:none;font-size:17px;background:#fffdf8}
+  .cm-more{margin-top:10px}
+  .crm-lead-btns{flex-wrap:wrap;gap:6px}
+  .sh-phone .sh-card{grid-template-columns:1fr}
+  .sh-phone .sh-photo{width:100%;height:150px}
+  .sh-stop-acts{margin-left:0}
+  .sh-day-acts{margin-left:0;width:100%}
+  .sh-day ol{padding-left:18px}
+  .sh-grid{grid-template-columns:1fr 1fr!important}
+  .sh-grid .wide,.sh-grid .sh-share{grid-column:1/-1}
+  .sh-panel .sh-card{grid-template-columns:1fr}.sh-panel .sh-photo{width:100%;height:140px}
+  .sh-head-acts{margin-left:0;width:100%}
+}
+@media(max-width:760px){
+  #admLeadFilters{grid-template-columns:1fr auto auto!important}
+  #admLeadFilters .crm-star-filter{grid-column:3!important;grid-row:1!important}
+  #admLeadFilters.tm-fopen select{grid-column:1/-1}
+  .studio-overlay.is-admin [data-action="sh-export"]{display:none!important}
+  .sh-tours header .adm-muted{display:none}
+}

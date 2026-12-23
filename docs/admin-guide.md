@@ -94,6 +94,20 @@ flowchart TD
 - **QA** installs the same way from qa.cherishhomesrealty.com as a separate **SOS QA** app (orange band on the icon), so you can try changes before they reach production.
 - **On a phone** (in the app or in Safari), the side menu becomes a **bottom tab bar**: **Today** (Overview), **Tasks**, **Contacts**, **Showings** and **More** (the full menu).
 - **Tasks on a phone** are cards grouped by when they're due (Overdue · Today · Tomorrow · Rest of this week…). Tap the **circle** to mark a task done, tap the task to open it, and tap **+** to add one. **Filters** opens the filter drop-downs.
+- **Contacts on a phone** are cards: stage, score, next follow-up (red when overdue), open tasks and upcoming showings, with **📞 call, 💬 text and ✉️ email** buttons. Tap a card to open the contact, which has **Log note** and **+ Task** next to Email / Call / Text.
+- **Showings on a phone**: today's **tour** comes first. Each stop has **✓ Toured, 👁 Watch, ✕ Reject** (asks for the reason) and **Directions**, plus **Route in Google Maps** for the whole day. Below that, every home is a card with its buyer.
+
+```mermaid
+flowchart LR
+  T[Showings tab] --> D[Tour day: stops in time order]
+  D --> R[Route in Google Maps]
+  D --> S1[Stop: Directions]
+  S1 --> A{After the showing}
+  A -->|✓ Toured| X[Stage → Toured]
+  A -->|👁 Watch| W[Stage → Watch list]
+  A -->|✕ Reject| J[Pick a reason → Rejected]
+  X & W & J --> H[Written to the buyer's history]
+```
 - **Updates:** close the app (swipe it away) and open it again to load the latest version right away.
 
 ---
