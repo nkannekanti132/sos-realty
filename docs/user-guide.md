@@ -176,6 +176,31 @@ flowchart LR
   I & D --> E([New matches arrive by email])
 ```
 
+### Homes Janardhan picked for you
+
+When you're touring homes with Janardhan, the homes he picks for you appear at the top of **Saved homes**. Sign in with the same email you gave Janardhan to see them. For each home you can answer:
+
+| Button | What it tells Janardhan |
+|---|---|
+| **♥ Love it** | This one's a favorite |
+| **👁 Watch** | Keep an eye on it (price changes, still available) |
+| **📅 Request a showing** | You'd like to see it; he'll reach out to set a time |
+| **✕ Not for me** | You're passing; pick a reason (price, location, layout…) |
+
+You can also **add a note** to any home. Janardhan sees your answers right away. A scheduled showing shows its day and time on the card.
+
+```mermaid
+flowchart LR
+  J[Janardhan adds homes<br/>to your list] --> S[Saved homes →<br/>Homes picked for you]
+  S --> A{Your answer}
+  A -->|♥ Love it| L[Top of his list]
+  A -->|👁 Watch| W[Watch list]
+  A -->|📅 Request a showing| T[He schedules it]
+  A -->|✕ Not for me + reason| P[Moved to Passed]
+  T --> V[Showing day & time<br/>appear on the card]
+  V --> O[Tour → offer → under contract]
+```
+
 ---
 
 ## 8. Contacting Janardhan

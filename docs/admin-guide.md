@@ -18,6 +18,7 @@ mindmap
       Dashboard
       Contacts
       Pipeline
+      Showings
       Referral Sources
       Refi Opportunities
     Review
@@ -152,7 +153,83 @@ Take a backup (Settings → Backups → **Backup now**) before a large merge.
 
 ---
 
-## 4. Referral sources
+## 4. Homes & showings (buyers)
+
+Every contact has a **Homes & showings** list (IDs **SH-0001…**) for the homes you show them, especially contacts in **Touring**.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Suggested: + Add home / + Buyer's list
+  Suggested --> ShowingScheduled: date & time set
+  ShowingScheduled --> Toured
+  Toured --> SecondShowing: wants another look
+  SecondShowing --> Toured
+  Toured --> WatchList
+  WatchList --> Offer
+  Toured --> Offer
+  Offer --> UnderContract: offer status Accepted
+  Offer --> OfferLost: Rejected / Withdrawn
+  UnderContract --> Closed
+  Suggested --> Rejected: with a reason
+  Toured --> Rejected
+  WatchList --> Rejected
+  Suggested --> OffMarket
+  state "Showing scheduled" as ShowingScheduled
+  state "Second showing" as SecondShowing
+  state "Watch list" as WatchList
+  state "Under contract" as UnderContract
+  state "Offer lost" as OfferLost
+  state "Off market" as OffMarket
+```
+
+**Adding homes**
+- On the contact: **Homes & showings → + Add home**, type the **MLS #** and click **Look up** (fills address, price, beds, baths, sq ft and photo from the feed), or type the details.
+- From any listing on the site: **+ Buyer's list** (admins only) → pick the buyer (Touring contacts are listed first) → stage and showing time.
+- The same home can't be added twice to one buyer.
+
+**Working the list**
+- Change the **stage** from the drop-down, or use the quick links (Toured, Watch, 2nd showing, Offer, Reject).
+- **Reject** asks for a reason (Price, Location, Layout, Condition, Size, HOA, Schools, Lot / yard, Noise / traffic, Sold to someone else, Other; edit under **Dropdowns → Showings**).
+- **Offer**: amount, date and status (Drafting, Submitted, Countered, Accepted, Rejected, Withdrawn). *Accepted* moves the home to **Under contract**; *Rejected/Withdrawn* moves it to **Offer lost**.
+- **★ rating** and **Your notes** are private: the buyer never sees them.
+- Untick **Show this home to the buyer** to keep a home off their list.
+- Every add, stage change, showing time and offer is written to the contact's **history**.
+- Prices: when the price changes after you add a home, the card shows **↓ / ↑** and the difference.
+
+**What the buyer sees and does**
+
+```mermaid
+sequenceDiagram
+  actor A as You (admin)
+  participant Site
+  actor B as Buyer
+  A->>Site: Add homes, schedule showings
+  B->>Site: Signs in with the contact's email
+  Site->>B: Saved homes → Homes Janardhan picked for you
+  B->>Site: Love it / Watch / Request a showing / Not for me + reason, note
+  Site->>A: Red "new from the buyer" badge on the contact,<br/>New buyer feedback on Showings, note in history
+  A->>Site: Schedule, reject, offer…
+```
+
+The buyer only sees homes marked *Show to the buyer*, with the stage, price, details and showing time. Never your notes, rating or offer amounts.
+
+### CRM → Showings
+
+```mermaid
+flowchart TD
+  P[CRM → Showings] --> K[Boxes: upcoming · this week · toured 30 days · watch list ·<br/>offers out · under contract · new buyer feedback · buyers asking for a showing]
+  P --> TD[Tour days: each day and buyer, stops in time order]
+  TD --> R[Route in Google Maps<br/>all stops, in order]
+  TD --> C[Copy itinerary<br/>paste into a text or email to the buyer]
+  P --> T[Table of every home:<br/>filter by when, stage, buyer · Export CSV]
+  T --> O[Click the ID → opens the buyer's contact at that home]
+```
+
+From a contact, **Plan tour day** opens Showings filtered to that buyer.
+
+---
+
+## 5. Referral sources
 
 **Referred by** on a contact links to whoever sent them:
 
@@ -180,7 +257,7 @@ flowchart LR
 
 ---
 
-## 5. Tasks
+## 6. Tasks
 
 ```mermaid
 flowchart TD
@@ -203,7 +280,7 @@ flowchart TD
 
 ---
 
-## 6. Closings, payments and loans
+## 7. Closings, payments and loans
 
 ```mermaid
 erDiagram
@@ -242,7 +319,7 @@ flowchart TD
 
 ---
 
-## 7. Refi Opportunities and Today's Rates
+## 8. Refi Opportunities and Today's Rates
 
 ```mermaid
 flowchart LR
@@ -256,7 +333,7 @@ flowchart LR
 
 ---
 
-## 8. Listings, assumable loans and the MLS feed
+## 9. Listings, assumable loans and the MLS feed
 
 Every day at **6 AM Pacific** (and whenever you click **Scan listings now**), the site reads the MLS (Trestle) feed:
 
@@ -282,7 +359,7 @@ flowchart TD
 
 ---
 
-## 9. Vendors
+## 10. Vendors
 
 All vendor lists use the same layout and fields:
 
@@ -296,7 +373,7 @@ All vendor lists use the same layout and fields:
 
 ---
 
-## 10. Settings
+## 11. Settings
 
 | Page | What it does |
 |---|---|
@@ -329,7 +406,7 @@ Sign-in sessions and the Gmail connection are not included in backups. They come
 
 ---
 
-## 11. Security
+## 12. Security
 
 ```mermaid
 flowchart TD
@@ -347,7 +424,7 @@ flowchart TD
 
 ---
 
-## 12. QA, production and releases
+## 13. QA, production and releases
 
 ```mermaid
 flowchart LR
@@ -370,4 +447,4 @@ flowchart LR
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
-*Last updated: December 22, 2026.*
+*Last updated: December 22, 2026 (Homes & showings added).*

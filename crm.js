@@ -52,7 +52,7 @@ export async function nextLeadId(env) {
 }
 
 /* Tables that store a lead's ID, so renumbering keeps every link. */
-const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['leads', 'spouse_id'], ['leads', 'referred_by_ref']];
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['client_homes', 'lead_id'], ['leads', 'spouse_id'], ['leads', 'referred_by_ref']];
 
 /* Same person by name: the first word of the first name and the last word of the last name, lower case,
    letters only ("Purushotham Reddy | Yadavalli" and "Purushotham | Yadavalli" match). */
@@ -799,6 +799,7 @@ export async function crmAction(env, ctx, action, payload) {
     await env.DB.prepare('UPDATE leads SET spouse_id = NULL WHERE spouse_id = ?').bind(id).run();
     await env.DB.prepare('DELETE FROM lead_links WHERE a = ? OR b = ?').bind(id, id).run();
     await env.DB.prepare('UPDATE leads SET referred_by_ref = NULL WHERE referred_by_ref = ?').bind(id).run();
+    await env.DB.prepare('DELETE FROM client_homes WHERE lead_id = ?').bind(id).run().catch(() => null);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM lead_notes WHERE lead_id = ?').bind(id),
       env.DB.prepare('UPDATE tasks SET lead_id = NULL WHERE lead_id = ?').bind(id),

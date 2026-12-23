@@ -1268,3 +1268,25 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .guide-diagram:not([data-processed]){color:transparent;min-height:80px}
 @media (max-width:900px){.guide-layout{grid-template-columns:1fr}.guide-toc{position:static;max-height:none}}
 @media print{body.guide-printing *{visibility:hidden}body.guide-printing .guide-body,body.guide-printing .guide-body *{visibility:visible}body.guide-printing .guide-body{position:absolute;left:0;top:0;width:100%}body.guide-printing .guide-diagram{break-inside:avoid}}
+
+/* ---------- Buyer: Homes Janardhan picked for you (Saved homes) ---------- */
+.bh-box{margin:8px 0 28px}
+.bh-sub{color:#6b7280;font-size:14px}
+.bh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:12px}
+.bh-card{display:flex;flex-direction:column;border:1px solid #e7dfcc;border-radius:14px;overflow:hidden;background:#fff}
+.bh-card.r-love{border-color:#f1a7bd}.bh-card.r-pass{opacity:.75}
+.bh-photo{height:170px;background:#f1ede4;display:flex;align-items:center;justify-content:center;font-size:40px}
+.bh-photo img{width:100%;height:100%;object-fit:cover}
+.bh-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px}
+.bh-stage{align-self:flex-start;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#80621a;background:#fbf6ea;padding:2px 8px;border-radius:999px}
+.bh-body h3{margin:0;font-size:16px}.bh-addr{font:inherit;font-weight:700;border:0;background:none;padding:0;text-align:left;cursor:pointer;color:#0a1830}.bh-addr:hover{text-decoration:underline}
+.bh-facts{margin:0;font-size:14px;color:#374151}.bh-when{margin:0;font-weight:700;color:#9a5a00}
+.bh-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.bh-acts button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid #d9cfb8;border-radius:999px;background:#fff;cursor:pointer}
+.bh-acts button.on{background:#0a1830;color:#fff;border-color:#0a1830}
+.bh-note{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.bh-note label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:#4b5563}
+.bh-note select,.bh-note textarea{font:inherit;font-size:14px;padding:7px;border:1px solid #d9cfb8;border-radius:8px}
+.bh-note .studio-btn{align-self:flex-start}
+.bh-add-note{align-self:flex-start;font:inherit;font-size:13px;border:0;background:none;color:#9a6b00;cursor:pointer;padding:0}
+.bh-off{margin-top:14px}.bh-off summary{cursor:pointer;font-weight:600;color:#4b5563}

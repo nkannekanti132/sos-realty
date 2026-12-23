@@ -16,6 +16,7 @@ import { audit as auditLog } from './assumable-automation.js';
 import { isTestAccountKey, testAccountAction, testAccountEmails } from './test-accounts.js';
 import { CLOSED_SCHEMA, CLOSED_RESET_TABLES, closedState, closedAction, closedMigrate } from './closed.js';
 import { VENDORS_SCHEMA, VENDORS_RESET_TABLES, vendorsState, vendorsAction, vendorsMigrate } from './vendors.js';
+import { SHOWINGS_SCHEMA, SHOWINGS_RESET_TABLES, showingsState, showingsAction, SHOWING_STAGES, OFFER_STATUSES } from './showings.js';
 import { PARTNERS_SCHEMA, PARTNERS_RESET_TABLES, partnersState, partnersAction, PARTNER_STATES, LISTREPORTS_CHOICES, partnersMigrate } from './partners.js';
 import { importRows } from './importer.js';
 import { INVESTOR_SCHEMA, INVESTOR_RESET_TABLES, investorAccess, investorTeasers, investorAction, investorAdminState } from './investor.js';
@@ -86,6 +87,7 @@ const SCHEMA = [
   ...AUTH_SCHEMA,
   ...PARTNERS_SCHEMA,
   ...VENDORS_SCHEMA,
+  ...SHOWINGS_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -281,6 +283,7 @@ async function readState(env, request) {
   const closedHomes = await closedState(env, isAdmin);
   const realtorPartners = await partnersState(env, isAdmin);
   const vendors = await vendorsState(env, isAdmin).catch(() => []);
+  const showings = await showingsState(env, isAdmin, user).catch(() => []);
   const closedLoans = await closedLoansState(env, isAdmin);
   const lostLoans = await lostLoansState(env, isAdmin);
   const refi = await refiState(env, isAdmin).catch(() => null);
@@ -355,7 +358,7 @@ async function readState(env, request) {
     crm: crm.crm,
     builderDeals: deals.deals,
     closedHomes,
-    realtorPartners, vendors, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
+    realtorPartners, vendors, showings, showingChoices: { stages: SHOWING_STAGES, offers: OFFER_STATUSES }, partnerChoices: { states: PARTNER_STATES, listReports: LISTREPORTS_CHOICES },
     closedLoans,
     lostLoans,
     refi,
@@ -591,6 +594,8 @@ async function mutate(env, request, body) {
   if (partnerResult) return partnerResult;
   const vendorResult = await vendorsAction(env, { user, client, admin }, action, payload);
   if (vendorResult) return vendorResult;
+  const showingResult = await showingsAction(env, { user, client, admin }, action, payload);
+  if (showingResult) return showingResult;
   const closedResult = await closedAction(env, { user, client, admin }, action, payload);
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
@@ -980,7 +985,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
