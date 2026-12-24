@@ -2631,11 +2631,26 @@
   const shStars=h=>`<span class="sh-stars" role="group" aria-label="Your rating">${[1,2,3,4,5].map(n=>`<button type="button" data-action="sh-rate" data-id="${esc(h.id)}" data-n="${n}" class="${(h.rating||0)>=n?'on':''}" title="Rate ${n} of 5" aria-label="${n} star${n===1?'':'s'}">★</button>`).join('')}</span>`;
   const shBuyerBadge=h=>{const b=SH_BUYER[h.buyerReaction];if(!b)return '';return `<span class="sh-buyer ${b[2]} ${h.buyerNew?'is-new':''}" title="${esc((h.buyerReason?h.buyerReason+'. ':'')+(h.buyerComment||''))}">${b[0]} Buyer: ${esc(b[1])}${h.buyerReason?' — '+esc(h.buyerReason):''}</span>${h.buyerComment?`<small class="sh-buyer-c">“${esc(h.buyerComment)}”</small>`:''}`;};
   const shStageSel=h=>`<select class="sh-stage ${SH_CLASS(h.stage)}" data-sh-stage="${esc(h.id)}" aria-label="Stage for ${esc(h.address)}">${MockAPI.showingChoices().stages.map(s=>`<option ${s===h.stage?'selected':''}>${s}</option>`).join('')}</select>`;
+  /* Address search on Add home (Dec 24, 2026): as you type, homes whose address has those words (listing cache first,
+     then the live MLS, any status); pick one to fill the form. */
+  const SHADDR={timer:0,seq:0,hits:[]};
+  const shAddrClose=f=>{const l=f&&f.querySelector('.sh-addr-list');if(l){l.hidden=true;l.innerHTML='';}};
+  async function shAddrSearch(inp,now){const f=inp.closest('form'),list=f&&f.querySelector('.sh-addr-list');if(!list)return;const q=String(inp.value||'').trim();clearTimeout(SHADDR.timer);
+    if(q.replace(/\s/g,'').length<3){shAddrClose(f);return;}
+    const run=async()=>{const my=++SHADDR.seq;list.hidden=false;list.innerHTML='<p class="sh-addr-msg">Searching…</p>';let homes=[];
+      try{const data=await fetch('/api/listings?'+new URLSearchParams({address:q,top:'8'})).then(r=>r.json());homes=data&&data.live?DataPorts.homesFrom(data.properties,data.media,data.openHouses):[];}catch{}
+      if(my!==SHADDR.seq)return;SHADDR.hits=homes.slice(0,8);
+      list.innerHTML=SHADDR.hits.length?SHADDR.hits.map((h,i)=>`<button type="button" class="sh-addr-hit" role="option" data-action="sh-addr-pick" data-i="${i}"><b>${esc(h.address||'')}</b><span>${esc([h.city,h.price?usd(h.price):'',h.beds!=null?h.beds+' bd':'',h.status||'',(h.mlsNumber||h.mls)?'MLS #'+(h.mlsNumber||h.mls):''].filter(Boolean).join(' · '))}</span></button>`).join('')
+        :`<p class="sh-addr-msg">No home with that address in the MLS feed. Keep typing it, and fill in the details yourself.</p>`;};
+    if(now)run();else SHADDR.timer=setTimeout(run,350);}
+  document.addEventListener('input',e=>{const el=e.target;if(el&&el.matches&&el.matches('input[data-sh-addr]'))shAddrSearch(el);},true);
+  document.addEventListener('keydown',e=>{const el=e.target;if(el&&el.matches&&el.matches('input[data-sh-addr]')){if(e.key==='Escape')shAddrClose(el.closest('form'));if(e.key==='Enter'){const first=el.closest('form').querySelector('.sh-addr-hit');if(first&&!el.closest('form').querySelector('.sh-addr-list').hidden){e.preventDefault();first.click();}}}},true);
+  document.addEventListener('click',e=>{const open=document.querySelector('.sh-addr-list:not([hidden])');if(open&&!e.target.closest('.sh-addr-wrap'))shAddrClose(open.closest('form'));},true);
   function shForm(h,leadId){const c=MockAPI.showingChoices(),v=k=>esc(h?(h[k]??''):'');const isNew=!h;
     return `<form class="sh-form" id="shForm" data-id="${esc(h?h.id:'')}" data-lead="${esc(leadId||'')}" novalidate>
-      ${isNew?`<div class="sh-find"><label>MLS #<input name="mls" inputmode="numeric" maxlength="20" placeholder="e.g. 2712345" autocomplete="off"></label><button type="button" class="adm-mini" data-action="sh-lookup">Look up</button><small class="adm-muted">Fills in the address, price and details from the MLS. Or type them below.</small></div>`:''}
+      ${isNew?`<div class="sh-find"><label>MLS #<input name="mls" inputmode="numeric" maxlength="20" placeholder="e.g. 2712345" autocomplete="off"></label><button type="button" class="adm-mini" data-action="sh-lookup">Look up</button><small class="adm-muted">Type an MLS # or start typing the address below and pick the home: the address, price and details fill in from the MLS. Or type them yourself.</small></div>`:''}
       <div class="crm-grid sh-grid">
-        <label class="wide">Address<input name="address" maxlength="200" value="${v('address')}" required></label>
+        <label class="wide sh-addr-wrap">Address<input name="address" maxlength="200" value="${v('address')}" required ${isNew?'data-sh-addr autocomplete="off" placeholder="Start typing, e.g. 494 Grass Range" aria-autocomplete="list" aria-controls="shAddrList"':''}>${isNew?'<div class="sh-addr-list" id="shAddrList" role="listbox" hidden></div>':''}</label>
         <label>City<input name="city" maxlength="80" value="${v('city')}"></label>
         <label>List price<input name="price" inputmode="numeric" value="${v('curPrice')||v('price')}"></label>
         <label>Beds<input name="beds" type="number" min="0" step="1" value="${v('beds')}"></label><label>Baths<input name="baths" type="number" min="0" step=".5" value="${v('baths')}"></label><label>Sq ft<input name="sqft" type="number" min="0" value="${v('sqft')}"></label>
@@ -2726,7 +2741,8 @@
       if(s==='Rejected'||s==='Offer'){A.shEdit=id;paint();setTimeout(()=>document.querySelector(`[data-sh="${CSS.escape(id)}"]`)?.scrollIntoView({block:'start',behavior:'smooth'}),50);setTimeout(()=>{const f=$('#shForm');if(!f)return;f.elements.stage.value=s;(s==='Rejected'?f.elements.rejectReason:f.elements.offerAmount).focus();},0);return true;}
       if(await shSave(id,{stage:s})){feedback(`Moved to ${s}.`);paint();}return true;}
     if(action==='sh-del'){if(!confirm('Remove this home from the buyer’s list? Its notes and feedback are deleted too.'))return true;const res=await MockAPI.deleteShowing(id);A.shEdit=null;feedback(res&&res.ok===false?res.error:'Removed.');paint();return true;}
-    if(action==='sh-lookup'){const f=t.closest('form'),mls=String(f.elements.mls.value||'').trim();if(!mls){f.elements.mls.focus();return true;}t.disabled=true;let h=null;try{h=await resolveListing('',mls);}finally{t.disabled=false;}
+    if(action==='sh-addr-pick'){const f=t.closest('form'),h=SHADDR.hits[Number(t.dataset.i)];if(!h)return true;shFill(f,h);if(f.elements.mls)f.elements.mls.value=h.mlsNumber||h.mls||h.listingId||f.elements.mls.value;shAddrClose(f);feedback('Filled in from the MLS.');return true;}
+    if(action==='sh-lookup'){const f=t.closest('form'),mls=String(f.elements.mls.value||'').trim();if(!mls&&String(f.elements.address.value||'').trim().length>=3){shAddrSearch(f.elements.address,true);return true;}if(!mls){f.elements.mls.focus();return true;}t.disabled=true;let h=null;try{h=await resolveListing('',mls);}finally{t.disabled=false;}
       if(!h){feedback(`MLS #${mls} wasn't found in the feed. Type the address and details instead.`);f.elements.address.focus();return true;}shFill(f,h);feedback('Filled in from the MLS.');return true;}
     if(action==='sh-tour'){Object.assign(A,{tab:'showings',sh:{when:'upcoming',lead:t.dataset.lead}});paint();admTop&&admTop();return true;}
     if(action==='sh-kpi'){const k=t.dataset.k,F={};if(['upcoming','week'].includes(k))F.when=k;else if(k==='toured'){F.when='past';}else if(k==='fresh'||k==='tourreq'){F.when='any';F.q='';}else{F.when='any';F.stage=k;}F._k=k;A.sh=F;paint();

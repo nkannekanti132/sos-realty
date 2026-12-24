@@ -248,7 +248,7 @@ stateDiagram-v2
 ```
 
 **Adding homes**
-- On the contact: **Homes & showings → + Add home**, type the **MLS #** and click **Look up** (fills address, price, beds, baths, sq ft and photo from the feed), or type the details.
+- On the contact: **Homes & showings → + Add home**. Either type the **MLS #** and click **Look up**, or start typing the **Address** (for example *494 grass range*) and pick the home from the list. Both fill the address, price, beds, baths, sq ft and photo from the MLS. The address search looks at homes for sale first, then at the live MLS feed (pending and sold homes too). Or type the details yourself.
 - From any listing on the site: **+ Buyer's list** (admins only) → pick the buyer (Touring contacts are listed first) → stage and showing time.
 - The same home can't be added twice to one buyer.
 

@@ -1266,6 +1266,12 @@ function catalogOrder(sort, status) {
 
 /** City, status, price, and beds from the search page. A listing key looks up that home with no page cap. */
 function catalogFilter(params) {
+  const addr = addressTokens(params);
+  if (addr.length) {
+    // Address search: any status (for sale, pending, sold), Residential, each word in the address.
+    const words = addr.map(w => "contains(tolower(UnparsedAddress),'" + w.replace(/'/g, "''") + "')").join(' and ');
+    return "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed') and PropertyType eq 'Residential' and " + words;
+  }
   const key = (params.get('key') || '').trim();
   // One or more MLS numbers (comma or space separated), e.g. from the MLS # box on the search page.
   const listingIds = (params.get('listingId') || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => /^[A-Za-z0-9-]{1,20}$/.test(x)).slice(0, 20);
@@ -1383,7 +1389,23 @@ export async function newConstructionListings(env) {
 function saleStatus(status) {
   return status === 'Coming Soon' || status === 'Active' || status === 'Pending' || status === 'Active Under Contract';
 }
+/* Address search (?address=494 grass range): the words of the address, with street words shortened the way the
+   MLS writes them (Street → St, Avenue → Ave). Every word must be in the listing's address. Dec 24, 2026. */
+const STREET_WORDS = { street: 'st', avenue: 'ave', drive: 'dr', road: 'rd', lane: 'ln', court: 'ct', circle: 'cir', boulevard: 'blvd', place: 'pl', parkway: 'pkwy', terrace: 'ter', trail: 'trl', way: 'way', north: 'n', south: 's', east: 'e', west: 'w', highway: 'hwy', square: 'sq' };
+export function addressTokens(params) {
+  const raw = String((params && params.get && params.get('address')) || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+  if (raw.replace(/\s/g, '').length < 3) return [];
+  return raw.split(/\s+/).filter(Boolean).slice(0, 6).map(w => STREET_WORDS[w] || w);
+}
+const addrWords = a => String(a || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map(w => STREET_WORDS[w] || w);
+/* A word matches the start of an address word ("gra" matches "grass"); a number must match the house number exactly when it is the first word. */
+function addressMatches(address, tokens) {
+  const words = addrWords(address);
+  return tokens.every((tk, i) => i === 0 && /^\d+$/.test(tk) ? words[0] === tk || words.some(w => w === tk) : words.some(w => w.startsWith(tk)));
+}
 function catalogMatch(p, params) {
+  const addr = addressTokens(params);
+  if (addr.length) return addressMatches(p.UnparsedAddress, addr);
   const key = (params.get('key') || '').trim();
   const listingIds = (params.get('listingId') || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
   const keys = (params.get('keys') || '').split(',').map(part => part.trim()).filter(Boolean);
@@ -1439,7 +1461,7 @@ function catalogSort(a, b, sort, status) {
   }
 }
 function catalogFromSnapshot(snap, params) {
-  const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
+  const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys') || addressTokens(params).length);
   const pins = params.get('pins') === '1';
   const top = pins ? Math.min(1000, Math.max(1, Number(params.get('top')) || 1000)) : lookup ? Math.min(20, Math.max(1, Number(params.get('top')) || 20)) : Math.min(60, Math.max(1, Number(params.get('top')) || 48));
   const skip = Math.max(0, Number(params.get('skip')) || 0);
@@ -1517,7 +1539,7 @@ export async function publicCatalog(env, url) {
     const snap = await loadCatalogSnapshot(env);
     if (snap) {
       const cached = catalogFromSnapshot(snap, params);
-      const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
+      const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys') || addressTokens(params).length);
       if (!lookup || cached.properties.length) return cached;
     }
   }
@@ -1559,7 +1581,7 @@ async function publicCatalogLive(env, url) {
   const pack = rows => ({ live: true, properties: rows.map(row => row.property), media: rows.flatMap(row => row.media) });
   try {
     const params = url && url.searchParams ? url.searchParams : new URLSearchParams();
-    const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys'));
+    const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys') || addressTokens(params).length);
     const pins = params.get('pins') === '1';
     const top = pins ? Math.min(1000, Math.max(1, Number(params.get('top')) || 1000)) : lookup ? Math.min(20, Math.max(1, Number(params.get('top')) || 20)) : Math.min(60, Math.max(1, Number(params.get('top')) || 48));
     const skip = Math.max(0, Number(params.get('skip')) || 0);
