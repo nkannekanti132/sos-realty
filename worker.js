@@ -5,7 +5,7 @@
  */
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
@@ -633,6 +633,11 @@ async function mutate(env, request, body) {
   if (menuResult) return menuResult;
   const investorResult = await investorAction(env, { user, client, admin }, action, payload, request);
   if (investorResult) return investorResult;
+  // A home's agent remarks (MLS PrivateRemarks), for admins only, on the home's details page.
+  if (action === 'listing.agentRemarks') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    return json(await agentRemarks(env, payload.key, payload.mls));
+  }
   if (action === 'listing.save') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     const key = payload.listingKey;

@@ -1203,6 +1203,28 @@ export function scanCreds(env) {
 }
 export function scanConfigured(env) { const c = scanCreds(env); return hasPair(c.clientId, c.clientSecret); }
 
+/** Admin → a home's details page: the listing's agent remarks (PrivateRemarks), read from the VOW feed for one
+ *  listing. Agent-only: called only for admins and never sent to visitors or buyers. Dec 24, 2026. */
+const agentRemarksCache = new Map();
+export async function agentRemarks(env, key, mls) {
+  const c = scanCreds(env);
+  if (c.source !== 'vow' || !hasPair(c.clientId, c.clientSecret)) return { ok: false, reason: 'no-vow', error: 'Agent remarks need the VOW feed key (TRESTLE_VOW_CLIENT_ID and TRESTLE_VOW_CLIENT_SECRET).' };
+  const k = String(key || '').trim(), n = String(mls || '').trim().replace(/^GLVAR/i, '');
+  if (!k && !/^[A-Za-z0-9-]{1,20}$/.test(n)) return { ok: false, error: 'No listing given.' };
+  const id = k || 'mls:' + n, hit = agentRemarksCache.get(id);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const access = await trestleAccessToken(c.clientId, c.clientSecret);
+  if (!access) return { ok: false, error: 'Could not sign in to the MLS feed.' };
+  const filter = k ? "ListingKey eq '" + k.replace(/'/g, "''") + "'" : "ListingId eq '" + n + "'";
+  const res = await fetch(TRESTLE_PROPERTY + '?$select=ListingKey,ListingId,PrivateRemarks,ModificationTimestamp&$top=1&$filter=' + encodeURIComponent(filter), { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+  if (!res.ok) return { ok: false, error: 'The MLS feed answered ' + res.status + '.' };
+  const row = ((await res.json()).value || [])[0];
+  const value = row ? { ok: true, found: true, listingKey: row.ListingKey, mls: row.ListingId || '', remarks: String(row.PrivateRemarks || '').trim(), updatedAt: row.ModificationTimestamp || '' } : { ok: true, found: false };
+  agentRemarksCache.set(id, { until: Date.now() + 10 * 60000, value });
+  if (agentRemarksCache.size > 200) agentRemarksCache.delete(agentRemarksCache.keys().next().value);
+  return value;
+}
+
 /* One Trestle sign-in lasts about an hour. Reuse it so every listing page does not wait on a new token. */
 const trestleTokens = new Map();
 async function trestleAccessToken(clientId, clientSecret) {
