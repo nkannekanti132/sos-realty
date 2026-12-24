@@ -28,6 +28,8 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
+import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
+import { NEWSLETTER_SCHEMA, NEWSLETTER_RESET_TABLES, newsletterAction, newsletterRoute, runNewsletterTick } from './newsletter.js';
 import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
@@ -90,6 +92,8 @@ const SCHEMA = [
   ...VENDORS_SCHEMA,
   ...SHOWINGS_SCHEMA,
   ...PUSH_SCHEMA,
+  ...QMI_SCHEMA,
+  ...NEWSLETTER_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
   ...CLOSED_SCHEMA,
@@ -600,6 +604,10 @@ async function mutate(env, request, body) {
   if (showingResult) return showingResult;
   const pushResult = await pushAction(env, { user, client, admin }, action, payload);
   if (pushResult) return pushResult;
+  const qmiResult = await qmiAction(env, { user, client, admin }, action, payload);
+  if (qmiResult) return qmiResult;
+  const nlResult = await newsletterAction(env, { user, client, admin }, action, payload, request);
+  if (nlResult) return nlResult;
   const closedResult = await closedAction(env, { user, client, admin }, action, payload);
   if (closedResult) return closedResult;
   const loanResult = await closedLoansAction(env, { user, client, admin }, action, payload);
@@ -989,7 +997,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1027,7 +1035,12 @@ export default {
     ctx.waitUntil((async () => {
       await ensure(env);
       // Every 15 minutes: phone notifications only (showing reminders, the 7 AM task summary).
-      if (event.cron === '*/15 * * * *') { await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message)); return; }
+      if (event.cron === '*/15 * * * *') {
+        await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
+        await runNewsletterTick(env).catch(e => console.log('newsletter', e && e.message));   // 7 AM daily / Monday weekly
+        await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 2 builders per run
+        return;
+      }
       // Each job runs even if the other fails. The backup runs first, before the jobs change anything.
       await runBackups(env, recordErrors).catch(() => {});
       await runScheduled(env).catch(() => {});
@@ -1039,6 +1052,8 @@ export default {
     const env = withSecrets(rawEnv);
     const url = new URL(request.url);
     // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
+    // Newsletter confirm / unsubscribe / change pages (links in the emails).
+    if (url.pathname.startsWith('/nl/')) { await env.DB.batch(NEWSLETTER_SCHEMA.map(q => env.DB.prepare(q))).catch(() => {}); const r = await newsletterRoute(env, request, url); if (r) return r; }
     if (url.pathname === '/app.webmanifest') {
       const qa = /(^|\.)qa\.|sos-realty-qa\./i.test(url.hostname), s = qa ? '-qa' : '';
       return new Response(JSON.stringify({

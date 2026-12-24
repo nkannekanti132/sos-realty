@@ -172,7 +172,7 @@ export function cleanOffer(raw, builder, url) {
   if (out.rate == null && out.year1_rate == null && !/\$\s?\d|\d\s?%|percent/i.test(out.closing_credit)) return null;
   if (out.rate == null && out.year1_rate == null) { if (!out.title) out.title = out.closing_credit; return out; }
   if (!out.rate_type) out.rate_type = out.year1_rate != null && out.year1_rate !== out.rate ? 'Buydown' : /arm/i.test(out.term) ? 'ARM' : 'Fixed';
-  if (!out.title) out.title = `${out.year1_rate != null && out.year1_rate !== out.rate ? out.year1_rate + '% year 1, then ' : ''}${out.rate ?? out.year1_rate}%${out.apr ? ` (${out.apr}% APR)` : ''} ${[out.program, out.term].filter(Boolean).join(' ')}`.trim();
+  if (!out.title) out.title = `${out.year1_rate != null && out.year1_rate !== out.rate ? (+Number(out.year1_rate).toFixed(3)) + '% year 1, then ' : ''}${(+Number(out.rate ?? out.year1_rate).toFixed(3))}%${out.apr ? ` (${(+Number(out.apr).toFixed(3))}% APR)` : ''} ${[out.program, out.term].filter(Boolean).join(' ')}`.trim();
   return out;
 }
 

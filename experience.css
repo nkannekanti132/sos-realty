@@ -1417,3 +1417,22 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .push-prefs input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:#0a1830}
 .push-acts{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .push-nudge{background:#eef3fc;border-color:#b9cdf0}
+/* Newsletter sign-up (Dec 24, 2026): footer, Assumable and Turnkey rentals pages, Create account, Account settings */
+.nl-foot{display:flex;flex-direction:column;gap:6px;max-width:380px;margin-top:22px;color:#fff;font-style:normal}
+.nl-foot-title{font:600 14px 'DM Sans',sans-serif;letter-spacing:.01em}
+.nl-foot-row{display:flex;gap:6px;flex-wrap:wrap}
+.nl-foot input,.nl-foot select{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;border-radius:8px;padding:9px 10px;font:14px 'DM Sans',sans-serif}
+.nl-foot input{flex:1 1 180px;min-width:0}.nl-foot input::placeholder{color:rgba(255,255,255,.6)}.nl-foot select option{color:#222}
+.nl-foot button{border:0;border-radius:8px;padding:9px 14px;background:#e8c77a;color:#1f2a44;font:700 14px 'DM Sans',sans-serif;cursor:pointer}
+.nl-foot small{font-size:12px;opacity:.75}.nl-foot .nl-msg{opacity:1;color:#e8c77a}.nl-foot .nl-msg.bad{color:#ffb4a8}
+.nl-box{display:grid;grid-template-columns:1fr minmax(280px,420px);gap:20px;align-items:center;margin:32px 0 8px;padding:24px;border:1px solid #e8dfcc;border-radius:16px;background:#fbf6ea}
+.nl-kicker{font:700 11px 'DM Sans',sans-serif;letter-spacing:.12em;color:#8a6d2b}
+.nl-box h3{margin:4px 0 6px;font:600 24px 'DM Serif Display',Georgia,serif;color:#1f2a44}.nl-box p{margin:0;color:#5b564c}
+.nl-form{display:flex;flex-wrap:wrap;gap:8px}
+.nl-box .nl-form input{flex:1 1 200px;min-width:0;border:1px solid #d9d3c4;border-radius:10px;padding:11px 12px;font:15px 'DM Sans',sans-serif;background:#fff}
+.nl-box .nl-form select{border:1px solid #d9d3c4;border-radius:10px;padding:11px 10px;font:15px 'DM Sans',sans-serif;background:#fff}
+.nl-box .nl-consent{flex-basis:100%;font-size:12px;color:#8b857a}.nl-box .nl-msg{flex-basis:100%;font-weight:600;color:#2f5b33}.nl-box .nl-msg.bad{color:#a2341f}
+.nl-signup{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0 4px;font-size:14px;color:#33302a}
+.nl-signup select{border:1px solid #d9d3c4;border-radius:6px;padding:3px 6px;font:14px 'DM Sans',sans-serif;background:#fff}
+.nl-acct-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+@media (max-width:760px){.nl-box{grid-template-columns:1fr;padding:18px}}

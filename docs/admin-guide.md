@@ -27,6 +27,7 @@ mindmap
       Price Changes
       Builder Deals
       Builder Rate Offers
+      Builder Quick Move-in Homes
       TurnKey Rentals
       Tasks
     Data
@@ -43,6 +44,8 @@ mindmap
       Attorneys
       Other Referral Sources
     Settings
+      Phone Notifications
+      Admin Guide
       Greetings
       Today's Rates
       Website Menu
@@ -112,7 +115,7 @@ flowchart LR
 
 #### Phone notifications
 
-Turn them on **inside the installed app** (iPhone allows notifications only for apps on the Home Screen, iOS 16.4 or later): tap **Turn on** on the Today screen, or go to **Account → Settings → Phone notifications**. Choose which ones you want, and use **Send a test** to check.
+Turn them on **inside the installed app** (iPhone allows notifications only for apps on the Home Screen, iOS 16.4 or later): tap **Turn on** on the Today screen, or open **More → Settings → Phone Notifications** (also under **Account → Account settings**). Choose which ones you want, and use **Send a test** to check.
 
 | Notification | When | Tapping it opens |
 |---|---|---|
@@ -335,7 +338,7 @@ flowchart TD
   DUE & CAT & PRI & ST & OW --> DRAG[Drag a card to another column<br/>to change it]
 ```
 
-- **Count boxes** (Open, Overdue, Due today, by status, No due date, No category, No owner): clicking one **resets the filter drop-downs** and shows that list. Overdue is red.
+- **Count boxes** (Open, Overdue, Due today, Due tomorrow, by status, No due date, No category, No owner): clicking one **resets the filter drop-downs** and shows that list. Overdue is red.
 - **Priority 1/2 due today** boxes appear on the Tasks page and on the Overview.
 - Every change is recorded in the task's **history**. Deleted tasks go to **Recently deleted**, where they can be restored.
 - **Settings → Validation Errors** lists open tasks that break a rule (for example, no owner or no due date).
@@ -419,6 +422,36 @@ flowchart TD
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
 - **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
 
+
+### Builder Quick Move-in Homes
+
+**Review → Builder Quick Move-in Homes** (admins only) lists the new homes Las Vegas builders have built or are building now, in one place:
+
+- **From the MLS:** every new-construction home for sale in the listing cache (marked New Construction, Under Construction or To Be Built), with the builder and plan from the MLS. These update with each feed pull.
+- **From builder websites:** the site reads each builder's Las Vegas page, opens up to 8 quick move-in / move-in ready pages linked from it, and AI lists the homes. Pages that load their homes with JavaScript (Lennar, Pulte, KB and most big builders) are opened in **Cloudflare's browser** first, up to 5 pages per builder.
+- **When it runs:** 2 builders every 15 minutes, so every builder is read about once a day (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**). **Scan builder websites** puts all of them in line now (done in about 2 hours); **Scan** next to one builder under **Builder websites** reads that builder right away.
+- **Cost:** the browser is part of the Workers Paid plan: 10 browser hours a month are included; the daily scan uses a few hours a month.
+- A home on both shows **once**, with its MLS number and a **Builder page** link. A builder-site home that a later scan no longer finds becomes **Gone** (tick **Include gone** to see them).
+- Many builder sites load their homes with JavaScript or block automated visits. For those, open the builder's page in your browser, select all, copy, and use **Paste page text**. Or click **+ Add home**.
+- Filter by builder (click a builder chip), city, beds, price, source and **Move-in ready only**. Switch between **Cards** and **Table**, **Copy list** to text a client, or **Export CSV**.
+- **Builder websites** lists the pages scanned. Edit a page, turn scanning off, or add a builder there.
+
+```mermaid
+flowchart LR
+  MLS[MLS feed pull] --> CACHE[Listing cache]
+  CACHE -->|New construction, for sale| LIST[Builder Quick Move-in Homes]
+  SCAN[2 builders every 15 min<br/>or Scan by hand] --> PAGES[Builder Las Vegas page<br/>+ up to 8 quick move-in pages]
+  PAGES -->|Prices in the page| AI[AI lists the homes]
+  PAGES -->|No prices: homes load with JavaScript| BR[Cloudflare browser<br/>opens the page]
+  BR --> AI
+  PASTE[Paste page text] --> AI
+  ADD[+ Add home] --> SITE
+  AI --> SITE[Builder-site homes]
+  SITE -->|Same address as an MLS listing| MERGE[Shown once, with both links]
+  SITE -->|Not found by the next scan| GONE[Gone]
+  SITE --> LIST
+  MERGE --> LIST
+```
 ---
 
 ## 10. Vendors
@@ -439,6 +472,7 @@ All vendor lists use the same layout and fields:
 
 | Page | What it does |
 |---|---|
+| **Newsletter** | Daily and weekly emails of new assumable homes and turnkey rentals to people who signed up on the site. See *Newsletter* below. |
 | **Greetings** | Automatic emails for birthdays (from Date of Birth), loan anniversaries and home-closing anniversaries. Runs daily in Pacific time, at most once per person, occasion and year. With Production = No, every email goes to the test address with [TEST] in the subject. |
 | **Today's Rates** | Today's rate per loan product. Used by Refi Opportunities. |
 | **Website Menu** | The public site's top menu and its drop-downs. |
@@ -448,6 +482,36 @@ All vendor lists use the same layout and fields:
 | **Database** | Import from CSV/Excel and look at table data. |
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
+
+### Newsletter
+
+**Settings → Newsletter** sends new assumable-loan homes and turnkey rentals by email to people who signed up on the site.
+
+- **Who gets it:** visitors who use the Subscribe box (footer, Assumable and Turnkey rentals pages) or tick the box on Create account. Visitors who aren't signed in must click **Confirm** in an email first (double opt-in). You can unsubscribe or delete someone, but only the person can subscribe.
+- **When:** **Daily** at 7 AM Las Vegas time with what was posted since the last daily edition (skipped when nothing is new). **Weekly** on Mondays at 7 AM with the week's new deals plus the 5 lowest assumable rates and 5 highest-yield rentals. Only homes still for sale are included.
+- **What each person sees:** people who signed the current Investor Access Agreement get addresses, photos, MLS # and links; everyone else gets the same anonymous teasers as the website (city, ZIP, rate, payment, rent, yield) and an **Unlock full details** button.
+- **Unsubscribe:** every email has an **Unsubscribe** link (a page with one button) and the one-click unsubscribe Gmail and Yahoo show at the top. It takes effect at once.
+- **Test mode:** while **Send to subscribers** is **No** (Configurations → Newsletter), editions go only to the **Test emails**, a signer and a teaser version each. **Preview** shows either version on screen; **Send test** emails them now.
+- **Sender:** Resend (resend.com), because Cloudflare's email service may only send sign-in codes and other transactional mail. Setup: create a Resend account, add and verify the domain (resend.com → Domains, then the DNS records in Cloudflare), create an API key, and add it in Cloudflare → Workers → the site → Settings → Variables and Secrets as the secret **RESEND_API_KEY** (for QA and production). Free covers 100 emails a day / 3,000 a month.
+- **The law (CAN-SPAM):** every email shows the **Mailing address** and **Footer** from Configurations (your license and the brokerage). Nothing is sent while the mailing address is empty.
+
+```mermaid
+flowchart TD
+  T[Every 15 minutes] --> H{7 AM Las Vegas?}
+  H -->|Daily| N{Anything posted since<br/>the last daily?}
+  N -->|No| SK[Skipped: Nothing new]
+  N -->|Yes| B[Build the edition]
+  H -->|Monday| B
+  B --> M{Send to subscribers?}
+  M -->|No: test mode| TE[Test emails only<br/>signer + teaser version]
+  M -->|Yes| L[Every confirmed subscriber<br/>of that frequency]
+  L --> V{Signed the Investor<br/>Access Agreement?}
+  V -->|Yes| F[Full details]
+  V -->|No| TZ[Teasers + Unlock button]
+  F --> R[Resend]
+  TZ --> R
+  R --> U[Unsubscribe link and<br/>one-click header in every email]
+```
 
 ### Backups
 
