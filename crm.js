@@ -118,13 +118,13 @@ async function mergeLeads(env, keep, gone, by, now) {
   stmts.push(env.DB.prepare(`DELETE FROM leads WHERE id IN (${qs})`).bind(...ids));
   await env.DB.batch(stmts);
   await syncClients(env);
-  // A client resting at New, Contacted or Closed moves to Past client (the same rule used on Dec 14).
+  // A client resting at New or Contacted moves to Closed (Dec 24, 2026: clients rest at Closed, not Past client).
   const k = await env.DB.prepare('SELECT contact_type, status FROM leads WHERE id = ?').bind(keep.id).first();
-  if (k && k.contact_type === 'Client' && ['New', 'Contacted', 'Closed'].includes(k.status)) {
+  if (k && k.contact_type === 'Client' && ['New', 'Contacted'].includes(k.status)) {
     await env.DB.batch([
-      env.DB.prepare("UPDATE leads SET status = 'Past client', updated_at = ? WHERE id = ?").bind(now, keep.id),
+      env.DB.prepare("UPDATE leads SET status = 'Closed', updated_at = ? WHERE id = ?").bind(now, keep.id),
       env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind('N-' + crypto.randomUUID().slice(0, 8), keep.id, 'status', `Stage changed from ${k.status} to Past client after merging duplicates.`, 'Past client', by, now)
+        .bind('N-' + crypto.randomUUID().slice(0, 8), keep.id, 'status', `Stage changed from ${k.status} to Closed after merging duplicates.`, 'Closed', by, now)
     ]);
   }
   return { filled: cols.filter(c => c !== 'tags'), notes: extra };

@@ -137,6 +137,50 @@ export async function investorTeasers(env) {
   return { assumable, rentals: rent };
 }
 
+/** Newsletter (newsletter.js): every posted assumable and turnkey rental deal, each with
+ *  - full: what a signer sees (address, MLS #, price, loan / rent figures), and
+ *  - teaser: the same anonymous numbers as investorTeasers (deal number, city, ZIP), for everyone else,
+ *  plus when it was posted (to pick "new since the last edition"). The listing key never leaves the server. */
+export async function newsletterDeals(env) {
+  const s = await salt(env);
+  const [loans, reviews, fields, values, rentals] = await Promise.all([
+    env.DB.prepare('SELECT * FROM assumable_data').all().then(r => r.results).catch(() => []),
+    env.DB.prepare('SELECT listing_key, mls_number, address, city, list_price, review_status, reviewed_at, first_detected_at, verified FROM assumable_review').all().then(r => r.results).catch(() => []),
+    env.DB.prepare('SELECT id, name FROM custom_fields').all().then(r => r.results).catch(() => []),
+    env.DB.prepare('SELECT listing_key, field_id, value FROM custom_values').all().then(r => r.results).catch(() => []),
+    env.DB.prepare("SELECT * FROM rental_listings WHERE review_status IN ('Posted', 'Posted automatically')").all().then(r => r.results).catch(() => [])
+  ]);
+  const review = new Map(reviews.map(r => [r.listing_key, r]));
+  const fieldId = name => (fields.find(f => f.name === name) || {}).id;
+  const programId = fieldId('Loan program'), verifiedId = fieldId('Loan verified');
+  const value = (key, id) => id ? (values.find(v => v.listing_key === key && v.field_id === id) || {}).value || '' : '';
+  const assumable = [];
+  for (const r of loans) {
+    const rv = review.get(r.listing_key);
+    if (rv && rv.review_status !== 'Posted' && rv.review_status !== 'Posted automatically') continue;
+    const balance = num(r.remaining_balance), rate = num(r.interest_rate), months = num(r.balance_loan_term);
+    const price = rv ? num(rv.list_price) : null;
+    const down = num(r.down_payment_required) != null ? num(r.down_payment_required) : price != null && balance != null ? Math.max(0, price - balance) : null;
+    const facts = { program: value(r.listing_key, programId) || '', rate, balance, months, payment: piPayment(balance, rate, months), downPayment: down,
+      downEstimated: num(r.down_payment_required) == null && down != null, nonVaBuyers: r.non_va_buyers || 'Not known', rentalRestrictions: r.rental_restrictions || 'Not known',
+      verified: !!(rv && rv.verified) || /^(yes|true|verified)$/i.test(value(r.listing_key, verifiedId)) };
+    assumable.push({ key: r.listing_key, postedAt: rv ? (rv.review_status === 'Posted' && rv.reviewed_at) || rv.first_detected_at || '' : '',
+      full: { ...facts, address: rv ? rv.address || '' : '', city: rv ? rv.city || '' : '', mls: rv ? rv.mls_number || '' : '', price },
+      teaser: { ...facts, deal: await dealId('A', r.listing_key, s), city: rv ? rv.city || '' : '', zip: rv ? zipOf(rv.address) : '', price: price != null ? price : balance != null && down != null ? balance + down : null } });
+  }
+  const rent = [];
+  for (const r of rentals) {
+    const monthly = r.rent_override != null ? r.rent_override : r.rent_detected, leaseEnd = r.lease_end_override || r.lease_end || '';
+    const m = rentalMetrics({ rent: monthly, price: r.list_price, sqft: r.living_area, taxAnnual: r.tax_annual, hoaMonthly: r.hoa_monthly, leaseEnd });
+    const facts = { beds: r.beds, baths: r.baths, sqft: r.living_area, rent: monthly, grossYield: m.grossYield, netYield: m.netYield, grm: m.grm, rentPerSqft: m.rentPerSqft,
+      leaseEnds: leaseEnd ? leaseEnd.slice(0, 7) : '', monthsLeft: m.monthsLeft, tenantPays: r.tenant_pays || '' };
+    rent.push({ key: r.listing_key, postedAt: (r.review_status === 'Posted' && r.reviewed_at) || r.first_detected_at || '',
+      full: { ...facts, address: r.address || '', city: r.city || '', mls: r.mls_number || '', price: num(r.list_price) },
+      teaser: { ...facts, deal: await dealId('R', r.listing_key, s), city: r.city || '', zip: zipOf(r.address) } });
+  }
+  return { assumable, rentals: rent };
+}
+
 /* investor.agree (a signed-in visitor signs), investor.revoke (admin). Returns a Response, or null. */
 export async function investorAction(env, ctx, action, payload, request) {
   if (!/^investor\./.test(action)) return null;

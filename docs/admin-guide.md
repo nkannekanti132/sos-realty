@@ -472,6 +472,7 @@ All vendor lists use the same layout and fields:
 
 | Page | What it does |
 |---|---|
+| **Newsletter** | Daily and weekly emails of new assumable homes and turnkey rentals to people who signed up on the site. See *Newsletter* below. |
 | **Greetings** | Automatic emails for birthdays (from Date of Birth), loan anniversaries and home-closing anniversaries. Runs daily in Pacific time, at most once per person, occasion and year. With Production = No, every email goes to the test address with [TEST] in the subject. |
 | **Today's Rates** | Today's rate per loan product. Used by Refi Opportunities. |
 | **Website Menu** | The public site's top menu and its drop-downs. |
@@ -481,6 +482,36 @@ All vendor lists use the same layout and fields:
 | **Database** | Import from CSV/Excel and look at table data. |
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
+
+### Newsletter
+
+**Settings → Newsletter** sends new assumable-loan homes and turnkey rentals by email to people who signed up on the site.
+
+- **Who gets it:** visitors who use the Subscribe box (footer, Assumable and Turnkey rentals pages) or tick the box on Create account. Visitors who aren't signed in must click **Confirm** in an email first (double opt-in). You can unsubscribe or delete someone, but only the person can subscribe.
+- **When:** **Daily** at 7 AM Las Vegas time with what was posted since the last daily edition (skipped when nothing is new). **Weekly** on Mondays at 7 AM with the week's new deals plus the 5 lowest assumable rates and 5 highest-yield rentals. Only homes still for sale are included.
+- **What each person sees:** people who signed the current Investor Access Agreement get addresses, photos, MLS # and links; everyone else gets the same anonymous teasers as the website (city, ZIP, rate, payment, rent, yield) and an **Unlock full details** button.
+- **Unsubscribe:** every email has an **Unsubscribe** link (a page with one button) and the one-click unsubscribe Gmail and Yahoo show at the top. It takes effect at once.
+- **Test mode:** while **Send to subscribers** is **No** (Configurations → Newsletter), editions go only to the **Test emails**, a signer and a teaser version each. **Preview** shows either version on screen; **Send test** emails them now.
+- **Sender:** Resend (resend.com), because Cloudflare's email service may only send sign-in codes and other transactional mail. Setup: create a Resend account, add and verify the domain (resend.com → Domains, then the DNS records in Cloudflare), create an API key, and add it in Cloudflare → Workers → the site → Settings → Variables and Secrets as the secret **RESEND_API_KEY** (for QA and production). Free covers 100 emails a day / 3,000 a month.
+- **The law (CAN-SPAM):** every email shows the **Mailing address** and **Footer** from Configurations (your license and the brokerage). Nothing is sent while the mailing address is empty.
+
+```mermaid
+flowchart TD
+  T[Every 15 minutes] --> H{7 AM Las Vegas?}
+  H -->|Daily| N{Anything posted since<br/>the last daily?}
+  N -->|No| SK[Skipped: Nothing new]
+  N -->|Yes| B[Build the edition]
+  H -->|Monday| B
+  B --> M{Send to subscribers?}
+  M -->|No: test mode| TE[Test emails only<br/>signer + teaser version]
+  M -->|Yes| L[Every confirmed subscriber<br/>of that frequency]
+  L --> V{Signed the Investor<br/>Access Agreement?}
+  V -->|Yes| F[Full details]
+  V -->|No| TZ[Teasers + Unlock button]
+  F --> R[Resend]
+  TZ --> R
+  R --> U[Unsubscribe link and<br/>one-click header in every email]
+```
 
 ### Backups
 

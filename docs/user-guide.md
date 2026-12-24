@@ -106,6 +106,29 @@ flowchart TD
 
 ---
 
+### The newsletter: new deals by email
+
+Get new assumable-loan homes and turnkey rentals by email, **daily** or **weekly**:
+
+- Sign up in the box at the bottom of every page, on the **Assumable homes** and **Turnkey rentals** pages, or tick **Email me new assumable homes and turnkey rentals** when you create an account.
+- If you are not signed in, we email you a link first. Open it and click **Yes, confirm**; nothing is sent until you do.
+- **Daily** comes at 7 AM (Las Vegas time) on days with new homes. **Weekly** comes Mondays at 7 AM with the week's new homes and the best current ones.
+- If you have signed the Investor Access Agreement, the emails include addresses, photos and links. If not, you get the same summaries as the website, and a button to sign.
+- To change daily or weekly, or to stop the emails, use the links at the bottom of any newsletter, or **Account → Newsletter**.
+
+```mermaid
+flowchart LR
+  S[Subscribe box<br/>or Create account] --> Q{Signed in?}
+  Q -->|Yes| ON[Subscribed]
+  Q -->|No| E[Confirmation email] --> C[Click Yes, confirm] --> ON
+  ON --> D[Daily 7 AM<br/>when something is new]
+  ON --> W[Weekly<br/>Mondays 7 AM]
+  D --> U[Unsubscribe or change<br/>link in every email]
+  W --> U
+```
+
+---
+
 ## 5. New construction
 
 **New Construction** shows new homes and current **builder deals** (rate buydowns, closing-cost credits and similar). Deals appear only between their start and end dates. Use **Talk with Janardhan about builders** before you visit a sales office. Bringing your own agent usually has to be arranged on the first visit.

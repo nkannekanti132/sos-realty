@@ -1,5 +1,6 @@
 import { buydownRates, currentLtv } from './closed-loans.js';
 import { getDropdowns } from './dropdowns.js';
+const r3 = v => v == null || v === '' || Number.isNaN(Number(v)) ? '' : +Number(v).toFixed(3);   // rates: up to 3 decimals, no trailing zeros (5.375, 6.5)
 /**
  * Refi Opportunities: compares every client's loan with Today's Rates and says who could save by refinancing.
  *
@@ -329,8 +330,8 @@ const hotIds = st => new Set(st.rows.filter(r => r.status === 'Hot' && !r.hidden
 const money = n => '$' + Math.round(n).toLocaleString('en-US');
 export function refiSummaryLine(r) {
   if (r.noteRate == null) return 'Rate unknown';
-  if (r.todayRate == null) return `${r.noteRate}% · no ${r.productType} ${r.productTerm}-yr rate on the sheet`;
-  return `${r.noteRate}% → ${r.todayRate}%${r.savings != null ? `, saves ~${money(r.savings)}/mo` : ''}${r.breakeven != null ? `, break-even ${r.breakeven} mo` : ''}`;
+  if (r.todayRate == null) return `${r3(r.noteRate)}% · no ${r.productType} ${r.productTerm}-yr rate on the sheet`;
+  return `${r3(r.noteRate)}% → ${r3(r.todayRate)}%${r.savings != null ? `, saves ~${money(r.savings)}/mo` : ''}${r.breakeven != null ? `, break-even ${r.breakeven} mo` : ''}`;
 }
 
 /* refi.* actions. Returns a Response, or null for any other action. */
@@ -400,7 +401,7 @@ export async function refiAction(env, ctx, action, payload) {
       if (r.dnc) { skipped.push({ refId: id, why: 'do not contact' }); continue; }
       if (r.openTaskId) { skipped.push({ refId: id, why: 'already has an open refi task' }); continue; }
       const tid = 'T-' + crypto.randomUUID(), line = refiSummaryLine(r);
-      const lines = [line, r.todayProduct ? `Today’s ${r.todayProduct}-yr rate ${r.todayRate}% (${r.todayBuydown ? r.todayBuydown + ' buydown: years 1–4 ' + r.todayYears.join('% / ') + '%' : 'no buydown'}).` : '',
+      const lines = [line, r.todayProduct ? `Today’s ${r.todayProduct}-yr rate ${r3(r.todayRate)}% (${r.todayBuydown ? r.todayBuydown + ' buydown: years 1–4 ' + r.todayYears.map(r3).join('% / ') + '%' : 'no buydown'}).` : '',
         r.balance != null ? `Balance ${r.balanceEstimated ? '~' : ''}${money(r.balance)}${r.balanceEstimated ? ' (estimated)' : ''}; P&I ${r.currentPI != null ? money(r.currentPI) : '—'} → ${r.newPI != null ? money(r.newPI) : '—'}; est. closing costs ${r.closingCost != null ? money(r.closingCost) : '—'}.` : '',
         ...r.flags.filter(f => f.kind !== 'dnc').map(f => f.text + '.'), `Source: ${r.source} ${r.refId}${r.address ? ', ' + r.address : ''}. Planning estimate, not underwriting.`].filter(Boolean);
       const notes = JSON.stringify([{ id: 'TN-' + crypto.randomUUID(), text: lines.join('\n'), at: now, by }]);

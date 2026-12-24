@@ -101,6 +101,29 @@ export const FLAGS = [
     info: 'Yes = every morning the site reads each builder’s offer page and adds any new rate offers as New, for you to verify. You can always scan by hand.' },
   { key: 'builder_rates_model', group: 'Builder Rate Offers', name: 'AI model', type: 'text', def: '@cf/google/gemma-4-26b-a4b-it',
     info: 'The Workers AI model that reads builder pages. If it fails, the site tries its standard models.' },
+  // Newsletter (Admin → Newsletter): daily and weekly emails of assumable homes and turnkey rentals, sent through Resend.
+  { key: 'nl_send', group: 'Newsletter', name: 'Send to subscribers', type: 'yesno', def: 'No', confirm: 'Yes',
+    info: 'No = test mode: the daily and weekly editions go only to the Test emails below (one signer version and one teaser version each), never to subscribers. Yes = editions go to every confirmed subscriber at 7 AM Las Vegas time.',
+    confirmText: 'The newsletter will now go to every confirmed subscriber. Continue?' },
+  { key: 'nl_test_emails', group: 'Newsletter', name: 'Test emails', type: 'emaillist', optional: true, def: '',
+    info: 'Where test editions go (Send test, and the scheduled editions while Send to subscribers is No). Empty = the To Email under Agent Emails.' },
+  { key: 'nl_from_email', group: 'Newsletter', name: 'From email', type: 'email', def: 'newsletter@cherishhomesrealty.com',
+    info: 'Must be on the domain you verified in Resend (resend.com → Domains).' },
+  { key: 'nl_from_name', group: 'Newsletter', name: 'From name', type: 'text', def: 'Janardhan Vangala · SOS Realty', info: 'The sender name people see in their inbox.' },
+  { key: 'nl_reply_to', group: 'Newsletter', name: 'Reply-to email', type: 'emaillist', optional: true, def: '',
+    info: 'Where replies to the newsletter go. Empty = replies go to the From email.' },
+  { key: 'nl_address', group: 'Newsletter', name: 'Mailing address', type: 'text', def: 'SOS Realty Group LLC, 3450 E. Russell Rd, Suite 209, Las Vegas, NV 89120',
+    info: 'The postal address printed at the bottom of every newsletter. Required by US law (CAN-SPAM) for marketing email: a street address, PO box or private mailbox. Nothing is sent while it is empty.' },
+  { key: 'nl_footer', group: 'Newsletter', name: 'Footer', type: 'longtext',
+    def: 'Janardhan Vangala, REALTOR® · Nevada license S.0199103\nSOS Realty Group LLC · Broker: Sergio Osorio, B.143998',
+    info: 'Shown above the mailing address in every newsletter: your name, license and brokerage (Nevada advertising rules require the brokerage name).' },
+  { key: 'nl_intro', group: 'Newsletter', name: 'Intro', type: 'longtext',
+    def: 'Here are the newest assumable-loan homes and turnkey rentals in the Las Vegas Valley.',
+    info: 'The first lines of every newsletter, after "Hi {first name},".' },
+  { key: 'nl_daily', group: 'Newsletter', name: 'Daily edition', type: 'yesno', def: 'Yes',
+    info: 'Yes = 7 AM every day with new deals since the last daily edition (nothing is sent on a day with nothing new).' },
+  { key: 'nl_weekly', group: 'Newsletter', name: 'Weekly edition', type: 'yesno', def: 'Yes',
+    info: 'Yes = Mondays at 7 AM: the week’s new deals plus the lowest assumable rates and highest-yield rentals.' },
   // Admin → Review → Builder Quick Move-in Homes.
   { key: 'qmi_daily', group: 'Builder Quick Move-in Homes', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
     info: 'Yes = about once a day the site reads each builder’s Las Vegas pages (2 builders every 15 minutes, opening pages that need it in Cloudflare’s browser) and updates the quick move-in homes: new ones added, sold ones marked Gone. It uses the same AI model as Builder Rate Offers. MLS new-construction homes are always shown.' },
@@ -726,7 +749,7 @@ async function loanFacts(env, row) {
   const d = await env.DB.prepare('SELECT * FROM assumable_data WHERE listing_key = ?').bind(row.listing_key).first().catch(() => null);
   const f = { ...hints };
   if (d) {
-    if (d.interest_rate != null && d.interest_rate !== '') f.rate = Number(d.interest_rate) + '%';
+    if (d.interest_rate != null && d.interest_rate !== '') f.rate = (+Number(d.interest_rate).toFixed(3)) + '%';
     if (d.remaining_balance != null && d.remaining_balance !== '') f.balance = '$' + Math.round(Number(d.remaining_balance)).toLocaleString('en-US');
     if (d.balance_loan_term != null && d.balance_loan_term !== '') f.term = d.balance_loan_term + ' years';
     if (d.rental_restrictions && d.rental_restrictions !== 'Not known') f.rental = d.rental_restrictions;
@@ -1195,7 +1218,7 @@ async function trestleAccessToken(clientId, clientSecret) {
   return token;
 }
 
-const PUBLIC_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition,ModificationTimestamp';
+const PUBLIC_FIELDS = 'ListingKey,ListingId,ListOfficeName,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition,ModificationTimestamp';
 const VALLEY = "(City eq 'Las Vegas' or City eq 'Henderson' or City eq 'North Las Vegas' or City eq 'Boulder City')";
 
 function words(value) {
@@ -1332,6 +1355,17 @@ async function loadCatalogSnapshot(env) {
   } catch {
     return null;
   }
+}
+
+/** Newsletter: for each listing in the cache, its status, MLS # (the site's listing link), first photo and listing office.
+ *  null when there is no cache (then nothing can be checked, and the newsletter does not filter). */
+export async function catalogIndex(env) {
+  const snap = await loadCatalogSnapshot(env).catch(() => null);
+  if (!snap) return null;
+  const photo = new Map();
+  (snap.media || []).forEach(m => { if (m && m.MediaURL && !photo.has(m.ResourceRecordKey)) photo.set(m.ResourceRecordKey, m.MediaURL); });
+  return new Map((snap.properties || []).map(p => [p.ListingKey, { status: p.StandardStatus || '', mls: p.ListingId || '', photo: photo.get(p.ListingKey) || '',
+    office: p.ListOfficeName || '', beds: p.BedroomsTotal ?? null, baths: p.BathroomsTotalInteger ?? null, sqft: p.LivingArea || null, price: p.ListPrice || null }]));
 }
 
 /** Admin → Builder Quick Move-in Homes: new-construction homes for sale in the listing cache (NewConstructionYN, or the

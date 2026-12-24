@@ -975,3 +975,8 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 .qm-acts a.adm-mini{text-decoration:none}
 .qm-more{text-align:center;margin:14px 0}
 @media (max-width:760px){.qm-grid{grid-template-columns:1fr}#qmFilters input[type=number]{width:46%}}
+/* Admin → Settings → Newsletter (Dec 24, 2026) */
+.nl-actions{display:flex;flex-direction:column;gap:10px}
+.nl-actions>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.nl-actions b{min-width:64px}
+.nl-preview{margin-top:14px}.nl-preview iframe{width:100%;max-width:680px;height:780px;border:1px solid #e8dfcc;border-radius:10px;background:#f4efe4}
+.rf-banner.bad{border-color:#e7b7ad;background:#fbeeea}.rf-banner.warn{border-color:#ead7a6;background:#fbf3df}.rf-banner ul{margin:4px 0 0 18px}
