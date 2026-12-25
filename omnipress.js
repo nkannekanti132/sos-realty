@@ -1416,7 +1416,9 @@
      texted code). Remind me later hides it for 7 days; × hides it until the next sign-in. */
   function profMissing(u){const n=String(u.name||'').replace(/\s+/g,' ').trim(),parts=n?n.split(' '):[],local=String(u.email||'').split('@')[0].toLowerCase();
     const fake=/@/.test(n)||(!!local&&n.toLowerCase()===local),m=[];
-    if(!parts.length||fake)m.push('first');if(parts.length<2||fake)m.push('last');if(!u.email)m.push('email');if(!u.phone)m.push('phone');
+    if(!parts.length||fake)m.push('first');if(parts.length<2||fake)m.push('last');if(!u.email)m.push('email');
+    // A phone is added with a texted code, so it is asked for only when texting is set up on the site.
+    if(!u.phone&&MockAPI.smsReady&&MockAPI.smsReady())m.push('phone');
     return {m,first:fake?'':parts[0]||'',last:fake?'':parts.slice(1).join(' ')};}
   const PROF_LABEL={first:'first name',last:'last name',email:'email address',phone:'phone number'};
   const profKey=(u,k)=>`sos_prof_${k}_${u.id}`;
