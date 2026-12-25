@@ -455,6 +455,7 @@ flowchart TD
   PR --> PCH
 ```
 
+- **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.

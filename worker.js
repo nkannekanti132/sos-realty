@@ -5,7 +5,7 @@
  */
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
@@ -633,6 +633,11 @@ async function mutate(env, request, body) {
   if (menuResult) return menuResult;
   const investorResult = await investorAction(env, { user, client, admin }, action, payload, request);
   if (investorResult) return investorResult;
+  // Assumable for Review: the Rejected and Off market rows, loaded when the admin asks for them.
+  if (action === 'review.archive') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    return json({ ok: true, rows: await reviewArchive(env) });
+  }
   // A home's agent remarks (MLS PrivateRemarks), for admins only, on the home's details page.
   if (action === 'listing.agentRemarks') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
