@@ -58,6 +58,8 @@ mindmap
 
 ### How things work on every page
 
+- **Pull latest data** (top right) pulls the MLS feed now. Next to it, **Last pull: Dec 24, 6:02 AM** shows when the feed was last pulled (the daily pull or your last click); hover over it for how many listings were checked. If the last pull failed, it says so in red.
+
 | What | How |
 |---|---|
 | **IDs are links** | Any ID in a table (L-0012, M-0040, H-0007, RP-0001, CPA-0001…) opens that record. |
