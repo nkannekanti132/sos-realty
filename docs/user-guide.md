@@ -47,6 +47,8 @@ flowchart TD
   H --> Sim[Look at similar homes]
 ```
 
+The site shows **every home for sale in the Las Vegas REALTORS® MLS**: Las Vegas, Henderson, North Las Vegas and Boulder City, plus Pahrump, Mesquite, Laughlin and every other area in the feed. The **Location** menu lists each city with how many homes are for sale there, busiest first.
+
 **Ways to search**
 | Page | Use it for |
 |---|---|

@@ -881,6 +881,9 @@
         liveOn = true;
         DataPorts.liveFeed = true;
         DataPorts.catalogPulledAt = data.pulledAt || null;
+        // Every city in the MLS data with its home count (Dec 25, 2026: the site is no longer limited to 4 cities).
+        DataPorts.feedCities = Array.isArray(data.cities) ? data.cities : null;
+        try { window.dispatchEvent(new CustomEvent('sos-cities')); } catch {}
         return true;
       }
       return false;

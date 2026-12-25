@@ -20,7 +20,7 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 </style>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <meta content="#11243b" name="theme-color"/>
-<meta content="Janardhan Vangala, SOS Realty Group LLC. Search properties and discover Las Vegas, Henderson, North Las Vegas and Boulder City. Listing facts use a mock Trestle feed. Accounts, leads, and assumable loans are stored in the database." name="description"/>
+<meta content="Janardhan Vangala, SOS Realty Group LLC. Search every home for sale in the Las Vegas REALTORS® MLS, and discover Las Vegas, Henderson, North Las Vegas and Boulder City. Listing facts use a mock Trestle feed. Accounts, leads, and assumable loans are stored in the database." name="description"/>
 <title>Janardhan Vangala | SOS Realty Group | Las Vegas Valley Real Estate</title>
 <link href="/favicon.ico?v=1" rel="icon" sizes="16x16 32x32 48x48"/>
 <link href="/favicon-192.png?v=1" rel="icon" sizes="192x192" type="image/png"/>
@@ -64,7 +64,7 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 <h1 class="split-words" id="heroTitle">Las Vegas Valley homes, <em>with a world of experience.</em></h1>
 <p class="cine-hero-lede">Buy, sell, or take over a low-rate assumable loan — with straightforward guidance from a local Realtor who stays with you to closing.</p>
 <form autocomplete="off" class="cine-search" id="professionalHeroSearch">
-<label><span>CITY</span><select id="heroCity" name="city"><option value="">Las Vegas Valley</option><option>Las Vegas</option><option>Henderson</option><option>North Las Vegas</option><option>Boulder City</option></select></label>
+<label><span>CITY</span><select id="heroCity" name="city"><option value="">All areas</option><option>Las Vegas</option><option>Henderson</option><option>North Las Vegas</option><option>Boulder City</option></select></label>
 <label><span>PRICE RANGE</span><select id="heroBudget" name="budget"><option value="">Any price</option><option value="750000">Up to $750,000</option><option value="1000000">Up to $1,000,000</option><option value="1500000">Up to $1,500,000</option><option value="2500000">Up to $2,500,000</option></select></label>
 <button class="magnetic" id="heroSearchBtn" type="submit">Search homes <span>↗</span></button>
 </form>
@@ -86,7 +86,7 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 <section aria-label="Explore real estate tools" class="experience-shortcuts"><span>EXPLORE THE POSSIBILITIES</span><div class="shortcut-grid"><button data-studio="search"><span class="shortcut-icon">⌕</span><span>Search homes <small>Find your space</small></span><b>↗</b></button><button data-studio="map"><span class="shortcut-icon">⌖</span><span>Map search <small>Explore by place</small></span><b>↗</b></button><button data-studio="open-houses"><span class="shortcut-icon">⌂</span><span>Open houses <small>Take a closer look</small></span><b>↗</b></button><button data-studio="valuation"><span class="shortcut-icon">◇</span><span>Home valuation <small>Know your worth</small></span><b>↗</b></button><button data-studio="alerts"><span class="shortcut-icon">✳</span><span>Listing alerts <small>Don't miss a thing</small></span><b>↗</b></button></div></section>
 <section class="listing-section section-pad" id="homes">
 <div class="section-top reveal"><span class="section-number">03 / THE COLLECTION</span><span class="section-line"></span><span class="section-geo">THOUGHTFULLY SELECTED</span></div>
-<div class="section-heading-row reveal"><div><span class="mini-label">EXPLORE WHAT'S POSSIBLE</span><h2>Find the place <em>you’ll fall for.</em></h2></div><p>Homes for sale in Las Vegas, Henderson, North Las Vegas, and Boulder City, with prices and photos from the Trestle feed.</p></div>
+<div class="section-heading-row reveal"><div><span class="mini-label">EXPLORE WHAT'S POSSIBLE</span><h2>Find the place <em>you’ll fall for.</em></h2></div><p>Homes for sale across the Las Vegas REALTORS® MLS, with prices and photos from the Trestle feed.</p></div>
 <div class="listing-toolbar reveal"><div aria-label="Filter properties" class="filter-group" id="listingFilters" role="group"><button class="active" data-filter="all">All homes</button><button data-filter="luxury">Luxury</button><button data-filter="family">Family living</button><button data-filter="modern">Modern</button></div><button class="filter-search" id="searchOpen"><span>⌕</span> Search by area <span>↗</span></button></div>
 <div aria-live="polite" class="listing-grid" id="listingGrid"><div class="sos-loading" role="status"><span class="sos-spin" aria-hidden="true"></span><span>Loading homes…</span></div></div>
 <div class="listing-footer"><span>◇ <strong>DEMO COLLECTION</strong> · Illustrative listings, not live MLS data</span><span class="listing-footer-links"><button class="outline-link" data-studio="featured" type="button">See all featured listings <span>↗</span></button><button class="outline-link" data-studio="search" type="button">Search all homes <span>↗</span></button></span></div>
@@ -117,8 +117,8 @@ html.env-qa body .site-header.scrolled{background:#3b1d5e!important}
 <div aria-live="polite" class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script src="data-source.js?v=21"></script><script src="mock-backend.js?v=83"></script><script src="app.js?v=28"></script>
-<script src="omnipress.js?v=208"></script>
+<script src="data-source.js?v=22"></script><script src="mock-backend.js?v=83"></script><script src="app.js?v=29"></script>
+<script src="omnipress.js?v=209"></script>
 <script src="experience.js?v=15"></script>
 <script>document.addEventListener('DOMContentLoaded',()=>{document.getElementById('heroSmart')?.addEventListener('submit',e=>{e.preventDefault();const q=document.getElementById('heroQuery').value.trim();window.RealEstateStudio?.open('search',q?{q}:{});});document.getElementById('professionalHeroSearch')?.addEventListener('submit',e=>{e.preventDefault();window.RealEstateStudio?.open('search',{city:document.getElementById('heroCity').value,maxPrice:document.getElementById('heroBudget').value});});});</script></body>
 </html>
