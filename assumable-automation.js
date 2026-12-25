@@ -144,6 +144,8 @@ export const FLAGS = [
     info: 'Used only while Production is No: every automatic email (agent emails, birthday wishes, loan anniversaries) is addressed here instead of to the real person. Any email address works.' },
   { key: 'bcc_emails', group: 'Agent Emails', name: 'BCC emails', type: 'emaillist', optional: true, def: '',
     info: 'Hidden copies (BCC) of every assumable-loan email to agents, birthday wish, loan anniversary and home closing anniversary go to these addresses. Separate several with commas (up to 10). Used when Production is Yes; while Production is No, test emails are not copied (use "Also send to the BCC addresses" in Send a test email to check). Sign-in codes and error alerts are never copied. Leave empty for no BCC.' },
+  { key: 'send_as_email', group: 'Agent Emails', name: 'Send as', type: 'email', optional: true, def: '',
+    info: 'Optional. The From address agent emails, birthday wishes and anniversaries show, for example your cherishhomesrealty.com address. It must be set up first in the connected Gmail account under Settings → Accounts and Import → Send mail as (Gmail sends it through Resend). Empty = emails come from the Gmail address above. Replies go to this address.' },
   { key: 'sender_name', group: 'Agent Emails', name: 'Sender name', type: 'text', def: 'Janardhan Vangala',
     info: 'Used for {SenderName} in the email template.' },
   { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
@@ -1090,7 +1092,11 @@ export async function deliver(env, flags, { to, subject, body, html, draft, bcc 
   if (email.toLowerCase() !== String(flags.outreach_email).toLowerCase()) {
     throw new Error('The connected Gmail account (' + email + ') is not the Email in Configuration (' + flags.outreach_email + '). Reconnect Gmail with ' + flags.outreach_email + ', or change the Email setting.');
   }
-  const raw = buildMime({ from: email, to, subject, body, html, bcc });
+  // Send as: a "Send mail as" address set up in that Gmail account. Gmail uses it as the From address only if
+  // it is verified there; otherwise Gmail quietly sends from the Gmail address.
+  const sendAs = String(flags.send_as_email || '').trim();
+  const from = sendAs ? (flags.sender_name ? `"${String(flags.sender_name).replace(/["\r\n]/g, '')}" <${sendAs}>` : sendAs) : email;
+  const raw = buildMime({ from, to, subject, body, html, bcc });
   const res = await fetch(GMAIL_API + (draft ? 'drafts' : 'messages/send'), {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(draft ? { message: { raw } } : { raw })

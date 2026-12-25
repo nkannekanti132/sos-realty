@@ -559,6 +559,26 @@ flowchart LR
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
 
+### Sending agent emails from your own address (Send as)
+
+Agent emails, birthday wishes and anniversaries are drafted or sent through the **Gmail account** connected in **Configurations → Agent Emails → Email**. To have them show **From: realtorjanardhan@cherishhomesrealty.com** instead:
+
+```mermaid
+flowchart LR
+  A[Site] -->|Gmail API| B[Connected Gmail account]
+  B -->|Send mail as<br/>via smtp.resend.com| C[Resend]
+  C --> D[Agent sees From:<br/>your cherishhomesrealty.com address]
+  D -->|Reply| E[Cloudflare Email Routing]
+  E --> B
+```
+
+1. **Cloudflare → Email → Email Routing:** the address forwards to the connected Gmail account (cherishhomesrealty.com mail uses Cloudflare Email Routing, not a mailbox).
+2. **Resend → API Keys:** create a key with **Sending access** for cherishhomesrealty.com (separate from the newsletter key).
+3. **Gmail → Settings → Accounts and Import → Send mail as → Add another email address:** SMTP server `smtp.resend.com`, port `587`, username `resend`, password = that key, TLS. Click the confirmation link Gmail sends.
+4. **Configurations → Agent Emails → Send as:** enter the address. Empty = emails come from the Gmail address.
+
+If the address isn't verified in that Gmail account, Gmail quietly sends from the Gmail address instead. In test mode (Production = No) every email still goes to **To Email**. Resend's free plan allows 100 emails a day, shared with the newsletter.
+
 ### Newsletter
 
 **Settings → Newsletter** sends new assumable-loan homes and turnkey rentals by email to people who signed up on the site.
