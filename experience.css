@@ -1451,3 +1451,10 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .prof-msg{grid-column:1/-1;margin:0;color:#a2341f;font-size:13px}
 .prof-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sos-app .prof-nudge{bottom:calc(76px + env(safe-area-inset-bottom))}
+/* Your pages (Admin → Users → Pages): Review pages turned on for a buyer, view only */
+.mp-tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:6px 0 18px}
+.mp-tab{display:grid;gap:4px;text-align:left;padding:16px 18px;border:1px solid #e3ddcf;border-radius:14px;background:#fff;cursor:pointer;transition:border-color .2s}
+.mp-tab b{font-size:15px;color:#0a1830}.mp-tab small{color:#6b7280;font-size:12.5px;line-height:1.4}
+.mp-tab:hover{border-color:#c9a24e}.mp-tab.on{border-color:#c9a24e;box-shadow:0 0 0 2px rgba(201,162,78,.35);background:#fffaf0}
+.mp-view{margin:0 0 28px}.mp-view header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.mp-about{margin:4px 0 10px}.mp-table td a{white-space:nowrap}

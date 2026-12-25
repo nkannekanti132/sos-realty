@@ -203,6 +203,17 @@ flowchart LR
   I & D --> E([New matches arrive by email])
 ```
 
+### Your pages
+
+Janardhan can open some of his research pages to you, such as **Price Changes**, **Builder Deals** or **Builder Quick Move-in Homes**. When he does, they appear under **Your pages** on your account. Click one to see it as a table: click a column heading to sort, and **Refresh** for the latest. These pages are view only. Pages with assumable-loan or rental details ask you to sign the Investor Access Agreement first, on the Assumable homes page.
+
+```mermaid
+flowchart LR
+  A[Your account] --> B[Your pages]
+  B --> C[Click a page]
+  C --> D[View-only table:<br/>sort, filter, refresh]
+```
+
 ### Homes Janardhan picked for you
 
 When you're touring homes with Janardhan, the homes he picks for you appear at the top of **Saved homes**. Sign in with the same email you gave Janardhan to see them. For each home you can answer:

@@ -461,6 +461,7 @@ flowchart TD
 
 - **Last pull** is saved as soon as the listings are scanned. The **listing cache** (a saved copy of every home for sale) is built after that, and only when it fits in the site's memory (about 3,500 homes). With more homes than that it is skipped, which is not an error: home search reads the live MLS feed.
 - **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
+- **Listing date** is the date the home was listed in the MLS (its listing contract date, or the on-market date when that is missing). **Date added** is when this site first found the listing. Click either heading to sort. Listings found before Dec 25, 2026 get their listing date filled in automatically, about 400 every 15 minutes; until then they show **…**, and **—** means the MLS has no date for that home.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
@@ -510,6 +511,36 @@ All vendor lists use the same layout and fields:
 - Forms start with **First Name, Last Name, Email, Phone**.
 - **Contacted today** sets Last Contacted. More than 90 days, or never, shows in red.
 - **Users** lists everyone with a site account and their role. **Investor Access** controls the investor agreement.
+
+### Sharing Review pages with a buyer (Users → Pages)
+
+You can let a signed-in buyer see some of the **Review** pages, view only. On **Users**, click **None · Choose** (or **2 pages · Choose**) in the buyer's **Pages** column, tick the pages, and click **Save pages**. Nothing is turned on until you do, and each buyer is set separately. Admins always see every page.
+
+```mermaid
+flowchart LR
+  A[Admin → Users → Pages · Choose] --> B[Tick pages → Save pages]
+  B --> C[Buyer's account:<br/>Your pages]
+  C --> D{Page needs the<br/>Investor Access Agreement?}
+  D -->|No, or signed| E[View-only table,<br/>sort and filter]
+  D -->|Not signed| F[Asked to sign it on<br/>the Assumable homes page]
+```
+
+| Page | What the buyer sees |
+|---|---|
+| Listings and Loans* | Posted assumable homes: address, MLS #, price, loan, rate, balance, payment, down payment, months left, rental restrictions, non-VA buyers, verified |
+| Assumable for Review* | Homes still being checked (not Rejected or Off market): address, MLS #, price, MLS status, review status, rate, balance, payment, date found |
+| Price Changes | The same price changes as the public page |
+| Builder Deals | Active deals |
+| Builder Rate Offers | New and Verified offers |
+| Builder Quick Move-in Homes | Homes not hidden or gone, plus MLS new construction |
+| TurnKey Rentals* | Posted rentals: address, MLS #, price, beds, baths, rent, yields, lease end |
+
+\* Needs the buyer to have signed the **Investor Access Agreement**, same as the public Assumable and Rentals pages.
+
+- The server builds each buyer table itself and sends only the columns above: never notes, reject reasons, matched remarks, agent remarks, agent names or emails, email status or review history. There are no buttons that change anything.
+- A page that is not turned on for that buyer returns nothing, even if they try the link directly.
+- Turning a page off takes effect the next time the buyer opens or refreshes it. Removing a user removes their pages.
+- Some of these pages show MLS listing data to signed-in buyers; share them only within what the MLS (VOW) rules allow.
 
 ---
 
