@@ -106,6 +106,10 @@ flowchart TD
 
 ---
 
+### Complete your profile
+
+If your account is missing your **first name**, **last name** or **phone number** (phone only once text-message codes are set up on the site), a **Complete your profile** box appears after you sign in. Type your first and last name and click **Save name**. **Add phone number** opens Account settings, where your phone is confirmed with a texted code. **Remind me later** hides the box for a week; **×** hides it until you next sign in.
+
 ### The newsletter: new deals by email
 
 Get new assumable-loan homes and turnkey rentals by email, **daily** or **weekly**:
@@ -197,6 +201,17 @@ flowchart LR
   F --> I[Instant]
   F --> D[Daily]
   I & D --> E([New matches arrive by email])
+```
+
+### Your pages
+
+Janardhan can open some of his research pages to you, such as **Price Changes**, **Builder Deals** or **Builder Quick Move-in Homes**. When he does, they appear under **Your pages** on your account. Click one to see it as a table: click a column heading to sort, and **Refresh** for the latest. These pages are view only. Pages with assumable-loan or rental details ask you to sign the Investor Access Agreement first, on the Assumable homes page.
+
+```mermaid
+flowchart LR
+  A[Your account] --> B[Your pages]
+  B --> C[Click a page]
+  C --> D[View-only table:<br/>sort, filter, refresh]
 ```
 
 ### Homes Janardhan picked for you

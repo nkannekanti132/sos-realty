@@ -144,6 +144,8 @@ export const FLAGS = [
     info: 'Used only while Production is No: every automatic email (agent emails, birthday wishes, loan anniversaries) is addressed here instead of to the real person. Any email address works.' },
   { key: 'bcc_emails', group: 'Agent Emails', name: 'BCC emails', type: 'emaillist', optional: true, def: '',
     info: 'Hidden copies (BCC) of every assumable-loan email to agents, birthday wish, loan anniversary and home closing anniversary go to these addresses. Separate several with commas (up to 10). Used when Production is Yes; while Production is No, test emails are not copied (use "Also send to the BCC addresses" in Send a test email to check). Sign-in codes and error alerts are never copied. Leave empty for no BCC.' },
+  { key: 'send_as_email', group: 'Agent Emails', name: 'Send as', type: 'email', optional: true, def: '',
+    info: 'Optional. The From address agent emails, birthday wishes and anniversaries show, for example your cherishhomesrealty.com address. It must be set up first in the connected Gmail account under Settings → Accounts and Import → Send mail as (Gmail sends it through Resend). Empty = emails come from the Gmail address above. Replies go to this address.' },
   { key: 'sender_name', group: 'Agent Emails', name: 'Sender name', type: 'text', def: 'Janardhan Vangala',
     info: 'Used for {SenderName} in the email template.' },
   { key: 'sender_phone', group: 'Agent Emails', name: 'Sender phone', type: 'text', def: '(702) 215-1838',
@@ -537,6 +539,7 @@ function cleanListing(l) {
     status: s(l.StandardStatus, 60),
     pub: s(l.PublicRemarks, 10000),
     agent: s(l.PrivateRemarks, 10000),
+    listed: s(l.ListingContractDate || l.OnMarketDate, 10) || null,
     agentName: s(l.ListAgentFullName, 200),
     agentFirst: s(l.ListAgentFirstName, 100) || s(l.ListAgentFullName, 200).split(/\s+/)[0] || '',
     agentEmail: s(l.ListAgentEmail, 254).trim().toLowerCase()
@@ -547,6 +550,8 @@ function cleanListing(l) {
 export async function automationMigrate(env) {
   const cols = (await env.DB.prepare('PRAGMA table_info(assumable_review)').all()).results.map(c => c.name);
   if (cols.length && !cols.includes('loan_hints')) await addColumn(env, 'ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT');
+  // Dec 25, 2026: the MLS listing date (ListingContractDate, else OnMarketDate). NULL = not looked up yet; '' = the MLS has none.
+  if (cols.length && !cols.includes('listing_date')) await addColumn(env, 'ALTER TABLE assumable_review ADD COLUMN listing_date TEXT');
   /* One time (Dec 16, 2026): Coming Soon, Under Contract and Pending listings were skipped because of the status
      spellings above. Forget the last scan time once, so the next feed pull re-reads every on-market listing. */
   const ONCE = 'once_rescan_statuses_2026_12_16';
@@ -672,10 +677,10 @@ export async function scanListings(env, listings, source) {
           const emailStatus = m.matchType === 'Possible negative mention' ? 'Not sent' : 'Queued';
           await env.DB.prepare(`INSERT INTO assumable_review (listing_key, mls_number, address, city, list_price, mls_status, match_type, matched_field,
               matched_term, matched_snippet, remarks_hash, review_status, reviewed_by, reviewed_at, agent_name, agent_first_name, agent_email,
-              email_status, first_detected_at, last_checked_at, loan_hints) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+              email_status, first_detected_at, last_checked_at, loan_hints, listing_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .bind(l.key, l.mls, l.address, l.city, l.price, l.status, m.matchType, m.matchedField, m.matchedTerm, m.snippet, hash, status,
               auto ? 'Automatic' : null, auto ? now : null, l.agentName, l.agentFirst, l.agentEmail, emailStatus, now, now,
-              JSON.stringify(extractLoanHints(l.pub, l.agent))).run();
+              JSON.stringify(extractLoanHints(l.pub, l.agent)), l.listed).run();
           if (auto) { await ensureLoanRow(env, l.key); summary.autoPosted++; }
           await audit(env, source, 'assumable.detected', l.key, null, m.matchType + ' · ' + status);
           summary.detected++;
@@ -692,10 +697,10 @@ export async function scanListings(env, listings, source) {
         await env.DB.prepare(`UPDATE assumable_review SET mls_number = ?, address = ?, city = ?, list_price = ?, mls_status = ?, agent_name = ?,
             agent_first_name = ?, agent_email = ?, match_type = COALESCE(?, match_type), matched_field = COALESCE(?, matched_field),
             matched_term = COALESCE(?, matched_term), matched_snippet = COALESCE(?, matched_snippet), keyword_removed = ?, remarks_hash = ?,
-            review_status = ?, last_checked_at = ? WHERE listing_key = ?`)
+            review_status = ?, last_checked_at = ?, listing_date = COALESCE(?, listing_date) WHERE listing_key = ?`)
           .bind(l.mls, l.address, l.city, l.price, l.status, l.agentName, l.agentFirst, l.agentEmail,
             m ? m.matchType : null, m ? m.matchedField : null, m ? m.matchedTerm : null, m ? m.snippet : null,
-            m ? 0 : 1, hash, status, now, l.key).run();
+            m ? 0 : 1, hash, status, now, l.listed, l.key).run();
         if (row.remarks_hash !== hash || row.loan_hints == null) await env.DB.prepare('UPDATE assumable_review SET loan_hints = ? WHERE listing_key = ?').bind(JSON.stringify(extractLoanHints(l.pub, l.agent)), l.key).run();
         if (autoReject) await env.DB.prepare('UPDATE assumable_review SET reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE listing_key = ?')
           .bind('No assumable loan wording (solar or related wording only)', 'Automatic', now, l.key).run();
@@ -1087,7 +1092,11 @@ export async function deliver(env, flags, { to, subject, body, html, draft, bcc 
   if (email.toLowerCase() !== String(flags.outreach_email).toLowerCase()) {
     throw new Error('The connected Gmail account (' + email + ') is not the Email in Configuration (' + flags.outreach_email + '). Reconnect Gmail with ' + flags.outreach_email + ', or change the Email setting.');
   }
-  const raw = buildMime({ from: email, to, subject, body, html, bcc });
+  // Send as: a "Send mail as" address set up in that Gmail account. Gmail uses it as the From address only if
+  // it is verified there; otherwise Gmail quietly sends from the Gmail address.
+  const sendAs = String(flags.send_as_email || '').trim();
+  const from = sendAs ? (flags.sender_name ? `"${String(flags.sender_name).replace(/["\r\n]/g, '')}" <${sendAs}>` : sendAs) : email;
+  const raw = buildMime({ from, to, subject, body, html, bcc });
   const res = await fetch(GMAIL_API + (draft ? 'drafts' : 'messages/send'), {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(draft ? { message: { raw } } : { raw })
@@ -1171,7 +1180,7 @@ async function cached(key, ms, make) {
   if (openCache.size > 50) openCache.delete(openCache.keys().next().value);
   return value;
 }
-const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp,'
+const TRESTLE_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,UnparsedAddress,City,PublicRemarks,PrivateRemarks,ListAgentFullName,ListAgentFirstName,ListAgentEmail,ModificationTimestamp,ListingContractDate,OnMarketDate,'
   + 'OccupantType,LeaseExpiration,LeaseTerm,TotalActualRent,LeaseAmount,LeaseAmountFrequency,ExistingLeaseType,TenantPays,LivingArea,BedroomsTotal,BathroomsTotalInteger,TaxAnnualAmount,AssociationFee,AssociationFeeFrequency';
 
 /* Other scans (turnkey rentals) that run on the same listings after every assumable scan. */
@@ -1356,6 +1365,29 @@ export async function listingCoords(env, keys) {
     out.push(...((await res.json()).value || []));
   }
   return out;
+}
+
+/* Fill in the MLS listing date for review rows that don't have one yet (rows found before Dec 25, 2026).
+   Runs on the 15-minute tick, up to `limit` rows a run, until every row has been looked up once. */
+export async function backfillListingDates(env, limit = 400) {
+  if (!feedConfigured(env)) return { checked: 0, found: 0, left: 0 };
+  const rows = (await env.DB.prepare('SELECT listing_key FROM assumable_review WHERE listing_date IS NULL LIMIT ?').bind(limit).all().catch(() => ({ results: [] }))).results;
+  if (!rows.length) return { checked: 0, found: 0, left: 0 };
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return { checked: 0, found: 0, left: rows.length, error: 'Trestle sign-in failed.' };
+  let found = 0, checked = 0;
+  for (let i = 0; i < rows.length; i += 40) {
+    const keys = rows.slice(i, i + 40).map(r => r.listing_key);
+    const ors = keys.map(k => "ListingKey eq '" + String(k).replace(/'/g, "''") + "'").join(' or ');
+    const res = await fetch(TRESTLE_PROPERTY + '?$select=ListingKey,ListingContractDate,OnMarketDate&$filter=' + encodeURIComponent('(' + ors + ')') + '&$top=40',
+      { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (!res.ok) break;
+    const by = new Map(((await res.json()).value || []).map(r => [r.ListingKey, String(r.ListingContractDate || r.OnMarketDate || '').slice(0, 10)]));
+    await env.DB.batch(keys.map(k => { const d = by.get(k) || ''; if (d) found++; return env.DB.prepare('UPDATE assumable_review SET listing_date = ? WHERE listing_key = ?').bind(d, k); }));
+    checked += keys.length;
+  }
+  const left = (await env.DB.prepare('SELECT COUNT(*) AS n FROM assumable_review WHERE listing_date IS NULL').first().catch(() => ({ n: 0 }))).n;
+  return { checked, found, left };
 }
 
 const catalogCache = new Map();

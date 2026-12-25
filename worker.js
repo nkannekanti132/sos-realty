@@ -5,7 +5,7 @@
  */
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, backfillListingDates, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
@@ -29,6 +29,7 @@ import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, close
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
 import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
+import { PAGE_ACCESS_SCHEMA, PAGE_ACCESS_RESET_TABLES, pageAccessState, pageAccessAction } from './page-access.js';
 import { NEWSLETTER_SCHEMA, NEWSLETTER_RESET_TABLES, newsletterAction, newsletterRoute, runNewsletterTick } from './newsletter.js';
 import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction, runPriceNightly } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
@@ -93,6 +94,7 @@ const SCHEMA = [
   ...SHOWINGS_SCHEMA,
   ...PUSH_SCHEMA,
   ...QMI_SCHEMA,
+  ...PAGE_ACCESS_SCHEMA,
   ...NEWSLETTER_SCHEMA,
   ...CRM_SCHEMA,
   ...DEALS_SCHEMA,
@@ -294,6 +296,7 @@ async function readState(env, request) {
   const lostLoans = await lostLoansState(env, isAdmin);
   const refi = await refiState(env, isAdmin).catch(() => null);
   const builderRates = await builderRatesState(env, isAdmin).catch(() => null);
+  const pageAccess = await pageAccessState(env, user, isAdmin).catch(() => ({ myPages: [], userPages: null, shareablePages: null }));
   const dropdowns = isAdmin ? await dropdownsState(env) : null;
   // Admin menu order and section headings (Admin → Arrange menu), shared by all admins.
   let adminMenu = null;
@@ -369,6 +372,9 @@ async function readState(env, request) {
     lostLoans,
     refi,
     builderRates,
+    myPages: pageAccess.myPages,
+    userPages: pageAccess.userPages,
+    shareablePages: pageAccess.shareablePages,
     dropdowns,
     adminMenu,
     crmLayout,
@@ -604,6 +610,8 @@ async function mutate(env, request, body) {
   if (showingResult) return showingResult;
   const pushResult = await pushAction(env, { user, client, admin }, action, payload);
   if (pushResult) return pushResult;
+  const pageResult = await pageAccessAction(env, { user, client, admin }, action, payload);
+  if (pageResult) return pageResult;
   const qmiResult = await qmiAction(env, { user, client, admin }, action, payload);
   if (qmiResult) return qmiResult;
   const nlResult = await newsletterAction(env, { user, client, admin }, action, payload, request);
@@ -778,6 +786,7 @@ async function mutate(env, request, body) {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     if (user.id === Number(payload.id)) return json({ ok: false, error: 'You cannot remove your own account.' }, 400);
     await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(Number(payload.id)).run();
+    await env.DB.prepare('DELETE FROM user_pages WHERE user_id = ?').bind(Number(payload.id)).run().catch(() => {});
     return json({ ok: true });
   }
   if (action === 'task.save') {
@@ -1007,7 +1016,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1050,6 +1059,7 @@ export default {
         await runNewsletterTick(env).catch(e => console.log('newsletter', e && e.message));   // 7 AM daily / Monday weekly
         await runPriceNightly(env).catch(e => console.log('price changes nightly', e && e.message));   // 3 AM: saved Price Changes report
         await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 2 builders per run
+        await backfillListingDates(env).catch(e => console.log('listing dates', e && e.message));   // review rows found before listing dates were saved
         return;
       }
       // Each job runs even if the other fails. The backup runs first, before the jobs change anything.

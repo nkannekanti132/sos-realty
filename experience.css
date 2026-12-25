@@ -1442,3 +1442,19 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .pd-agent-remarks h3{margin:0;font:600 18px 'DM Serif Display',Georgia,serif;color:#1f2a44}
 .pd-agent-tag{font:700 11px 'DM Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8a6d2b}
 .pd-agent-text{margin:0;font:15px/1.55 'DM Sans',sans-serif;color:#33302a;white-space:normal}
+/* Complete your profile card after sign-in (Dec 25, 2026) */
+.prof-nudge{position:fixed;right:18px;bottom:18px;z-index:9000;width:min(360px,calc(100vw - 36px));background:#fffdf8;border:1px solid #e4c98d;border-radius:14px;box-shadow:0 18px 40px rgba(31,42,68,.22);padding:16px 18px;font:14px/1.45 'DM Sans',sans-serif;color:#33302a}
+.prof-nudge h3{margin:0 0 4px;font:600 19px 'DM Serif Display',Georgia,serif;color:#1f2a44}.prof-nudge p{margin:0 0 10px}
+.prof-x{position:absolute;top:6px;right:10px;border:0;background:none;font-size:22px;line-height:1;color:#8b857a;cursor:pointer}
+.prof-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.prof-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#5b564c}
+.prof-form input{border:1px solid #d9d3c4;border-radius:8px;padding:8px 10px;font:14px 'DM Sans',sans-serif}.prof-form button{grid-column:1/-1}
+.prof-msg{grid-column:1/-1;margin:0;color:#a2341f;font-size:13px}
+.prof-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sos-app .prof-nudge{bottom:calc(76px + env(safe-area-inset-bottom))}
+/* Your pages (Admin → Users → Pages): Review pages turned on for a buyer, view only */
+.mp-tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:6px 0 18px}
+.mp-tab{display:grid;gap:4px;text-align:left;padding:16px 18px;border:1px solid #e3ddcf;border-radius:14px;background:#fff;cursor:pointer;transition:border-color .2s}
+.mp-tab b{font-size:15px;color:#0a1830}.mp-tab small{color:#6b7280;font-size:12.5px;line-height:1.4}
+.mp-tab:hover{border-color:#c9a24e}.mp-tab.on{border-color:#c9a24e;box-shadow:0 0 0 2px rgba(201,162,78,.35);background:#fffaf0}
+.mp-view{margin:0 0 28px}.mp-view header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.mp-about{margin:4px 0 10px}.mp-table td a{white-space:nowrap}

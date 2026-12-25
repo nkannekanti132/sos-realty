@@ -461,6 +461,7 @@ flowchart TD
 
 - **Last pull** is saved as soon as the listings are scanned. The **listing cache** (a saved copy of every home for sale) is built after that, and only when it fits in the site's memory (about 3,500 homes). With more homes than that it is skipped, which is not an error: home search reads the live MLS feed.
 - **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
+- **Listing date** is the date the home was listed in the MLS (its listing contract date, or the on-market date when that is missing). **Date added** is when this site first found the listing. Click either heading to sort. Listings found before Dec 25, 2026 get their listing date filled in automatically, about 400 every 15 minutes; until then they show **…**, and **—** means the MLS has no date for that home.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
@@ -511,6 +512,36 @@ All vendor lists use the same layout and fields:
 - **Contacted today** sets Last Contacted. More than 90 days, or never, shows in red.
 - **Users** lists everyone with a site account and their role. **Investor Access** controls the investor agreement.
 
+### Sharing Review pages with a buyer (Users → Pages)
+
+You can let a signed-in buyer see some of the **Review** pages, view only. On **Users**, click **None · Choose** (or **2 pages · Choose**) in the buyer's **Pages** column, tick the pages, and click **Save pages**. Nothing is turned on until you do, and each buyer is set separately. Admins always see every page.
+
+```mermaid
+flowchart LR
+  A[Admin → Users → Pages · Choose] --> B[Tick pages → Save pages]
+  B --> C[Buyer's account:<br/>Your pages]
+  C --> D{Page needs the<br/>Investor Access Agreement?}
+  D -->|No, or signed| E[View-only table,<br/>sort and filter]
+  D -->|Not signed| F[Asked to sign it on<br/>the Assumable homes page]
+```
+
+| Page | What the buyer sees |
+|---|---|
+| Listings and Loans* | Posted assumable homes: address, MLS #, price, loan, rate, balance, payment, down payment, months left, rental restrictions, non-VA buyers, verified |
+| Assumable for Review* | Homes still being checked (not Rejected or Off market): address, MLS #, price, MLS status, review status, rate, balance, payment, date found |
+| Price Changes | The same price changes as the public page |
+| Builder Deals | Active deals |
+| Builder Rate Offers | New and Verified offers |
+| Builder Quick Move-in Homes | Homes not hidden or gone, plus MLS new construction |
+| TurnKey Rentals* | Posted rentals: address, MLS #, price, beds, baths, rent, yields, lease end |
+
+\* Needs the buyer to have signed the **Investor Access Agreement**, same as the public Assumable and Rentals pages.
+
+- The server builds each buyer table itself and sends only the columns above: never notes, reject reasons, matched remarks, agent remarks, agent names or emails, email status or review history. There are no buttons that change anything.
+- A page that is not turned on for that buyer returns nothing, even if they try the link directly.
+- Turning a page off takes effect the next time the buyer opens or refreshes it. Removing a user removes their pages.
+- Some of these pages show MLS listing data to signed-in buyers; share them only within what the MLS (VOW) rules allow.
+
 ---
 
 ## 11. Settings
@@ -527,6 +558,26 @@ All vendor lists use the same layout and fields:
 | **Database** | Import from CSV/Excel and look at table data. |
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
+
+### Sending agent emails from your own address (Send as)
+
+Agent emails, birthday wishes and anniversaries are drafted or sent through the **Gmail account** connected in **Configurations → Agent Emails → Email**. To have them show **From: realtorjanardhan@cherishhomesrealty.com** instead:
+
+```mermaid
+flowchart LR
+  A[Site] -->|Gmail API| B[Connected Gmail account]
+  B -->|Send mail as<br/>via smtp.resend.com| C[Resend]
+  C --> D[Agent sees From:<br/>your cherishhomesrealty.com address]
+  D -->|Reply| E[Cloudflare Email Routing]
+  E --> B
+```
+
+1. **Cloudflare → Email → Email Routing:** the address forwards to the connected Gmail account (cherishhomesrealty.com mail uses Cloudflare Email Routing, not a mailbox).
+2. **Resend → API Keys:** create a key with **Sending access** for cherishhomesrealty.com (separate from the newsletter key).
+3. **Gmail → Settings → Accounts and Import → Send mail as → Add another email address:** SMTP server `smtp.resend.com`, port `587`, username `resend`, password = that key, TLS. Click the confirmation link Gmail sends.
+4. **Configurations → Agent Emails → Send as:** enter the address. Empty = emails come from the Gmail address.
+
+If the address isn't verified in that Gmail account, Gmail quietly sends from the Gmail address instead. In test mode (Production = No) every email still goes to **To Email**. Resend's free plan allows 100 emails a day, shared with the newsletter.
 
 ### Newsletter
 
@@ -592,6 +643,30 @@ flowchart TD
 
 - Codes expire after 10 minutes and allow 5 tries. An app code can't be used twice.
 - Never paste passwords, API keys (Trestle, Twilio, Facebook) or secrets into chat, email or tasks. They belong in Cloudflare secrets.
+
+### Text message codes (Twilio)
+
+Phone numbers on accounts and **text message** two-step sign-in use **Twilio Verify**. Each worker (`sos-realty` for production, `sos-realty-qa` for QA) needs three secrets in Cloudflare → the worker → **Settings → Variables and Secrets**: `TWILIO_ACCOUNT_SID` (starts with `AC`), `TWILIO_AUTH_TOKEN` (Twilio's **Live** credentials, not Test) and `TWILIO_VERIFY_SID` (starts with `VA`, from **Verify → Services**). Until all three are set, the site says text codes aren't set up and the *Complete your profile* card doesn't ask for a phone.
+
+```mermaid
+flowchart LR
+  A[Person types mobile number] --> B[Site asks Twilio Verify<br/>to text a code]
+  B -->|sent| C[Person enters the 6-digit code]
+  C --> D([Number saved as verified])
+  B -->|refused| E[Error message<br/>admins also see Twilio's code]
+```
+
+When a code can't be sent, an admin sees Twilio's error code in brackets:
+
+| Twilio code | Meaning | Fix |
+|---|---|---|
+| 20003 | Account SID or Auth Token wrong | Copy both again from Twilio's **Account Info** (Live credentials) and re-save the secrets |
+| 20404 | Verify Service not found | Use the `VA…` SID from **Verify → Services** |
+| 21608 | Account can only text verified numbers | Twilio needs an approved **Trust Hub → Primary Customer Profile** (Individual is enough for login codes); for a quick test add the number under **Verified Caller IDs** |
+| 60410 / 60605 | Blocked by Twilio fraud or country settings | **Verify → Settings → Geo permissions**: allow United States |
+| 60203 / 429 | Too many codes to one number | Wait 10 minutes |
+
+Twilio charges per code sent, on QA as well as production. Twilio's **Monitor → Logs** shows each attempt.
 
 ---
 

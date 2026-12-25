@@ -91,9 +91,11 @@ export function phoneE164(raw) {
 }
 export const phoneDisplay = e => /^\+1\d{10}$/.test(e) ? `(${e.slice(2, 5)}) ${e.slice(5, 8)}-${e.slice(8)}` : e;
 async function twilio(env, path, form) {
-  const res = await fetch(`https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SID}/${path}`, {
+  // Keys are trimmed: a space or line break copied with a secret makes Twilio refuse the sign-in (error 20003).
+  const sid = String(env.TWILIO_ACCOUNT_SID || '').trim(), tok = String(env.TWILIO_AUTH_TOKEN || '').trim(), svc = String(env.TWILIO_VERIFY_SID || '').trim();
+  const res = await fetch(`https://verify.twilio.com/v2/Services/${svc}/${path}`, {
     method: 'POST',
-    headers: { authorization: 'Basic ' + btoa(env.TWILIO_ACCOUNT_SID + ':' + env.TWILIO_AUTH_TOKEN), 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { authorization: 'Basic ' + btoa(sid + ':' + tok), 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(form)
   });
   const data = await res.json().catch(() => ({}));
@@ -838,7 +840,14 @@ export function makeAuth(h) {
     const { status, data } = await twilio(env, 'Verifications', { To: e164, Channel: 'sms' });
     if (status === 429 || data.code === 60203) return json({ ok: false, error: 'Too many codes were sent to this number. Wait 10 minutes and try again.' }, 429);
     if (data.code === 60200 || data.code === 21614 || data.code === 60205) return json({ ok: false, error: 'That number can’t receive text messages. Enter a mobile number.' }, 400);
-    if (status >= 300 || !data.sid) return json({ ok: false, error: 'The code could not be sent. Check the number and try again.' }, 502);
+    if (status >= 300 || !data.sid) {
+      // Dec 25, 2026: say why. Admins see Twilio's own code and reason; everyone gets a plain hint for setup problems.
+      console.log('twilio verify failed', status, data.code, data.message);
+      const why = { 20003: 'the Twilio Account SID or Auth Token is not right', 20404: 'the Verify Service SID was not found in this Twilio account',
+        60410: 'Twilio blocked this number (fraud protection)', 60605: 'texts to this country are turned off in Twilio (Verify → Geo permissions)', 21608: 'the Twilio account can only text verified numbers' }[data.code];
+      const tail = user && user.role === 'admin' ? ` (Twilio ${data.code || status}: ${why || String(data.message || '').slice(0, 160)})` : '';
+      return json({ ok: false, error: ([20003, 20404].includes(data.code) ? 'Text messages are not working on this site right now.' : 'The code could not be sent. Check the number and try again.') + tail, twilioCode: user && user.role === 'admin' ? data.code || status : undefined }, 502);
+    }
     return json({ ok: true, phone: e164, display: phoneDisplay(e164) });
   }
 
