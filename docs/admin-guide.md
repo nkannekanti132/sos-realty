@@ -445,6 +445,10 @@ flowchart TD
   S --> RT[Look for tenant / lease in place]
   S --> PC[Record price changes]
   S --> RC[Re-check homes still active<br/>not checked for 2+ days]
+  S --> LP[Last pull time saved]
+  LP --> SZ{Small enough for<br/>the listing cache?}
+  SZ -->|Yes, about 3,500 homes or fewer| LC[Listing cache saved]
+  SZ -->|No| LV[Skipped: the site reads<br/>the live MLS feed]
   A --> RV[Assumable for Review]
   RV --> D{Approve?}
   D -->|Yes| PUB[Shows on the site as Assumable]
@@ -455,6 +459,7 @@ flowchart TD
   PR --> PCH
 ```
 
+- **Last pull** is saved as soon as the listings are scanned. The **listing cache** (a saved copy of every home for sale) is built after that, and only when it fits in the site's memory (about 3,500 homes). With more homes than that it is skipped, which is not an error: home search reads the live MLS feed.
 - **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
@@ -467,7 +472,7 @@ flowchart TD
 
 **Review → Builder Quick Move-in Homes** (admins only) lists the new homes Las Vegas builders have built or are building now, in one place:
 
-- **From the MLS:** every new-construction home for sale in the listing cache (marked New Construction, Under Construction or To Be Built), with the builder and plan from the MLS. These update with each feed pull.
+- **From the MLS:** every new-construction home for sale in the listing cache (marked New Construction, Under Construction or To Be Built), with the builder and plan from the MLS. These update with each feed pull. When the listing cache is skipped because there are too many homes, this part is empty and only the builder-website homes show.
 - **From builder websites:** the site reads each builder's Las Vegas page, opens up to 8 quick move-in / move-in ready pages linked from it, and AI lists the homes. Pages that load their homes with JavaScript (Lennar, Pulte, KB and most big builders) are opened in **Cloudflare's browser** first, up to 5 pages per builder.
 - **When it runs:** 2 builders every 15 minutes, so every builder is read about once a day (**Configurations → Builder Quick Move-in Homes → Scan builder websites daily**). **Scan builder websites** puts all of them in line now (done in about 2 hours); **Scan** next to one builder under **Builder websites** reads that builder right away.
 - **Cost:** the browser is part of the Workers Paid plan: 10 browser hours a month are included; the daily scan uses a few hours a month.

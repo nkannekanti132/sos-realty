@@ -1514,6 +1514,16 @@ function catalogFromSnapshot(snap, params) {
 }
 
 /** Refresh the public for-sale catalog. Called only from a feed pull, never from a page view. */
+/* The cache is held in memory while it is built and by every page that reads it, and a worker has 128 MB. About 12,000
+   homes with photos need more than that, which stopped the worker part way (Dec 25, 2026). Above this size (in
+   characters, about 3,500 homes) it is not built, and the pages read the live feed as they do without a cache. */
+const CATALOG_CACHE_MAX = 12e6;
+async function skipCatalogCache(env, homes) {
+  // Never leave an older copy behind: the pages would keep showing it.
+  if (env.BACKUPS.delete) await env.BACKUPS.delete(CATALOG_CACHE_KEY).catch(() => {});
+  catalogSnap = { pulledAt: '', data: null };
+  return { ok: false, skipped: true, homes: homes || null, note: 'Too many homes for the listing cache. The site reads the live feed instead.' };
+}
 export async function refreshCatalogCache(env) {
   if (!feedConfigured(env)) return { ok: false, error: 'The public Trestle feed is not connected.' };
   if (!env.BACKUPS) return { ok: false, error: 'Listing cache storage is not connected.' };
@@ -1521,12 +1531,13 @@ export async function refreshCatalogCache(env) {
   if (!access) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
   const filter = [FOR_SALE, "PropertyType eq 'Residential'", VALLEY].join(' and ');
   const expand = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
-  let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=100&$expand=' + encodeURIComponent(expand);
+  let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$count=true&$top=100&$expand=' + encodeURIComponent(expand);
   const properties = [], media = [];
+  let size = 0, count = 0;
   for (let page = 0; url && page < 250; page++) {
     let res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
     if (!res.ok && page === 0) {
-      url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=100';
+      url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$count=true&$top=100';
       res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
     }
     if (!res.ok) throw new Error('Trestle answered ' + res.status + ' while saving the listing cache.');
@@ -1535,7 +1546,11 @@ export async function refreshCatalogCache(env) {
       const packed = publicProperty(row);
       properties.push(packed.property);
       media.push(...packed.media);
+      size += JSON.stringify(packed).length;
     });
+    if (page === 0) count = Number(data['@odata.count']) || 0;
+    // Too big already, or it will be by the last page (from the average so far and the feed's own count).
+    if (size > CATALOG_CACHE_MAX || (count && properties.length && size / properties.length * count > CATALOG_CACHE_MAX)) return skipCatalogCache(env, count);
     url = data['@odata.nextLink'] || null;
   }
   if (!properties.length) throw new Error('The listing cache pull returned no homes.');
@@ -1788,9 +1803,12 @@ export async function runScheduled(env, source = 'Daily feed pull') {
     const summary = await scanListings(env, extra.length ? all.concat(extra) : all, source);
     summary.rechecked = { stale: stale.length, found: rechecked };
     summary.extra = await runFeedScanners(env, all, source);
+    // The pull itself is done: save that before the listing cache, so a problem there can't lose it.
+    await setInternal(env, '_trestle_last_scan', started);
+    await setInternal(env, '_trestle_last_run', JSON.stringify({ at: startedAt, source, ok: true, summary }));
+    await setInternal(env, '_trestle_running', '');
     try { summary.catalog = await refreshCatalogCache(env); }
     catch (err) { summary.catalog = { ok: false, error: err.message || String(err) }; await recordErrors(env, null, [{ automation: 'Listing cache', listing: null, message: err.message || String(err) }]); }
-    await setInternal(env, '_trestle_last_scan', started);
     await setInternal(env, '_trestle_last_run', JSON.stringify({ at: startedAt, source, ok: true, summary }));
     return summary;
   } catch (err) {
