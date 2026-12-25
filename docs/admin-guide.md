@@ -203,6 +203,39 @@ flowchart LR
 - **Spouse**: pick from contacts (searchable). Both contacts are linked to each other.
 - **Relationships**: link any two contacts. **Parent/Child**, **Grandparent/Grandchild** and **Employer/Employee** read the other way round from the other contact; other relationships read the same from both sides. You can edit the list under **Settings → Dropdowns → Contacts → Relationship**.
 
+### Hot, Warm and Cold
+
+Every contact shows **Hot**, **Warm** or **Cold** and a score from 0 to 100. The site works it out each time you open the CRM, from what the person did **on the website** in the last 90 days. You don't set it, and it is separate from the stage (New, Touring, Closed…).
+
+| What they did on the site | Points | Most it can add |
+|---|---|---|
+| Viewed a home | 2 each | 30 |
+| Saved a home (♥) | 8 each | 24 |
+| Saved a search | 5 each | 15 |
+| Set up an alert | 10 | 10 |
+| Sent an inquiry (contact form, Let's talk, a question about a home) | 15 each | 30 |
+
+- The first inquiry always counts (it is how they became a lead), so every contact starts at **15**.
+- **Last active** 31–90 days ago: the score is halved. More than 90 days ago: one fifth.
+- **Hot** = 50 or more · **Warm** = 25–49 · **Cold** = under 25.
+- Your own calls, notes, texts and showings do **not** change it. Browsing before they signed in or contacted you, or on another device, isn't linked to them.
+- Examples: one inquiry only = 15, Cold. Viewed 5 homes and saved 1 = 33, Warm. Viewed 10, saved 2, saved a search and an alert = 66, Hot (33, Warm, if all of that was 45 days ago).
+
+```mermaid
+flowchart LR
+  A[Site activity<br/>last 90 days] --> P[Points:<br/>views 2 · saves 8 · searches 5<br/>alert 10 · inquiries 15]
+  P --> R{Last active}
+  R -->|30 days or less| F[Full score]
+  R -->|31–90 days| H[Half]
+  R -->|More than 90| T[One fifth]
+  F --> S{Score}
+  H --> S
+  T --> S
+  S -->|50+| HOT[Hot]
+  S -->|25–49| WARM[Warm]
+  S -->|Under 25| COLD[Cold]
+```
+
 ### Duplicates
 
 ```mermaid
