@@ -58,6 +58,8 @@ mindmap
 
 ### How things work on every page
 
+- **Pull latest data** (top right) pulls the MLS feed now. Next to it, **Last pull: Dec 24, 6:02 AM** shows when the feed was last pulled (the daily pull or your last click); hover over it for how many listings were checked. If the last pull failed, it says so in red.
+
 | What | How |
 |---|---|
 | **IDs are links** | Any ID in a table (L-0012, M-0040, H-0007, RP-0001, CPA-0001…) opens that record. |
@@ -202,6 +204,39 @@ flowchart LR
 - **Next follow-up** is a date on the contact, separate from task due dates. When it's in the past, the contact shows **Follow-up overdue**. Change or clear the date in Contact details.
 - **Spouse**: pick from contacts (searchable). Both contacts are linked to each other.
 - **Relationships**: link any two contacts. **Parent/Child**, **Grandparent/Grandchild** and **Employer/Employee** read the other way round from the other contact; other relationships read the same from both sides. You can edit the list under **Settings → Dropdowns → Contacts → Relationship**.
+
+### Hot, Warm and Cold
+
+Every contact shows **Hot**, **Warm** or **Cold** and a score from 0 to 100. The site works it out each time you open the CRM, from what the person did **on the website** in the last 90 days. You don't set it, and it is separate from the stage (New, Touring, Closed…).
+
+| What they did on the site | Points | Most it can add |
+|---|---|---|
+| Viewed a home | 2 each | 30 |
+| Saved a home (♥) | 8 each | 24 |
+| Saved a search | 5 each | 15 |
+| Set up an alert | 10 | 10 |
+| Sent an inquiry (contact form, Let's talk, a question about a home) | 15 each | 30 |
+
+- The first inquiry always counts (it is how they became a lead), so every contact starts at **15**.
+- **Last active** 31–90 days ago: the score is halved. More than 90 days ago: one fifth.
+- **Hot** = 50 or more · **Warm** = 25–49 · **Cold** = under 25.
+- Your own calls, notes, texts and showings do **not** change it. Browsing before they signed in or contacted you, or on another device, isn't linked to them.
+- Examples: one inquiry only = 15, Cold. Viewed 5 homes and saved 1 = 33, Warm. Viewed 10, saved 2, saved a search and an alert = 66, Hot (33, Warm, if all of that was 45 days ago).
+
+```mermaid
+flowchart LR
+  A[Site activity<br/>last 90 days] --> P[Points:<br/>views 2 · saves 8 · searches 5<br/>alert 10 · inquiries 15]
+  P --> R{Last active}
+  R -->|30 days or less| F[Full score]
+  R -->|31–90 days| H[Half]
+  R -->|More than 90| T[One fifth]
+  F --> S{Score}
+  H --> S
+  T --> S
+  S -->|50+| HOT[Hot]
+  S -->|25–49| WARM[Warm]
+  S -->|Under 25| COLD[Cold]
+```
 
 ### Duplicates
 
@@ -416,11 +451,15 @@ flowchart TD
   D -->|No| X[Hidden]
   RT --> TR[TurnKey Rentals]
   PC --> PCH[Price Changes page]
+  N[Every night 3 AM Pacific] --> PR[Price Changes report<br/>built and saved]
+  PR --> PCH
 ```
 
+- **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
+- **Price Changes** opens the report saved at **3 AM Pacific** each night, so it opens in a second or two; the top line says when it was calculated. **Refresh now** reads the MLS feed again (about 10 seconds) and saves that copy for everyone, the public Price Changes page included. The first 300 rows are drawn; **Show all** draws the rest, and sorting a column draws them all first. Search, filters and Export CSV always use every row.
 - **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
 
 

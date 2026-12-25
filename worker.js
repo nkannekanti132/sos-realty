@@ -5,7 +5,7 @@
  */
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
-  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
+  gmailConnectUrl, gmailCallback, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
 import { APP_SECRETS } from './app-secrets.js';
 import { recordIdsMigrate } from './record-ids.js';
 import { submitInquiry } from './inquiries.js';
@@ -30,7 +30,7 @@ import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAc
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
 import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
 import { NEWSLETTER_SCHEMA, NEWSLETTER_RESET_TABLES, newsletterAction, newsletterRoute, runNewsletterTick } from './newsletter.js';
-import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
+import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction, runPriceNightly } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
@@ -633,6 +633,11 @@ async function mutate(env, request, body) {
   if (menuResult) return menuResult;
   const investorResult = await investorAction(env, { user, client, admin }, action, payload, request);
   if (investorResult) return investorResult;
+  // Assumable for Review: the Rejected and Off market rows, loaded when the admin asks for them.
+  if (action === 'review.archive') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    return json({ ok: true, rows: await reviewArchive(env) });
+  }
   // A home's agent remarks (MLS PrivateRemarks), for admins only, on the home's details page.
   if (action === 'listing.agentRemarks') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
@@ -1043,6 +1048,7 @@ export default {
       if (event.cron === '*/15 * * * *') {
         await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
         await runNewsletterTick(env).catch(e => console.log('newsletter', e && e.message));   // 7 AM daily / Monday weekly
+        await runPriceNightly(env).catch(e => console.log('price changes nightly', e && e.message));   // 3 AM: saved Price Changes report
         await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 2 builders per run
         return;
       }

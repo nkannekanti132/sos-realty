@@ -112,7 +112,7 @@
   }
   try{const saved=JSON.parse(localStorage.getItem(USER_KEY)||'null');if(saved&&saved.email)remote.session=saved;}catch{}
   /* Assumable review, feature flags, Gmail status and automation errors. The Worker sends the full set only to an admin session. */
-  const takeAutomation=s=>{remote.review=s.assumable_review||[];remote.flags=s.flags||[];remote.gmail=s.gmail||null;remote.autoErrors=s.automation_errors||[];remote.audit=s.audit_log||[];remote.dnc=s.do_not_contact||[];remote.feed=s.feed||null;remote.greetings=s.greetings||null;remote.payments=s.closedPayments||[];remote.loanPays=s.loanPayments||[];remote.rentals=s.rentals||[];remote.rentalScan=s.rentalScan||null;remote.siteMenu=s.siteMenu||null;remote.investor=s.investor||null;remote.teasers=s.investorTeasers||null;remote.agreements=s.investorAgreements||[];};
+  const takeAutomation=s=>{remote.review=s.assumable_review||[];remote.reviewCounts=s.assumable_review_counts||null;remote.reviewArchive=null;remote.flags=s.flags||[];remote.gmail=s.gmail||null;remote.autoErrors=s.automation_errors||[];remote.audit=s.audit_log||[];remote.dnc=s.do_not_contact||[];remote.feed=s.feed||null;remote.greetings=s.greetings||null;remote.payments=s.closedPayments||[];remote.loanPays=s.loanPayments||[];remote.rentals=s.rentals||[];remote.rentalScan=s.rentalScan||null;remote.siteMenu=s.siteMenu||null;remote.investor=s.investor||null;remote.teasers=s.investorTeasers||null;remote.agreements=s.investorAgreements||[];};
   const mutate=(action,payload)=>fetch('/api/mutate',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({action,payload})}).then(async r=>{const data=await r.json().catch(()=>({ok:false,error:'The database did not answer.'}));if((r.status===401||r.status===403)&&remote.session)setTimeout(()=>pull(),0);return (!r.ok||data.ok===false)?{...(data&&typeof data==='object'?data:{}),ok:false,error:data.error||'The database rejected that edit.'}:data;}).catch(()=>offline);
   /* Dropdown lists from Admin → Dropdowns (admins only; others keep the built-in lists). The older list names
      (MockAPI.LOAN_TYPES …) are kept in step so every form and filter uses the maintained lists. */
@@ -209,7 +209,11 @@
     async notDuplicate(ids,undo){if(!remote.on)return offline;const res=await mutate('lead.notdup',{ids,undo:!!undo});await pull();return res;},
     /* ---------- Assumable review, configuration and automation ---------- */
     isAdminSession(){return remote.session?.role==='admin';},
-    getReview(){return this.isAdminSession()?remote.review:[];},
+    getReview(){if(!this.isAdminSession())return [];if(remote.reviewArchive){if(remote.reviewAll&&remote.reviewAll.src===remote.review&&remote.reviewAll.arc===remote.reviewArchive)return remote.reviewAll.rows;const rows=[...remote.review,...remote.reviewArchive];remote.reviewAll={src:remote.review,arc:remote.reviewArchive,rows};return rows;}return remote.review;},
+    /* Dec 25, 2026: Rejected and Off market review rows come only on request (they are most of the list). */
+    reviewCounts(){return this.isAdminSession()?remote.reviewCounts:null;},
+    reviewArchiveLoaded(){return !!remote.reviewArchive;},
+    async loadReviewArchive(){if(!remote.on||!this.isAdminSession())return offline;if(remote.reviewArchive)return {ok:true};const res=await mutate('review.archive',{});if(res&&res.ok)remote.reviewArchive=res.rows||[];return res;},
     getFlags(){return this.isAdminSession()?remote.flags:[];},
     flag(key){const f=remote.flags.find(x=>x.key===key);return f?f.value:null;},
     getGmail(){return remote.gmail;},
@@ -226,7 +230,7 @@
     async resetCrmLayout(){if(!remote.on)return offline;remote.crmLayout=null;return mutate('crmlayout.reset',{});},
     async saveAdminMenu(items){if(!remote.on)return offline;const res=await mutate('adminmenu.save',{items});if(res&&res.ok)remote.adminMenu=res.items;return res;},
     async resetAdminMenu(){if(!remote.on)return offline;const res=await mutate('adminmenu.reset',{});if(res&&res.ok)remote.adminMenu=null;return res;},
-    async pullPriceChanges(){if(!remote.on)return offline;return mutate('prices.pull',{});},
+    async pullPriceChanges(refresh){if(!remote.on)return offline;return mutate('prices.pull',refresh?{refresh:true}:{});},
     /* Public Price Changes page (flagged listings only after an admin shows them), and the admin decision. */
     async publicPriceChanges(){return mutate('prices.public',{});},
     async priceReview(key,decision,sig){if(!remote.on)return offline;return mutate('prices.review',{key,decision:decision||'',sig:sig||''});},

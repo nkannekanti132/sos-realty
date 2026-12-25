@@ -1825,7 +1825,11 @@ export async function automationState(env, isAdmin) {
     env.DB.prepare('SELECT email FROM do_not_contact').all()
   ]);
   const metaBy = Object.fromEntries(meta.results.map(r => [r.key, r]));
-  out.assumable_review = review.results.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
+  /* Dec 25, 2026: Rejected and Off market rows (about 80% of the list) are not sent with every page load; the admin page
+     loads them (review.archive) when the Rejected or Off market filter is picked or a search is typed. Counts are sent for all. */
+  const reviewAll = review.results.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
+  out.assumable_review = reviewAll.filter(r => !REVIEW_ARCHIVE.has(r.review_status));
+  out.assumable_review_counts = reviewAll.reduce((m, r) => (m[r.review_status || ''] = (m[r.review_status || ''] || 0) + 1, m), {});
   out.flags = FLAGS.map(f => ({
     key: f.key, group: f.group, name: f.name, type: f.type, def: f.def, info: f.info, confirm: f.confirm || null, confirmText: f.confirmText || null, optional: !!f.optional, min: f.min ?? null, max: f.max ?? null, step: f.step ?? null, unit: f.unit || '',
     value: flags[f.key], updatedBy: metaBy[f.key] ? metaBy[f.key].updated_by : null, updatedAt: metaBy[f.key] ? metaBy[f.key].updated_at : null
@@ -1843,3 +1847,9 @@ export async function automationState(env, isAdmin) {
 }
 
 export { POSTED };
+/* Review rows kept out of the regular admin data (loaded on demand). */
+export const REVIEW_ARCHIVE = new Set(['Rejected', 'Off market']);
+export async function reviewArchive(env) {
+  const rows = (await env.DB.prepare("SELECT * FROM assumable_review WHERE review_status IN ('Rejected', 'Off market') ORDER BY first_detected_at DESC").all()).results || [];
+  return rows.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
+}

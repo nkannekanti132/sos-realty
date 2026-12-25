@@ -62,14 +62,47 @@ export function priceShown(p, c, review) {
   return true;
 }
 
-/* The feed is read at most every 30 minutes for the public page (an admin Refresh reads it again). */
+/* Saved report (Dec 25, 2026): the report is built every night at 3 AM Las Vegas time and saved in R2, so the Price Changes
+   pages open from the saved copy instead of reading about 6,000 listings from the feed each time. Admins can rebuild it
+   now (Refresh now). A copy stays in memory for 10 minutes. */
+const REPORT_KEY = 'reports/price-changes.json.gz';
 let cache = null;
-const FRESH_MS = 30 * 60 * 1000;
+const MEM_MS = 10 * 60 * 1000;
+async function gz(text) { return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); }
+async function gunzip(buf) { return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+async function saveReport(env, data) {
+  const builtAt = new Date().toISOString();
+  cache = { at: Date.now(), data: { ...data, builtAt } };
+  if (env.BACKUPS) await env.BACKUPS.put(REPORT_KEY, await gz(JSON.stringify(cache.data)), { httpMetadata: { contentType: 'application/json', contentEncoding: 'gzip' }, customMetadata: { builtAt } }).catch(() => {});
+  return cache.data;
+}
+async function loadReport(env) {
+  if (!env.BACKUPS) return null;
+  const obj = await env.BACKUPS.get(REPORT_KEY).catch(() => null);
+  if (!obj) return null;
+  try { return JSON.parse(await gunzip(await obj.arrayBuffer())); } catch { return null; }
+}
+/* force = build from the feed now. Otherwise: memory, then the saved copy (any age), then build. */
 async function feed(env, force) {
-  if (!force && cache && Date.now() - cache.at < FRESH_MS) return cache.data;
+  if (!force) {
+    if (cache && Date.now() - cache.at < MEM_MS) return cache.data;
+    const saved = await loadReport(env);
+    if (saved && saved.ok) { cache = { at: Date.now(), data: saved }; return saved; }
+  }
   const data = await priceChanges(env);
-  if (data && data.ok) cache = { at: Date.now(), data };
-  return data;
+  return data && data.ok && data.live ? saveReport(env, data) : data;
+}
+/* Every 15 minutes (the push / newsletter tick): from 3 AM Las Vegas time, build today's report once. */
+export async function runPriceNightly(env) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  const hour = Number(p.hour), today = `${p.year}-${p.month}-${p.day}`;
+  if (hour < 3 || hour > 6) return { skipped: 'not 3–6 AM' };
+  const last = cache && cache.data && cache.data.builtAt ? cache.data : await loadReport(env);
+  const lastDay = last && last.builtAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(last.builtAt)) : '';
+  if (lastDay === today) return { skipped: 'already built today' };
+  const data = await priceChanges(env);
+  if (data && data.ok && data.live) { await saveReport(env, data); return { ok: true, rows: (data.rows || []).length }; }
+  return { ok: false, error: data && data.error };
 }
 
 /* prices.pull (admin), prices.review (admin), prices.public (anyone). Returns a Response, or null. */
@@ -91,11 +124,12 @@ export async function pricesAction(env, ctx, action, payload) {
         relist: r.Relist ? { status: r.Relist.StandardStatus, offDate: r.Relist.OffDate, price: r.Relist.ListPrice } : null });
     }
     rows.sort((a, b) => String(b.changedAt).localeCompare(String(a.changedAt)));
-    return json({ ok: true, live: true, total: rows.length, rows: rows.slice(0, 2500), at: new Date(cache ? cache.at : Date.now()).toISOString() });
+    return json({ ok: true, live: true, total: rows.length, rows: rows.slice(0, 2500), at: data.builtAt || new Date(cache ? cache.at : Date.now()).toISOString() });
   }
   if (!ctx.admin) return json({ ok: false, error: 'Admins only.' }, 403);
   if (action === 'prices.pull') {
-    const res = await feed(env, true);
+    // Opens from the saved report (built at 3 AM); Refresh now (p.refresh) reads the feed again and saves it.
+    const res = await feed(env, !!p.refresh);
     if (res && res.ok) res.reviews = await priceReviews(env);
     return json(res, res && res.ok ? 200 : 502);
   }
