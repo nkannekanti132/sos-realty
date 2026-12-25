@@ -323,6 +323,7 @@
     async pushAction(action,payload){if(!remote.on)return offline;return mutate(action,payload||{});},
     qmiAction(action,payload){if(!remote.on)return offline;return mutate('qmi.'+action,payload||{});},
     nlAction(action,payload){if(!remote.on)return offline;return mutate('nl.'+action,payload||{});},
+    agentRemarks(payload){if(!remote.on)return offline;return mutate('listing.agentRemarks',payload||{});},
     async reactShowing(id,reaction,reason,comment){if(!remote.on)return offline;const res=await mutate('showing.react',{id,reaction,reason,comment});await pull();return res;},
     getVendors(kind){const all=remote.on&&remote.session?.role==='admin'?(remote.vendors||[]):[];return kind?all.filter(v=>v.kind===kind):all;},
     async saveVendor(row){if(!remote.on)return offline;const res=await mutate('vendor.save',row);await pull();return res;},

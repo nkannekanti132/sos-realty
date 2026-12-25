@@ -1436,3 +1436,9 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .nl-signup select{border:1px solid #d9d3c4;border-radius:6px;padding:3px 6px;font:14px 'DM Sans',sans-serif;background:#fff}
 .nl-acct-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 @media (max-width:760px){.nl-box{grid-template-columns:1fr;padding:18px}}
+/* Home details → Agent remarks, admins only (Dec 24, 2026) */
+.pd-agent-remarks{margin:18px 0;padding:16px 18px;border:1px solid #e4c98d;border-left:4px solid #8a6d2b;border-radius:12px;background:#fdf8ec}
+.pd-agent-remarks header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:6px}
+.pd-agent-remarks h3{margin:0;font:600 18px 'DM Serif Display',Georgia,serif;color:#1f2a44}
+.pd-agent-tag{font:700 11px 'DM Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8a6d2b}
+.pd-agent-text{margin:0;font:15px/1.55 'DM Sans',sans-serif;color:#33302a;white-space:normal}
