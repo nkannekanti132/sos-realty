@@ -91,9 +91,11 @@ export function phoneE164(raw) {
 }
 export const phoneDisplay = e => /^\+1\d{10}$/.test(e) ? `(${e.slice(2, 5)}) ${e.slice(5, 8)}-${e.slice(8)}` : e;
 async function twilio(env, path, form) {
-  const res = await fetch(`https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SID}/${path}`, {
+  // Keys are trimmed: a space or line break copied with a secret makes Twilio refuse the sign-in (error 20003).
+  const sid = String(env.TWILIO_ACCOUNT_SID || '').trim(), tok = String(env.TWILIO_AUTH_TOKEN || '').trim(), svc = String(env.TWILIO_VERIFY_SID || '').trim();
+  const res = await fetch(`https://verify.twilio.com/v2/Services/${svc}/${path}`, {
     method: 'POST',
-    headers: { authorization: 'Basic ' + btoa(env.TWILIO_ACCOUNT_SID + ':' + env.TWILIO_AUTH_TOKEN), 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { authorization: 'Basic ' + btoa(sid + ':' + tok), 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(form)
   });
   const data = await res.json().catch(() => ({}));
