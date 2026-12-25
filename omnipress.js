@@ -1411,6 +1411,36 @@
   /* After Create account (and email verification), subscribe them if they ticked the box. */
   setInterval(async()=>{let f;try{f=localStorage.getItem('sos_nl_signup');}catch{return;}if(!f||!MockAPI.currentUser||!MockAPI.currentUser()||!MockAPI.nlAction)return;try{localStorage.removeItem('sos_nl_signup');}catch{}
     const res=await MockAPI.nlAction('subscribe',{frequency:f,source:'Account sign-up'});if(res&&res.ok){NLME.data=null;feedback(res.message||'You are subscribed to the newsletter.');}},3000);
+  /* "Complete your profile" (Dec 25, 2026): after sign-in, a card when the account is missing a first name, last name,
+     email or phone number. Names are saved right in the card; the phone is added in Account settings (it is verified by a
+     texted code). Remind me later hides it for 7 days; × hides it until the next sign-in. */
+  function profMissing(u){const n=String(u.name||'').replace(/\s+/g,' ').trim(),parts=n?n.split(' '):[],local=String(u.email||'').split('@')[0].toLowerCase();
+    const fake=/@/.test(n)||(!!local&&n.toLowerCase()===local),m=[];
+    if(!parts.length||fake)m.push('first');if(parts.length<2||fake)m.push('last');if(!u.email)m.push('email');if(!u.phone)m.push('phone');
+    return {m,first:fake?'':parts[0]||'',last:fake?'':parts.slice(1).join(' ')};}
+  const PROF_LABEL={first:'first name',last:'last name',email:'email address',phone:'phone number'};
+  const profKey=(u,k)=>`sos_prof_${k}_${u.id}`;
+  function profHidden(u){try{if(sessionStorage.getItem(profKey(u,'closed')))return true;const t=Number(localStorage.getItem(profKey(u,'later'))||0);return t&&Date.now()<t;}catch{return false;}}
+  function profCard(){const u=MockAPI.currentUser&&MockAPI.currentUser(),old=document.getElementById('profNudge');
+    if(!u||!u.id||DataPorts.mode!=='database'||profHidden(u)){if(old)old.remove();return;}
+    const p=profMissing(u);if(!p.m.length){if(old)old.remove();return;}
+    if(old&&old.dataset.sig===p.m.join(','))return;if(old)old.remove();
+    const list=p.m.map(k=>PROF_LABEL[k]),words=list.length>1?list.slice(0,-1).join(', ')+' and '+list.at(-1):list[0],needName=p.m.includes('first')||p.m.includes('last');
+    const el=document.createElement('aside');el.id='profNudge';el.className='prof-nudge';el.dataset.sig=p.m.join(',');el.setAttribute('role','dialog');el.setAttribute('aria-label','Complete your profile');
+    el.innerHTML=`<button type="button" class="prof-x" data-prof="close" aria-label="Close">×</button><h3>Complete your profile</h3><p>Please add your ${esc(words)}, so ${esc((MockAPI.flag&&MockAPI.flag('agent_first_name'))||'Janardhan')} can reach you about homes.</p>
+      ${needName?`<form class="prof-form" data-prof-form><label>First name<input name="first" maxlength="40" autocomplete="given-name" value="${esc(p.first)}" required></label><label>Last name<input name="last" maxlength="40" autocomplete="family-name" value="${esc(p.last)}" required></label><button type="submit" class="studio-btn">Save name</button><p class="prof-msg" role="status" hidden></p></form>`:''}
+      <div class="prof-btns">${p.m.includes('phone')?'<button type="button" class="studio-btn ghost" data-prof="phone">Add phone number</button>':''}${p.m.includes('email')?'<button type="button" class="studio-btn ghost" data-prof="phone">Add email</button>':''}<button type="button" class="adm-link" data-prof="later">Remind me later</button></div>`;
+    document.body.appendChild(el);}
+  document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-prof]');if(!b||!b.closest('#profNudge'))return;e.preventDefault();e.stopPropagation();const u=MockAPI.currentUser();if(!u)return;const k=b.dataset.prof;
+    try{if(k==='close')sessionStorage.setItem(profKey(u,'closed'),'1');if(k==='later')localStorage.setItem(profKey(u,'later'),String(Date.now()+7*864e5));}catch{}
+    if(k==='phone'){try{sessionStorage.setItem(profKey(u,'closed'),'1');}catch{}location.hash='#studio/account';setTimeout(()=>{A.acctOpen=true;paint();setTimeout(()=>{const s=$('.acct-set');if(s)s.scrollIntoView({block:'start',behavior:'smooth'});const ph=s&&[...s.querySelectorAll('h3')].find(h=>/Phone/.test(h.textContent));if(ph)ph.scrollIntoView({block:'center',behavior:'smooth'});},200);},150);}
+    profCard();},true);
+  document.addEventListener('submit',async e=>{const f=e.target&&e.target.closest&&e.target.closest('[data-prof-form]');if(!f)return;e.preventDefault();e.stopPropagation();
+    const first=String(f.elements.first.value||'').replace(/\s+/g,' ').trim(),last=String(f.elements.last.value||'').replace(/\s+/g,' ').trim(),msg=f.querySelector('.prof-msg');
+    if(!first||!last){msg.hidden=false;msg.textContent='Enter your first and last name.';return;}const btn=f.querySelector('button');btn.disabled=true;
+    const res=await MockAPI.saveProfile(`${first} ${last}`);btn.disabled=false;if(!res||res.ok===false){msg.hidden=false;msg.textContent=(res&&res.error)||'Not saved. Please try again.';return;}
+    feedback('Your name is saved.');profCard();paint();},true);
+  setInterval(profCard,2500);
   const nlSignupBox=()=>`<label class="nl-signup"><input type="checkbox" name="nlSignup" checked> Email me new assumable homes and turnkey rentals <select name="nlFreq" aria-label="How often"><option value="weekly">weekly</option><option value="daily">daily</option></select></label>`;
   /* Account settings card. */
   const NLME={data:null,loading:false};

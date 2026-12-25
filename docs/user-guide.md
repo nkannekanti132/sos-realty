@@ -106,6 +106,10 @@ flowchart TD
 
 ---
 
+### Complete your profile
+
+If your account is missing your **first name**, **last name** or **phone number**, a **Complete your profile** box appears after you sign in. Type your first and last name and click **Save name**. **Add phone number** opens Account settings, where your phone is confirmed with a texted code. **Remind me later** hides the box for a week; **×** hides it until you next sign in.
+
 ### The newsletter: new deals by email
 
 Get new assumable-loan homes and turnkey rentals by email, **daily** or **weekly**:
