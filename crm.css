@@ -997,3 +997,6 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 .mp-grant-list label:has(input:checked){border-color:#c9a24e;background:#fffaf0}
 .mp-grant-list span{display:grid;gap:2px}.mp-grant-list small{color:#6b7280;font-size:12px}
 .mp-msg{font-size:13px;color:#6b7280;align-self:center}
+/* Home cells: the name and address open the listing (same as the MLS # link), keeping their own look */
+.id-link.id-addr{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer;text-decoration:none}
+.id-link.id-addr:hover,.id-link.id-addr:focus-visible{text-decoration:underline;color:#1d4ed8}

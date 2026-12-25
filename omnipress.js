@@ -3033,7 +3033,11 @@
         if(!pieces.length)continue;frag=document.createDocumentFragment();
         for(const [at,len,x] of pieces){frag.append(text.slice(last,at));const b=document.createElement('button');b.type='button';b.className='id-link';b.dataset.action='id-open';
           if(x.id){b.dataset.id=x.id;b.title='Open '+x.id;}else{b.dataset.mls=x.mls;b.title='Open listing MLS #'+x.mls;}b.textContent=text.slice(at,at+len);frag.append(b);last=at+len;}
-        frag.append(text.slice(last));node.replaceWith(frag);}});}
+        frag.append(text.slice(last));node.replaceWith(frag);}
+      /* Dec 25, 2026: in a home cell (photo, name, MLS #, address), the name and the address open the listing too. */
+      td.querySelectorAll('.adm-home').forEach(home=>{const ml=home.querySelector('.id-link[data-mls]');if(!ml)return;
+        home.querySelectorAll(':scope > span > b, :scope > span > small').forEach(el=>{if(el.children.length||!el.textContent.trim()||/\$|MLS\s?#/.test(el.textContent))return;
+          const b=document.createElement('button');b.type='button';b.className='id-link id-addr';b.dataset.action='id-open';b.dataset.mls=ml.dataset.mls;b.title='Open listing MLS #'+ml.dataset.mls;b.textContent=el.textContent;el.replaceChildren(b);});});});}
   async function idOpen(t){vwIntent='view';vwIntentAt=Date.now();
     if(t.dataset.mls){return admAction('pc-open',{dataset:{mls:t.dataset.mls,key:''},set disabled(v){},get disabled(){return false;}});}
     const id=t.dataset.id,k=ID_KINDS.find(([re])=>re.test(id));if(!k)return true;
