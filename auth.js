@@ -846,7 +846,7 @@ export function makeAuth(h) {
       const why = { 20003: 'the Twilio Account SID or Auth Token is not right', 20404: 'the Verify Service SID was not found in this Twilio account',
         60410: 'Twilio blocked this number (fraud protection)', 60605: 'texts to this country are turned off in Twilio (Verify → Geo permissions)', 21608: 'the Twilio account can only text verified numbers' }[data.code];
       const tail = user && user.role === 'admin' ? ` (Twilio ${data.code || status}: ${why || String(data.message || '').slice(0, 160)})` : '';
-      return json({ ok: false, error: (why && /SID|Token|account/.test(why) ? 'Text messages are not working on this site right now.' : 'The code could not be sent. Check the number and try again.') + tail, twilioCode: user && user.role === 'admin' ? data.code || status : undefined }, 502);
+      return json({ ok: false, error: ([20003, 20404].includes(data.code) ? 'Text messages are not working on this site right now.' : 'The code could not be sent. Check the number and try again.') + tail, twilioCode: user && user.role === 'admin' ? data.code || status : undefined }, 502);
     }
     return json({ ok: true, phone: e164, display: phoneDisplay(e164) });
   }
