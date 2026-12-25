@@ -593,6 +593,30 @@ flowchart TD
 - Codes expire after 10 minutes and allow 5 tries. An app code can't be used twice.
 - Never paste passwords, API keys (Trestle, Twilio, Facebook) or secrets into chat, email or tasks. They belong in Cloudflare secrets.
 
+### Text message codes (Twilio)
+
+Phone numbers on accounts and **text message** two-step sign-in use **Twilio Verify**. Each worker (`sos-realty` for production, `sos-realty-qa` for QA) needs three secrets in Cloudflare → the worker → **Settings → Variables and Secrets**: `TWILIO_ACCOUNT_SID` (starts with `AC`), `TWILIO_AUTH_TOKEN` (Twilio's **Live** credentials, not Test) and `TWILIO_VERIFY_SID` (starts with `VA`, from **Verify → Services**). Until all three are set, the site says text codes aren't set up and the *Complete your profile* card doesn't ask for a phone.
+
+```mermaid
+flowchart LR
+  A[Person types mobile number] --> B[Site asks Twilio Verify<br/>to text a code]
+  B -->|sent| C[Person enters the 6-digit code]
+  C --> D([Number saved as verified])
+  B -->|refused| E[Error message<br/>admins also see Twilio's code]
+```
+
+When a code can't be sent, an admin sees Twilio's error code in brackets:
+
+| Twilio code | Meaning | Fix |
+|---|---|---|
+| 20003 | Account SID or Auth Token wrong | Copy both again from Twilio's **Account Info** (Live credentials) and re-save the secrets |
+| 20404 | Verify Service not found | Use the `VA…` SID from **Verify → Services** |
+| 21608 | Account can only text verified numbers | Twilio needs an approved **Trust Hub → Primary Customer Profile** (Individual is enough for login codes); for a quick test add the number under **Verified Caller IDs** |
+| 60410 / 60605 | Blocked by Twilio fraud or country settings | **Verify → Settings → Geo permissions**: allow United States |
+| 60203 / 429 | Too many codes to one number | Wait 10 minutes |
+
+Twilio charges per code sent, on QA as well as production. Twilio's **Monitor → Logs** shows each attempt.
+
 ---
 
 ## 13. QA, production and releases
