@@ -451,11 +451,14 @@ flowchart TD
   D -->|No| X[Hidden]
   RT --> TR[TurnKey Rentals]
   PC --> PCH[Price Changes page]
+  N[Every night 3 AM Pacific] --> PR[Price Changes report<br/>built and saved]
+  PR --> PCH
 ```
 
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
 - **Investor Access**: visitors see assumable and rental numbers and zip codes only. Signing the agreement unlocks addresses, photos and full details.
+- **Price Changes** opens the report saved at **3 AM Pacific** each night, so it opens in a second or two; the top line says when it was calculated. **Refresh now** reads the MLS feed again (about 10 seconds) and saves that copy for everyone, the public Price Changes page included. The first 300 rows are drawn; **Show all** draws the rest, and sorting a column draws them all first. Search, filters and Export CSV always use every row.
 - **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
 
 

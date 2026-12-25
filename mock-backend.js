@@ -226,7 +226,7 @@
     async resetCrmLayout(){if(!remote.on)return offline;remote.crmLayout=null;return mutate('crmlayout.reset',{});},
     async saveAdminMenu(items){if(!remote.on)return offline;const res=await mutate('adminmenu.save',{items});if(res&&res.ok)remote.adminMenu=res.items;return res;},
     async resetAdminMenu(){if(!remote.on)return offline;const res=await mutate('adminmenu.reset',{});if(res&&res.ok)remote.adminMenu=null;return res;},
-    async pullPriceChanges(){if(!remote.on)return offline;return mutate('prices.pull',{});},
+    async pullPriceChanges(refresh){if(!remote.on)return offline;return mutate('prices.pull',refresh?{refresh:true}:{});},
     /* Public Price Changes page (flagged listings only after an admin shows them), and the admin decision. */
     async publicPriceChanges(){return mutate('prices.public',{});},
     async priceReview(key,decision,sig){if(!remote.on)return offline;return mutate('prices.review',{key,decision:decision||'',sig:sig||''});},

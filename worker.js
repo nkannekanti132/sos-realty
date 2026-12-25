@@ -30,7 +30,7 @@ import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAc
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
 import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
 import { NEWSLETTER_SCHEMA, NEWSLETTER_RESET_TABLES, newsletterAction, newsletterRoute, runNewsletterTick } from './newsletter.js';
-import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction } from './price-checks.js';
+import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction, runPriceNightly } from './price-checks.js';
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
@@ -1043,6 +1043,7 @@ export default {
       if (event.cron === '*/15 * * * *') {
         await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
         await runNewsletterTick(env).catch(e => console.log('newsletter', e && e.message));   // 7 AM daily / Monday weekly
+        await runPriceNightly(env).catch(e => console.log('price changes nightly', e && e.message));   // 3 AM: saved Price Changes report
         await runQmiTick(env).catch(e => console.log('quick move-in scan', e && e.message));   // 2 builders per run
         return;
       }

@@ -988,3 +988,5 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 .sh-addr-msg{margin:0;padding:10px 12px;font-size:13px;color:#6d675c}
 /* Top bar: time of the last MLS feed pull, next to Pull latest data (Dec 24, 2026) */
 .adm-pull-at{align-self:center;font-size:13px;white-space:nowrap;margin-right:2px}
+/* Price Changes: Show all rows (Dec 25, 2026) */
+.pc-more{margin:10px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
