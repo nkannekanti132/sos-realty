@@ -1329,9 +1329,14 @@ function asList(value) {
 }
 /* Multiple dwellings (duplex, triplex, fourplex, house plus units): the MLS class of the same name. RESO calls it Residential Income.
    They have their own page and are never mixed into the home search. Dec 25, 2026. */
-const HOME_CLASS = "PropertyType eq 'Residential'";
-const MULTI_CLASS = "PropertyType eq 'ResidentialIncome'";
-const ANY_CLASS = '(' + HOME_CLASS + ' or ' + MULTI_CLASS + ')';
+/* Dec 25, 2026: the Las Vegas feed sends Matrix's Multiple Dwelling class as PropertyType Residential with the
+   sub-types below (Multi Family 136, Duplex 35, Triplex 15 that day), not as ResidentialIncome. Both are covered,
+   and those sub-types are kept out of the home search so each listing shows in one place. */
+const MULTI_SUBTYPES = ['Multi Family', 'Duplex', 'Triplex', 'Quadruplex', 'Fourplex', 'Multi-Family'];
+const isMultiRow = row => row.PropertyType === 'ResidentialIncome' || (row.PropertyType === 'Residential' && MULTI_SUBTYPES.includes(String(row.PropertySubType || '')));
+const HOME_CLASS = "(PropertyType eq 'Residential' and " + MULTI_SUBTYPES.map(t => "PropertySubType ne '" + t + "'").join(' and ') + ')';
+const MULTI_CLASS = "(PropertyType eq 'ResidentialIncome' or (PropertyType eq 'Residential' and (" + MULTI_SUBTYPES.map(t => "PropertySubType eq '" + t + "'").join(' or ') + ')))';
+const ANY_CLASS = "(PropertyType eq 'Residential' or PropertyType eq 'ResidentialIncome')";
 const MULTI_FIELDS = PUBLIC_FIELDS + ',NumberOfUnitsTotal,StructureType,NetOperatingIncome,GrossScheduledIncome';
 export const isMultiQuery = params => params.get('class') === 'multi';
 /** Building type, from the MLS labels first and the number of units second. */
@@ -1344,7 +1349,7 @@ export function multiKind(row) {
   return { 2: 'Duplex', 3: 'Triplex', 4: 'Fourplex' }[Number(row.NumberOfUnitsTotal)] || 'Multi-unit';
 }
 function multiFacts(row) {
-  if (row.PropertyType !== 'ResidentialIncome') return {};
+  if (!isMultiRow(row)) return {};
   return { PropertyType: row.PropertyType, MultiKind: multiKind(row), NumberOfUnitsTotal: row.NumberOfUnitsTotal ?? null,
     NetOperatingIncome: row.NetOperatingIncome ?? null, GrossScheduledIncome: row.GrossScheduledIncome ?? null };
 }
@@ -1592,6 +1597,7 @@ function catalogMatch(p, params) {
   if (hoa === 'no' && Number(p.AssociationFee) > 0) return false;
   const type = params.get('type');
   if (isMultiQuery(params)) return !type || p.MultiKind === type;
+  if (p.MultiKind) return false;   // multiple dwellings have their own page
   const sub = String(p.PropertySubType || '');
   if (type === 'Townhome' && sub !== 'Townhouse' && sub !== 'Townhome') return false;
   if (type === 'Condo' && sub !== 'Condominium' && sub !== 'Condo') return false;
