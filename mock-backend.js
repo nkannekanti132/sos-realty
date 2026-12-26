@@ -328,6 +328,7 @@
     qmiAction(action,payload){if(!remote.on)return offline;return mutate('qmi.'+action,payload||{});},
     nlAction(action,payload){if(!remote.on)return offline;return mutate('nl.'+action,payload||{});},
     agentRemarks(payload){if(!remote.on)return offline;return mutate('listing.agentRemarks',payload||{});},
+    listingHistory(payload){if(!remote.on)return offline;return mutate('listing.history',payload||{});},
     /* Page access for buyers (Admin → Users → Pages): a buyer's own pages, and an admin's view of every buyer's. */
     myPages(){return remote.on?remote.myPages||[]:[];},
     shareablePages(){return remote.on?remote.shareablePages||[]:[];},

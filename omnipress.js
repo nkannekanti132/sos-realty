@@ -431,7 +431,23 @@
     if(!r){AREM[id]={loading:true};Promise.resolve(MockAPI.agentRemarks?MockAPI.agentRemarks({key:h.listingKey||h.key||'',mls:id}):null).then(res=>{AREM[id]=res||{ok:false,error:'Could not load the agent remarks.'};if(state.route==='property-detail')paint();}).catch(()=>{AREM[id]={ok:false,error:'Could not load the agent remarks.'};});}
     const x=AREM[id];
     const body=x.loading?'<p class="adm-muted">Loading the agent remarks…</p>':x.ok&&x.found&&x.remarks?`<p class="pd-agent-text">${esc(x.remarks).replace(/\n/g,'<br>')}</p>`:x.ok&&x.found?'<p class="adm-muted">This listing has no agent remarks.</p>':x.ok?'<p class="adm-muted">This listing was not found in the MLS feed.</p>':`<p class="adm-muted">${esc(x.error||'Could not load the agent remarks.')}</p>`;
-    return `<section class="pd-agent-remarks" aria-label="Agent remarks"><header><h3>Agent remarks</h3><span class="pd-agent-tag">Admins only · not shown to buyers</span></header>${body}</section>`;}
+    return `<section class="pd-agent-remarks" aria-label="Agent remarks"><header><h3>Agent remarks</h3><span class="pd-agent-tag">Admins only · not shown to buyers</span></header>${body}</section>`+pdListingHistory(h);}
+  /* Admins only (Dec 25, 2026): the listing's history (status and price changes) from Trestle's HistoryTransactional,
+     checked with each feed key. Says which feed has it: IDX history may be shown to buyers (per LVR rules); VOW-only may not. */
+  const LHIST={};
+  const lhVal=v=>{const s=String(v??'').trim();if(!s)return '<span class="adm-muted">—</span>';if(/^\d+(\.\d+)?$/.test(s)&&Number(s)>=1000)return usd(Number(s));return esc(s.length>80?s.slice(0,80)+'…':s);};
+  function pdListingHistory(h){const id=String(h.reference||h.mlsNumber||h.id||''),r=LHIST[id];
+    if(!r){LHIST[id]={loading:true};Promise.resolve(MockAPI.listingHistory?MockAPI.listingHistory({key:h.listingKey||h.key||'',mls:id}):null).then(res=>{LHIST[id]=res||{ok:false,error:'Could not load the listing history.'};if(state.route==='property-detail')paint();}).catch(()=>{LHIST[id]={ok:false,error:'Could not load the listing history.'};});}
+    const x=LHIST[id];let body;
+    if(x.loading)body='<p class="adm-muted">Checking the MLS feeds for listing history…</p>';
+    else if(!x.ok)body=`<p class="adm-muted">${esc(x.error||'Could not load the listing history.')}</p>`;
+    else{const feeds=x.feeds||[],withRows=feeds.find(f=>f.status==='ok'&&f.rows.length);
+      const line=feeds.map(f=>`<span class="lh-feed ${f.status==='ok'?'ok':'no'}" title="${esc(f.error||'')}"><b>${esc(f.feed)} feed:</b> ${f.status==='ok'?(f.rows.length?`has history (${f.rows.length} change${f.rows.length===1?'':'s'})`:'has history, none for this listing'):f.status==='not-included'?'no history (not included)':'could not check'}</span>`).join('');
+      const idxOk=feeds.some(f=>f.feed==='IDX'&&f.status==='ok');
+      const note=feeds.some(f=>f.status==='ok')?`<p class="adm-muted lh-note">${idxOk?'History comes in the IDX feed, so it may be possible to show it to buyers. Check LVR’s display rules first.':'History is only in the VOW feed, so keep it to agents. Don’t show it to buyers.'}</p>`:'';
+      const rows=withRows?withRows.rows.slice(0,100):[];
+      body=`<p class="lh-feeds">${line}</p>${note}${rows.length?`<div class="adm-table-wrap"><table class="adm-table lh-table"><thead><tr><th>When</th><th>What changed</th><th>From</th><th>To</th></tr></thead><tbody>${rows.map(c=>`<tr><td data-sort="${esc(c.at)}">${c.at?esc(new Date(c.at).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})):'—'}</td><td>${esc(String(c.field||c.type||'').replace(/([a-z])([A-Z])/g,'$1 $2'))}</td><td>${lhVal(c.from)}</td><td>${lhVal(c.to)}</td></tr>`).join('')}</tbody></table></div><p class="adm-muted">From the ${esc(withRows.feed)} feed${withRows.rows.length>100?' · latest 100 changes':''}.</p>`:''}`;}
+    return `<section class="pd-agent-remarks pd-history" aria-label="Listing history"><header><h3>Listing history</h3><span class="pd-agent-tag">Admins only · not shown to buyers</span></header>${body}</section>`;}
   /* A listing link opened directly (shared, bookmarked or refreshed): look the MLS number up in the feed. It used to show a sample home. */
   function pdLookup(){const id=String(state.params.id||'');
     if(DataPorts.liveFeed&&(!state.pdLook||state.pdLook.id!==id)){const look=state.pdLook={id,done:false};

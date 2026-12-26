@@ -285,6 +285,21 @@ stateDiagram-v2
 **Adding homes**
 - On the contact: **Homes & showings → + Add home**. Either type the **MLS #** and click **Look up**, or start typing the **Address** (for example *494 grass range*) and pick the home from the list. Both fill the address, price, beds, baths, sq ft and photo from the MLS. The address search looks at homes for sale first, then at the live MLS feed (pending and sold homes too). Or type the details yourself.
 - Click a home's address to open its details. Admins see an **Agent remarks** box under the photos: the listing's agent-only MLS remarks (showing instructions, offer notes), read from the VOW feed. Buyers and visitors never see it.
+- Under it, **Listing history** (admins only) shows the listing's status and price changes, if the MLS includes history in your feeds. It checks each feed key separately and says which has it:
+  - **IDX feed: has history** means it may be possible to show history to buyers. Check LVR's display rules first.
+  - **Only the VOW feed has history** means keep it to agents.
+  - **No history (not included)** means LVR doesn't send history in that feed.
+
+```mermaid
+flowchart LR
+  A[Admin opens a home's details] --> B[Ask Trestle HistoryTransactional<br/>with the IDX key]
+  A --> C[Ask with the VOW key]
+  B --> D{Which feeds<br/>have history?}
+  C --> D
+  D -->|IDX| E[Show changes ·<br/>may be shown to buyers, per LVR rules]
+  D -->|VOW only| F[Show changes ·<br/>agents only]
+  D -->|Neither| G[Not included in your feeds]
+```
 - From any listing on the site: **+ Buyer's list** (admins only) → pick the buyer (Touring contacts are listed first) → stage and showing time.
 - The same home can't be added twice to one buyer.
 

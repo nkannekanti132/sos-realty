@@ -1458,3 +1458,8 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .mp-tab:hover{border-color:#c9a24e}.mp-tab.on{border-color:#c9a24e;box-shadow:0 0 0 2px rgba(201,162,78,.35);background:#fffaf0}
 .mp-view{margin:0 0 28px}.mp-view header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
 .mp-about{margin:4px 0 10px}.mp-table td a{white-space:nowrap}
+/* Listing history (admins only, home details page) */
+.pd-history .lh-feeds{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 8px;font-size:13px}
+.pd-history .lh-feed{padding:3px 10px;border-radius:999px;background:#f3efe4}
+.pd-history .lh-feed.ok{background:#e7f5ec;color:#14532d}.pd-history .lh-feed.no{color:#6b7280}
+.pd-history .lh-note{margin:0 0 10px}.pd-history .lh-table td{font-size:13px}

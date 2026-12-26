@@ -1234,6 +1234,55 @@ export async function agentRemarks(env, key, mls) {
   return value;
 }
 
+/** Admin → a home's details page: the listing's history (status and price changes) from Trestle's
+ *  HistoryTransactional resource. Dec 25, 2026. Each feed key is tried separately (IDX, then VOW), because the MLS
+ *  decides per feed whether history is included. The answer says, for each feed, whether it has history, so the
+ *  admin knows whether it could ever be shown to buyers (IDX) or only to agents (VOW). Admins only; 10-minute cache. */
+const TRESTLE_HISTORY = 'https://api-trestle.corelogic.com/trestle/odata/HistoryTransactional';
+const historyCache = new Map();
+export async function listingHistory(env, key, mls) {
+  const k = String(key || '').trim(), n = String(mls || '').trim().replace(/^GLVAR/i, '');
+  if (!k && !/^[A-Za-z0-9-]{1,20}$/.test(n)) return { ok: false, error: 'No listing given.' };
+  const id = k || 'mls:' + n, hit = historyCache.get(id);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const feeds = [];
+  if (hasPair(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET)) feeds.push(['IDX', env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET]);
+  if (hasPair(env.TRESTLE_VOW_CLIENT_ID, env.TRESTLE_VOW_CLIENT_SECRET)) feeds.push(['VOW', env.TRESTLE_VOW_CLIENT_ID, env.TRESTLE_VOW_CLIENT_SECRET]);
+  if (!feeds.length) return { ok: false, reason: 'no-feed', error: 'This site has no MLS feed key, so listing history cannot be checked here.' };
+  const q = s => String(s).replace(/'/g, "''");
+  let listingKey = k, listingId = n;
+  const out = [];
+  for (const [feed, cid, sec] of feeds) {
+    const access = await trestleAccessToken(cid, sec);
+    if (!access) { out.push({ feed, status: 'error', error: 'Could not sign in with the ' + feed + ' key.' }); continue; }
+    const headers = { authorization: 'Bearer ' + access, accept: 'application/json' };
+    if (!listingKey || !listingId) {   // fill in the other id from the listing itself
+      const f = listingKey ? "ListingKey eq '" + q(listingKey) + "'" : "ListingId eq '" + q(listingId) + "'";
+      const r = await fetch(TRESTLE_PROPERTY + '?$select=ListingKey,ListingId&$top=1&$filter=' + encodeURIComponent(f), { headers }).catch(() => null);
+      const row = r && r.ok ? ((await r.json()).value || [])[0] : null;
+      if (row) { listingKey = listingKey || row.ListingKey; listingId = listingId || row.ListingId || ''; }
+    }
+    const tries = [listingKey && "ResourceRecordKey eq '" + q(listingKey) + "'", listingId && "ResourceRecordID eq '" + q(listingId) + "'"].filter(Boolean);
+    let rows = null, why = '', denied = false;
+    for (const f of tries) {
+      const r = await fetch(TRESTLE_HISTORY + '?$top=300&$filter=' + encodeURIComponent(f), { headers }).catch(e => ({ ok: false, status: 0, text: async () => String(e && e.message || e) }));
+      if (r.ok) { rows = (await r.json()).value || []; break; }
+      const body = (await r.text().catch(() => '')).slice(0, 200);
+      if (r.status === 401 || r.status === 403 || r.status === 404) { denied = true; why = 'Trestle answered ' + r.status + (body ? ': ' + body : ''); break; }
+      why = 'Trestle answered ' + r.status + (body ? ': ' + body : '');
+    }
+    if (rows) {
+      const clean = rows.map(r => ({ at: r.ModificationTimestamp || r.ChangeTimestamp || r.HistoryTransactionalTimestamp || '', field: r.FieldName || r.FieldKey || '',
+        from: r.PreviousValue ?? '', to: r.NewValue ?? '', type: r.ChangeType || r.ClassName || '' })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      out.push({ feed, status: 'ok', rows: clean, fields: rows[0] ? Object.keys(rows[0]).filter(x => !x.startsWith('@')).slice(0, 30) : [] });
+    } else out.push({ feed, status: denied ? 'not-included' : 'error', error: why || 'No answer.' });
+  }
+  const value = { ok: true, listingKey, mls: listingId, feeds: out };
+  historyCache.set(id, { until: Date.now() + 10 * 60000, value });
+  if (historyCache.size > 200) historyCache.delete(historyCache.keys().next().value);
+  return value;
+}
+
 /* One Trestle sign-in lasts about an hour. Reuse it so every listing page does not wait on a new token. */
 const trestleTokens = new Map();
 async function trestleAccessToken(clientId, clientSecret) {
