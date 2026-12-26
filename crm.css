@@ -1000,3 +1000,6 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 /* Home cells: the name and address open the listing (same as the MLS # link), keeping their own look */
 .id-link.id-addr{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer;text-decoration:none}
 .id-link.id-addr:hover,.id-link.id-addr:focus-visible{text-decoration:underline;color:#1d4ed8}
+/* Column filters as drop-downs (dates and short value lists) */
+.adm-table thead tr.tbl-frow select.tf-pick{width:100%;min-width:70px;box-sizing:border-box;padding:3px 4px;font:400 12.5px 'DM Sans',sans-serif;border:1px solid #d9cfb8;border-radius:6px;background:#fff;color:#0a1830;cursor:pointer}
+.adm-table thead tr.tbl-frow select.tf-pick:has(option:checked:not([value=""])){border-color:#c9a557;background:#fffaf0}

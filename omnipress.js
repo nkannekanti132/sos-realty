@@ -4265,7 +4265,26 @@
   const tfIsBlank=t=>/^(|—|–|-|n\/a|none)$/i.test(String(t).trim());
   function tfNum(cell,text){const ds=cell.dataset.sort;if(ds!=null&&ds!==''&&!isNaN(Number(ds)))return Number(ds);
     const t=String(text).replace(/[−–]/g,'-').replace(/[$,%\s]/g,'');return /^-?\d+(\.\d+)?$/.test(t)?Number(t):null;}
+  /* Drop-down filters (Dec 25, 2026): date columns get date ranges, columns with a short list of repeated values
+     (status, type, yes/no…) get that list. Other columns keep the text box. */
+  const TF_DATE=/^\d{4}-\d{2}-\d{2}/;
+  const tfKey=td=>{const el=td.firstElementChild;const t=(el&&!/^(INPUT|BUTTON|SELECT|IMG)$/.test(el.tagName)?el.innerText:td.innerText)||'';return t.replace(/\s+/g,' ').trim();};
+  const tfAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('en-CA');};
+  function tfKind(table,ci){const n=table.tHead.rows[0].cells.length;const cells=[...table.tBodies[0].rows].filter(r=>r.cells.length===n&&!r.querySelector('.adm-empty')).map(r=>r.cells[ci]).filter(Boolean);
+    if(cells.length<2)return null;const filled=cells.filter(c=>!tfIsBlank(c.innerText));
+    const dates=cells.filter(c=>TF_DATE.test(String(c.dataset.sort||''))).length;
+    if(dates&&dates>=filled.length*0.8)return {type:'date',blank:cells.length>dates};
+    const vals=cells.map(tfKey),ne=vals.filter(v=>!tfIsBlank(v)),set=[...new Set(ne)];
+    if(set.length&&set.length<=15&&set.length<ne.length&&set.every(v=>v.length<=40&&!/^[\s$\d,.%−–+-]+$/.test(v)))return {type:'pick',values:set.sort((a,b)=>a.localeCompare(b)),blank:ne.length<vals.length};
+    return null;}
+  function tfSelect(l,cur,k){const opt=(v,t)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`;
+    const list=k.type==='date'?[['@last7','Last 7 days'],['@last30','Last 30 days'],['@last90','Last 90 days'],['@thisyear','This year'],['@over90','More than 90 days ago']]:k.values.map(v=>['@is:'+v,v]);
+    if(k.blank)list.push(['blank','Blank']);if(cur&&!list.some(([v])=>v===cur))list.push([cur,cur.replace(/^@is:/,'')]);
+    return `<select data-tf="${esc(l)}" aria-label="Filter ${esc(l)}" class="tf-pick">${opt('','Any')}${list.map(([v,t])=>opt(v,t)).join('')}</select>`;}
   function tfMatch(f,cell){f=String(f||'').trim();if(!f)return true;const text=cell.innerText.replace(/\s+/g,' ').trim();
+    if(f.startsWith('@is:'))return tfKey(cell)===f.slice(4);
+    if(/^@(last\d+|over\d+|thisyear)$/.test(f)){const ds=String(cell.dataset.sort||'').slice(0,10);if(!TF_DATE.test(ds))return false;
+      const m=f.match(/^@(last|over)(\d+)$/);if(m)return m[1]==='last'?ds>=tfAgo(+m[2]):ds<tfAgo(+m[2]);return ds>=new Date().getFullYear()+'-01-01';}
     if(TF_BLANK.test(f))return tfIsBlank(text);
     if(TF_NOTBLANK.test(f))return !tfIsBlank(text);
     const num=tfNum(cell,text),g=f.replace(/[$,%\s]/g,'').replace(/[−–]/g,'-');
@@ -4281,7 +4300,7 @@
   function tfRow(table,key){if(table.classList.contains('pc-table')||table.tHead.rows.length>1)return;const labels=tblLabels(table);
     if(labels.filter(l=>!l.startsWith('#')).length<2)return;const f=TBL.filt[key]||{};
     const tr=document.createElement('tr');tr.className='tbl-frow';
-    tr.innerHTML=labels.map(l=>l.startsWith('#')?'<td></td>':`<td><input data-tf="${esc(l)}" value="${esc(f[l]||'')}" placeholder="Filter" aria-label="Filter ${esc(l)}" autocomplete="off" title="Type text, blank, not blank, 0, >100, 100-200 or >2026-01-01"></td>`).join('');
+    tr.innerHTML=labels.map((l,i)=>{if(l.startsWith('#'))return '<td></td>';const k=tfKind(table,i);return k?`<td>${tfSelect(l,f[l]||'',k)}</td>`:null;}).map((html,i)=>html!==null?html:(l=>`<td><input data-tf="${esc(l)}" value="${esc(f[l]||'')}" placeholder="Filter" aria-label="Filter ${esc(l)}" autocomplete="off" title="Type text, blank, not blank, 0, >100, 100-200 or >2026-01-01"></td>`)(labels[i])).join('');
     table.tHead.appendChild(tr);
     tr.addEventListener('input',e=>{const el=e.target.closest('[data-tf]');if(!el)return;e.stopPropagation();const k=tblKey(table);TBL.filt[k]=TBL.filt[k]||{};
       if(el.value.trim())TBL.filt[k][el.dataset.tf]=el.value;else delete TBL.filt[k][el.dataset.tf];tfApply(table,k);});
