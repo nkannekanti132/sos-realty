@@ -3957,6 +3957,7 @@
     if(!g.setUp){msg='Gmail is not set up on the server yet. Add the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET secrets to the Worker, then connect.';tone='bad';}
     else if(!g.connected){msg=`Not connected. Connect ${email} so agent emails and error alerts can be drafted and sent.`;tone='bad';}
     else if(!g.matches){msg=`Connected as ${esc(g.email)}, but the Email setting is ${email}. Emails and alerts are paused until they match.`;tone='warn';}
+    else if(g.canSend===false){msg=`Connected as <b>${esc(g.email)}</b>, but <b>Gmail sending was not allowed</b>, so emails and alerts fail. Click <b>Reconnect Gmail</b> and, on Google’s screen, tick <b>Manage drafts and send emails</b> (or <b>Select all</b>).`;tone='bad';}
     else {msg=`Connected as <b>${esc(g.email)}</b> since ${esc(when(g.connectedAt))}.`;tone='ok';}
     return `<section class="cfg-gmail ${tone}"><div><h3>Gmail connection</h3><p>${msg}</p></div><div class="cfg-gmail-actions">${g.setUp?`<a class="adm-mini" href="/api/gmail/connect">${g.connected?'Reconnect Gmail':'Connect Gmail'}</a>`:''}${g.connected?`<button class="adm-mini" data-action="cfg-test-alert">Send test alert</button><button class="adm-link danger" data-action="cfg-gmail-off">Disconnect</button>`:''}</div></section>`;}
   function flagRow(f){const id='cfg-'+f.key,changed=f.value!==f.def,def=f.def.length>70?f.def.slice(0,70)+'…':f.def;

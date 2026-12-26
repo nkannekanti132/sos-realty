@@ -611,6 +611,8 @@ flowchart LR
 3. **Gmail → Settings → Accounts and Import → Send mail as → Add another email address:** SMTP server `smtp.resend.com`, port `587`, username `resend`, password = that key, TLS. Click the confirmation link Gmail sends.
 4. **Configurations → Agent Emails → Send as:** enter the address. Empty = emails come from the Gmail address.
 
+When you connect Gmail, Google shows a checkbox **Manage drafts and send emails**: it must be ticked (or **Select all**). If it isn't, the site won't connect, and the Gmail box on Configuration says **Gmail sending was not allowed** until you reconnect with it ticked.
+
 If the address isn't verified in that Gmail account, Gmail quietly sends from the Gmail address instead. In test mode (Production = No) every email still goes to **To Email**. Resend's free plan allows 100 emails a day, shared with the newsletter.
 
 ### Newsletter

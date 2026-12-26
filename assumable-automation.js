@@ -552,6 +552,9 @@ export async function automationMigrate(env) {
   if (cols.length && !cols.includes('loan_hints')) await addColumn(env, 'ALTER TABLE assumable_review ADD COLUMN loan_hints TEXT');
   // Dec 25, 2026: the MLS listing date (ListingContractDate, else OnMarketDate). NULL = not looked up yet; '' = the MLS has none.
   if (cols.length && !cols.includes('listing_date')) await addColumn(env, 'ALTER TABLE assumable_review ADD COLUMN listing_date TEXT');
+  // Dec 25, 2026: the permissions Google granted when Gmail was connected, so a missing "send email" permission shows.
+  const gcols = (await env.DB.prepare('PRAGMA table_info(gmail_auth)').all().catch(() => ({ results: [] }))).results.map(c => c.name);
+  if (gcols.length && !gcols.includes('scope')) await addColumn(env, 'ALTER TABLE gmail_auth ADD COLUMN scope TEXT');
   /* One time (Dec 16, 2026): Coming Soon, Under Contract and Pending listings were skipped because of the status
      spellings above. Forget the last scan time once, so the next feed pull re-reads every on-market listing. */
   const ONCE = 'once_rescan_statuses_2026_12_16';
@@ -988,14 +991,17 @@ const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me/';
 const GMAIL_SCOPE = 'openid email https://www.googleapis.com/auth/gmail.compose';
 let tokenCache = { token: null, exp: 0, email: null };
 
+const GMAIL_NO_SEND = 'Gmail sending was not allowed. Click Reconnect Gmail and, on Google\'s screen, tick "Manage drafts and send emails" (or Select all).';
 export async function gmailStatus(env, flags) {
-  const row = await env.DB.prepare('SELECT email, connected_at FROM gmail_auth WHERE id = 1').first();
+  const row = await env.DB.prepare('SELECT * FROM gmail_auth WHERE id = 1').first();
   return {
     setUp: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
     connected: !!row,
     email: row ? row.email : null,
     connectedAt: row ? row.connected_at : null,
-    matches: !!row && row.email.toLowerCase() === String(flags.outreach_email).toLowerCase()
+    matches: !!row && row.email.toLowerCase() === String(flags.outreach_email).toLowerCase(),
+    // false when Google did not grant the permission to write drafts and send (the box was unticked).
+    canSend: !row || !row.scope || /gmail\.(compose|send|modify)|mail\.google\.com/.test(row.scope)
   };
 }
 
@@ -1021,6 +1027,8 @@ export async function gmailCallback(env, origin, code, user) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.refresh_token) throw new Error(data.error_description || data.error || 'Google did not return a refresh token.');
+  // Google lets the person untick "Manage drafts and send emails". Without it every email fails, so don't connect.
+  if (data.scope && !/gmail\.(compose|send|modify)|mail\.google\.com/.test(data.scope)) throw new Error(GMAIL_NO_SEND);
   let email = data.id_token ? jwtEmail(data.id_token) : null;
   if (!email) {
     const p = await fetch(GMAIL_API + 'profile', { headers: { authorization: 'Bearer ' + data.access_token } }).then(r => r.json()).catch(() => ({}));
@@ -1028,8 +1036,8 @@ export async function gmailCallback(env, origin, code, user) {
   }
   if (!email) throw new Error('Google did not say which account was connected.');
   const now = new Date().toISOString();
-  await env.DB.prepare('INSERT INTO gmail_auth (id, email, refresh_token, connected_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET email = excluded.email, refresh_token = excluded.refresh_token, connected_at = excluded.connected_at')
-    .bind(email.toLowerCase(), data.refresh_token, now).run();
+  await env.DB.prepare('INSERT INTO gmail_auth (id, email, refresh_token, connected_at, scope) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET email = excluded.email, refresh_token = excluded.refresh_token, connected_at = excluded.connected_at, scope = excluded.scope')
+    .bind(email.toLowerCase(), data.refresh_token, now, String(data.scope || '')).run();
   tokenCache = { token: data.access_token, exp: Date.now() + (Number(data.expires_in || 3600) - 60) * 1000, email: email.toLowerCase() };
   await audit(env, user.name, 'gmail.connect', null, null, email);
   return email.toLowerCase();
@@ -1102,7 +1110,15 @@ export async function deliver(env, flags, { to, subject, body, html, draft, bcc 
     body: JSON.stringify(draft ? { message: { raw } } : { raw })
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error('Gmail answered ' + res.status + (data.error && data.error.message ? ': ' + data.error.message : '.'));
+  if (!res.ok) {
+    const msg = data.error && data.error.message ? data.error.message : '';
+    if (res.status === 403 && /insufficient authentication scopes/i.test(msg)) {
+      // Remember it so the Gmail box on Configuration says so, instead of "Connected".
+      await env.DB.prepare("UPDATE gmail_auth SET scope = 'no-send' WHERE id = 1").run().catch(() => {});
+      throw new Error(GMAIL_NO_SEND);
+    }
+    throw new Error('Gmail answered ' + res.status + (msg ? ': ' + msg : '.'));
+  }
   return { id: data.id || null };
 }
 
