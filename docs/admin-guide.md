@@ -489,10 +489,10 @@ flowchart TD
 
 ### Multiple dwellings
 
-The public **Multiple Dwellings** page reads the MLS class of the same name (Residential Income in the Trestle feed). Nothing needs to be imported or approved.
+The public **Multiple Dwellings** page shows Matrix's Multiple Dwelling class. The Las Vegas feed sends these listings as **Residential** with the sub-type **Multi Family, Duplex or Triplex** (other feeds use Residential Income; both are read). Those sub-types appear only on this page, not in the home search. Nothing needs to be imported or approved.
 
 - The list refreshes from the MLS about every 10 minutes. With no status picked it leaves out Pending, to match the MLS search with Active, Coming Soon, Under Contract - Show and Contingent On Sale ticked.
-- If the page says the feed could not be loaded, or the count is far from the MLS, check that the Trestle key's data access includes Residential Income listings.
+- If the page says the feed could not be loaded, or the count is far from the MLS, compare with Matrix's Multiple Dwelling count (Active, Coming Soon, Under Contract – Show, Contingent On Sale); the page leaves out Pending unless you pick it.
 - The menu item can be moved, renamed or hidden under **Settings → Website Menu**. A custom menu saved earlier gets it automatically, next to Investors, until you save the menu again.
 - Saved searches and listing alerts cover homes only, not multiple dwellings.
 
@@ -610,6 +610,8 @@ flowchart LR
 2. **Resend → API Keys:** create a key with **Sending access** for cherishhomesrealty.com (separate from the newsletter key).
 3. **Gmail → Settings → Accounts and Import → Send mail as → Add another email address:** SMTP server `smtp.resend.com`, port `587`, username `resend`, password = that key, TLS. Click the confirmation link Gmail sends.
 4. **Configurations → Agent Emails → Send as:** enter the address. Empty = emails come from the Gmail address.
+
+When you connect Gmail, Google shows a checkbox **Manage drafts and send emails**: it must be ticked (or **Select all**). If it isn't, the site won't connect, and the Gmail box on Configuration says **Gmail sending was not allowed** until you reconnect with it ticked.
 
 If the address isn't verified in that Gmail account, Gmail quietly sends from the Gmail address instead. In test mode (Production = No) every email still goes to **To Email**. Resend's free plan allows 100 emails a day, shared with the newsletter.
 

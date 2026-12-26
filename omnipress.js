@@ -322,7 +322,9 @@
   let lmap=null,markers={},pinLayer=null,pinsFitted=null,pinCanvas=null,pinHot=null;
   const pinKey=()=>{const f=state.filters||{};return JSON.stringify({route:state.route,mls:mlsList(f).join(','),open:marketOpen(),city:f.city||'',status:marketStatus(),minPrice:f.minPrice||'',maxPrice:f.maxPrice||'',minBeds:f.minBeds||'',minBaths:f.minBaths||'',days:marketDays(),...marketMore()});};
   const mapShowsAll=()=>{const s=marketStatus();return !!DataPorts.liveFeed&&s!=='Sold'&&s!=='any';};
-  const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),lng=Number(h.latlng[1]);return lat>35.2&&lat<36.8&&lng<-114.2&&lng>-115.9;};
+  /* Dec 25, 2026: the whole MLS area (all of Nevada and the edges of Utah, Arizona and California), not only the Las Vegas
+   Valley: Pahrump, Laughlin, Mesquite, Ely… were left off the map. Still drops the few listings the MLS geocoded wrongly. */
+const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),lng=Number(h.latlng[1]);return lat>34.4&&lat<42.1&&lng<-112.4&&lng>-120.1;};
   function pinQuery(skip){const q=marketQuery();q.delete('skip');q.set('pins','1');q.set('top','1000');q.set('skip',String(skip));return q;}
   function mapHomesNow(){if(mapShowsAll()&&state.pins&&state.pins.key===pinKey())return state.pins.homes||[];if(DataPorts.liveFeed&&state.market&&state.market.key===marketKey())return state.market.homes||[];return filterResults(state.filters);}
   function setMapCount(){const label=$('#hfMapCount');if(!label)return;const homes=mapHomesNow().filter(hasPoint);if(!DataPorts.liveFeed){label.textContent=`${homes.length} ${homes.length===1?'home':'homes'} on the map`;return;}if(mapShowsAll()){const pins=state.pins&&state.pins.key===pinKey()?state.pins:null;label.textContent=pins&&!pins.done?`Loading the map… ${homes.length.toLocaleString()} of ${Number(pins.total||0).toLocaleString()}`:`${homes.length.toLocaleString()} ${homes.length===1?'home':'homes'} on the map`;return;}label.textContent=`${homes.length} on this page`;}
@@ -3957,6 +3959,7 @@
     if(!g.setUp){msg='Gmail is not set up on the server yet. Add the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET secrets to the Worker, then connect.';tone='bad';}
     else if(!g.connected){msg=`Not connected. Connect ${email} so agent emails and error alerts can be drafted and sent.`;tone='bad';}
     else if(!g.matches){msg=`Connected as ${esc(g.email)}, but the Email setting is ${email}. Emails and alerts are paused until they match.`;tone='warn';}
+    else if(g.canSend===false){msg=`Connected as <b>${esc(g.email)}</b>, but <b>Gmail sending was not allowed</b>, so emails and alerts fail. Click <b>Reconnect Gmail</b> and, on Google’s screen, tick <b>Manage drafts and send emails</b> (or <b>Select all</b>).`;tone='bad';}
     else {msg=`Connected as <b>${esc(g.email)}</b> since ${esc(when(g.connectedAt))}.`;tone='ok';}
     return `<section class="cfg-gmail ${tone}"><div><h3>Gmail connection</h3><p>${msg}</p></div><div class="cfg-gmail-actions">${g.setUp?`<a class="adm-mini" href="/api/gmail/connect">${g.connected?'Reconnect Gmail':'Connect Gmail'}</a>`:''}${g.connected?`<button class="adm-mini" data-action="cfg-test-alert">Send test alert</button><button class="adm-link danger" data-action="cfg-gmail-off">Disconnect</button>`:''}</div></section>`;}
   function flagRow(f){const id='cfg-'+f.key,changed=f.value!==f.def,def=f.def.length>70?f.def.slice(0,70)+'…':f.def;
