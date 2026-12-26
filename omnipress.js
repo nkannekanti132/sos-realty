@@ -4262,7 +4262,7 @@
      also take >, <, >=, <=, = and ranges (100-200, 2026-01-01..2026-06-30). Kept while the page is open. */
   TBL.filt=TBL.filt||{};
   const TF_BLANK=/^\(?(blank|blanks|empty)\)?$/i,TF_NOTBLANK=/^(not\s*blank|!blank|non[-\s]?blank|not\s*empty)$/i;
-  const tfIsBlank=t=>/^(|—|–|-|n\/a|none)$/i.test(String(t).trim());
+  const tfIsBlank=t=>/^(|—|–|-|…|n\/a|none)$/i.test(String(t).trim());
   function tfNum(cell,text){const ds=cell.dataset.sort;if(ds!=null&&ds!==''&&!isNaN(Number(ds)))return Number(ds);
     const t=String(text).replace(/[−–]/g,'-').replace(/[$,%\s]/g,'');return /^-?\d+(\.\d+)?$/.test(t)?Number(t):null;}
   /* Drop-down filters (Dec 25, 2026): date columns get date ranges, columns with a short list of repeated values
