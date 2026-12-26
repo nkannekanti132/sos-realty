@@ -1332,8 +1332,11 @@ function asList(value) {
 /* Dec 25, 2026: the Las Vegas feed sends Matrix's Multiple Dwelling class as PropertyType Residential with the
    sub-types below (Multi Family 136, Duplex 35, Triplex 15 that day), not as ResidentialIncome. Both are covered,
    and those sub-types are kept out of the home search so each listing shows in one place. */
-const MULTI_SUBTYPES = ['Multi Family', 'Duplex', 'Triplex', 'Quadruplex', 'Fourplex', 'Multi-Family'];
-const isMultiRow = row => row.PropertyType === 'ResidentialIncome' || (row.PropertyType === 'Residential' && MULTI_SUBTYPES.includes(String(row.PropertySubType || '')));
+// Trestle filters on the feed's own codes (MultiFamily, no space); a label like 'Multi Family' makes it refuse the whole
+// request, which emptied every search on Dec 25, 2026. Rows are compared without spaces or hyphens, so both spellings match.
+const MULTI_SUBTYPES = ['MultiFamily', 'Duplex', 'Triplex', 'Quadruplex'];
+const MULTI_KEYS = new Set([...MULTI_SUBTYPES, 'Fourplex'].map(t => t.toLowerCase()));
+const isMultiRow = row => row.PropertyType === 'ResidentialIncome' || (row.PropertyType === 'Residential' && MULTI_KEYS.has(String(row.PropertySubType || '').replace(/[\s-]/g, '').toLowerCase()));
 const HOME_CLASS = "(PropertyType eq 'Residential' and " + MULTI_SUBTYPES.map(t => "PropertySubType ne '" + t + "'").join(' and ') + ')';
 const MULTI_CLASS = "(PropertyType eq 'ResidentialIncome' or (PropertyType eq 'Residential' and (" + MULTI_SUBTYPES.map(t => "PropertySubType eq '" + t + "'").join(' or ') + ')))';
 const ANY_CLASS = "(PropertyType eq 'Residential' or PropertyType eq 'ResidentialIncome')";

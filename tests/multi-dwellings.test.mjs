@@ -44,7 +44,7 @@ test('all pages are pulled, Pending is left out unless asked for, and only the m
   assert.equal((await publicCatalog(env, at('class=multi&status=Pending'))).total, 1);
   assert.equal((await publicCatalog(env, at('class=multi&pins=1&top=1000'))).properties[0].NumberOfUnitsTotal, 4);
   // The Las Vegas feed sends multiple dwellings as Residential with these sub-types (Dec 25, 2026), and some feeds as ResidentialIncome.
-  assert.ok(asked.every(a => a.filter.includes("PropertyType eq 'ResidentialIncome'") && a.filter.includes("PropertySubType eq 'Multi Family'") && a.filter.includes("PropertySubType eq 'Duplex'") && a.filter.includes("PropertySubType eq 'Triplex'")));
+  assert.ok(asked.every(a => a.filter.includes("PropertyType eq 'ResidentialIncome'") && a.filter.includes("PropertySubType eq 'MultiFamily'") && !a.filter.includes("'Multi Family'") && a.filter.includes("PropertySubType eq 'Duplex'") && a.filter.includes("PropertySubType eq 'Triplex'")));
   assert.equal(asked.length, 2, 'later requests use the copy in memory');
 });
 
