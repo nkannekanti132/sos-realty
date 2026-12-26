@@ -285,6 +285,21 @@ stateDiagram-v2
 **Adding homes**
 - On the contact: **Homes & showings → + Add home**. Either type the **MLS #** and click **Look up**, or start typing the **Address** (for example *494 grass range*) and pick the home from the list. Both fill the address, price, beds, baths, sq ft and photo from the MLS. The address search looks at homes for sale first, then at the live MLS feed (pending and sold homes too). Or type the details yourself.
 - Click a home's address to open its details. Admins see an **Agent remarks** box under the photos: the listing's agent-only MLS remarks (showing instructions, offer notes), read from the VOW feed. Buyers and visitors never see it.
+- Under it, **Listing history** (admins only) shows the listing's status and price changes, if the MLS includes history in your feeds. It checks each feed key separately and says which has it:
+  - **IDX feed: has history** means it may be possible to show history to buyers. Check LVR's display rules first.
+  - **Only the VOW feed has history** means keep it to agents.
+  - **No history (not included)** means LVR doesn't send history in that feed.
+
+```mermaid
+flowchart LR
+  A[Admin opens a home's details] --> B[Ask Trestle HistoryTransactional<br/>with the IDX key]
+  A --> C[Ask with the VOW key]
+  B --> D{Which feeds<br/>have history?}
+  C --> D
+  D -->|IDX| E[Show changes ·<br/>may be shown to buyers, per LVR rules]
+  D -->|VOW only| F[Show changes ·<br/>agents only]
+  D -->|Neither| G[Not included in your feeds]
+```
 - From any listing on the site: **+ Buyer's list** (admins only) → pick the buyer (Touring contacts are listed first) → stage and showing time.
 - The same home can't be added twice to one buyer.
 
@@ -461,6 +476,9 @@ flowchart TD
 
 - **Last pull** is saved as soon as the listings are scanned. The **listing cache** (a saved copy of every home for sale) is built after that, and only when it fits in the site's memory (about 3,500 homes). With more homes than that it is skipped, which is not an error: home search reads the live MLS feed.
 - **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
+- **Which listings the site has:** every Residential listing in the MLS feed that is Active, Coming Soon, Active Under Contract or Pending, in every city and area (since Dec 25, 2026; before, only Las Vegas, Henderson, North Las Vegas and Boulder City). Price Changes and the off-market checks cover every area too. To match the site's count in Matrix, tick Active, Coming Soon, Under Contract – Show, Contingent On Sale and **Under Contract – No Show**. The rest of the difference is listings changed since the last pull, and listings whose sellers turned off internet display (the feed never sends those).
+- **Column filters:** the row under the headings filters each column. Date columns have a drop-down (last 7, 30 or 90 days, this year, more than 90 days ago, blank); columns with a short list of repeated values (status, type, yes/no) have a drop-down of those values; other columns take typed text (blank, not blank, >100, 100-200, >2026-01-01).
+- In any home cell (photo, name, MLS #, address), clicking the **name**, the **address** or the **MLS #** opens that listing.
 - **Listing date** is the date the home was listed in the MLS (its listing contract date, or the on-market date when that is missing). **Date added** is when this site first found the listing. Click either heading to sort. Listings found before Dec 25, 2026 get their listing date filled in automatically, about 400 every 15 minutes; until then they show **…**, and **—** means the MLS has no date for that home.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
 - **Listings and Loans** lists the approved assumable listings and their loan details. Homes you marked assumable yourself show **By hand**.
@@ -468,6 +486,22 @@ flowchart TD
 - **Price Changes** opens the report saved at **3 AM Pacific** each night, so it opens in a second or two; the top line says when it was calculated. **Refresh now** reads the MLS feed again (about 10 seconds) and saves that copy for everyone, the public Price Changes page included. The first 300 rows are drawn; **Show all** draws the rest, and sorting a column draws them all first. Search, filters and Export CSV always use every row.
 - **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
 
+
+### Multiple dwellings
+
+The public **Multiple Dwellings** page reads the MLS class of the same name (Residential Income in the Trestle feed). Nothing needs to be imported or approved.
+
+- The list refreshes from the MLS about every 10 minutes. With no status picked it leaves out Pending, to match the MLS search with Active, Coming Soon, Under Contract - Show and Contingent On Sale ticked.
+- If the page says the feed could not be loaded, or the count is far from the MLS, check that the Trestle key's data access includes Residential Income listings.
+- The menu item can be moved, renamed or hidden under **Settings → Website Menu**. A custom menu saved earlier gets it automatically, next to Investors, until you save the menu again.
+- Saved searches and listing alerts cover homes only, not multiple dwellings.
+
+```mermaid
+flowchart LR
+  MLS[MLS: Multiple Dwelling] --> T[Trestle feed] --> C[Site copy,<br/>refreshed every 10 min]
+  C --> P[Multiple Dwellings page<br/>list, map, filters]
+  P --> D[Building page]
+```
 
 ### Builder Quick Move-in Homes
 
@@ -693,4 +727,4 @@ flowchart LR
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
-*Last updated: December 22, 2026 (Homes & showings, iPhone admin app).*
+*Last updated: December 25, 2026 (Multiple Dwellings page).*

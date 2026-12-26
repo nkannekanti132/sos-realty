@@ -36,7 +36,7 @@ Keep in mind:
 - Editorial typography, ivory and navy palette, subtle gold accents.
 - Original SOS Realty Group imagery and Janardhan portrait supplied by the site/reference screenshots.
 - No 3D viewers, canvas models, flythroughs or WebGL.
-- The four covered communities are Las Vegas, Henderson, North Las Vegas, Boulder City.
+- Listings: every city and area in the Las Vegas REALTORS® MLS feed (since Dec 25, 2026; before, only the four cities below). The four community guides are Las Vegas, Henderson, North Las Vegas, Boulder City.
 
 ## Mock features
 - Main property search, filters, advanced search and illustrated map preview.

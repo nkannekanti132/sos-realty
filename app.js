@@ -152,7 +152,7 @@
       shownHomes = homes;
       results = currentCategory === 'all' ? homes : homes.filter(h => (h.category || []).includes(currentCategory));
       const blurb = $('#homes .section-heading-row p');
-      if (blurb) blurb.textContent = data && data.live ? `${total.toLocaleString()} homes for sale in Las Vegas, Henderson, North Las Vegas, and Boulder City. This list is paged so every home can be opened.` : 'The listing feed could not be loaded.';
+      if (blurb) blurb.textContent = data && data.live ? `${total.toLocaleString()} homes for sale ${currentCity?'in '+currentCity:'across the Las Vegas REALTORS® MLS'}. This list is paged so every home can be opened.` : 'The listing feed could not be loaded.';
       const foot = $('.listing-footer span');
       if (foot && data && data.live) foot.innerHTML = `◇ <strong>${total.toLocaleString()} HOMES</strong> · Prices and photos from the Trestle feed`;
       homePager(total);
@@ -192,9 +192,21 @@
       toast(favorites.includes(listing.id)?'Home saved.':'Home removed from saved homes.');
     });
   }
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  /* Every city in the MLS data, busiest first (Dec 25, 2026: no longer only the 4 community-guide cities). */
+  function cityNames() { const c = window.DataPorts && DataPorts.feedCities; return c && c.length ? c.map(x => x.city) : ['Las Vegas','Henderson','North Las Vegas','Boulder City']; }
+  function fillHeroCity() {
+    const sel = document.getElementById('heroCity'), c = window.DataPorts && DataPorts.feedCities;
+    if (!sel || !c || !c.length) return;
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">All areas</option>' + c.map(x => `<option value="${esc(x.city)}">${esc(x.city)} (${x.count.toLocaleString()})</option>`).join('');
+    sel.value = cur;
+  }
+  window.addEventListener('sos-cities', fillHeroCity);
+  setTimeout(fillHeroCity, 0);
   function searchModal() {
     openModal(`<div class="modal-simple"><span class="mini-label">FIND YOUR PLACE</span><h2 id="modalTitle">Where does your story begin?</h2><p>Browse homes by neighborhood. Listing facts come from the mock Trestle feed.</p>
-    <form class="modal-form" id="areaSearch"><label>SELECT AN AREA<select id="citySelect" aria-label="Select a neighborhood"><option value="">Las Vegas Valley</option>${['Las Vegas','Henderson','North Las Vegas','Boulder City'].map(s=>`<option value="${s}" ${currentCity===s?'selected':''}>${s}</option>`).join('')}</select></label><button type="submit" class="btn btn-dark">Explore homes <span class="btn-arrow">↗</span></button></form></div>`);
+    <form class="modal-form" id="areaSearch"><label>SELECT AN AREA<select id="citySelect" aria-label="Select a neighborhood"><option value="">All areas</option>${cityNames().map(s=>`<option value="${esc(s)}" ${currentCity===s?'selected':''}>${esc(s)}</option>`).join('')}</select></label><button type="submit" class="btn btn-dark">Explore homes <span class="btn-arrow">↗</span></button></form></div>`);
     $('#areaSearch').addEventListener('submit', e => {e.preventDefault();currentCity=$('#citySelect').value;homePage=1;closeModal();renderListings();$('#homes').scrollIntoView({behavior:reducedMotion?'auto':'smooth'});});
   }
   function areaModal(area) {

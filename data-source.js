@@ -796,12 +796,17 @@
         category: face.category || ['family'],
         image: photos[0] || '',
         photos,
-        tag: face.tag || p.PropertySubType,
+        tag: face.tag || p.MultiKind || p.PropertySubType,
         featured: !!face.featured,
         newListing: face.newListing != null ? !!face.newListing : p.DaysOnMarket != null && p.DaysOnMarket <= 7,
         openHouse: open ? (open.Label || open.OpenHouseRemarks || 'Open house') : null,
         description: p.PublicRemarks,
-        type: typeLabel(p.PropertySubType),
+        type: p.MultiKind || typeLabel(p.PropertySubType),
+        // Multiple dwellings (duplex, triplex, fourplex...): own page, own facts.
+        multi: p.PropertyType === 'ResidentialIncome',
+        units: Number(p.NumberOfUnitsTotal) || ({Duplex:2,Triplex:3,Fourplex:4})[p.MultiKind] || null,
+        noi: Number(p.NetOperatingIncome) || null,
+        grossIncome: Number(p.GrossScheduledIncome) || null,
         status,
         virtualTour: !!p.VirtualTourURLUnbranded,
         daysOnSite: p.DaysOnMarket == null ? null : Number(p.DaysOnMarket),
@@ -881,6 +886,9 @@
         liveOn = true;
         DataPorts.liveFeed = true;
         DataPorts.catalogPulledAt = data.pulledAt || null;
+        // Every city in the MLS data with its home count (Dec 25, 2026: the site is no longer limited to 4 cities).
+        DataPorts.feedCities = Array.isArray(data.cities) ? data.cities : null;
+        try { window.dispatchEvent(new CustomEvent('sos-cities')); } catch {}
         return true;
       }
       return false;

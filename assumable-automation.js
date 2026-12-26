@@ -1234,6 +1234,55 @@ export async function agentRemarks(env, key, mls) {
   return value;
 }
 
+/** Admin → a home's details page: the listing's history (status and price changes) from Trestle's
+ *  HistoryTransactional resource. Dec 25, 2026. Each feed key is tried separately (IDX, then VOW), because the MLS
+ *  decides per feed whether history is included. The answer says, for each feed, whether it has history, so the
+ *  admin knows whether it could ever be shown to buyers (IDX) or only to agents (VOW). Admins only; 10-minute cache. */
+const TRESTLE_HISTORY = 'https://api-trestle.corelogic.com/trestle/odata/HistoryTransactional';
+const historyCache = new Map();
+export async function listingHistory(env, key, mls) {
+  const k = String(key || '').trim(), n = String(mls || '').trim().replace(/^GLVAR/i, '');
+  if (!k && !/^[A-Za-z0-9-]{1,20}$/.test(n)) return { ok: false, error: 'No listing given.' };
+  const id = k || 'mls:' + n, hit = historyCache.get(id);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const feeds = [];
+  if (hasPair(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET)) feeds.push(['IDX', env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET]);
+  if (hasPair(env.TRESTLE_VOW_CLIENT_ID, env.TRESTLE_VOW_CLIENT_SECRET)) feeds.push(['VOW', env.TRESTLE_VOW_CLIENT_ID, env.TRESTLE_VOW_CLIENT_SECRET]);
+  if (!feeds.length) return { ok: false, reason: 'no-feed', error: 'This site has no MLS feed key, so listing history cannot be checked here.' };
+  const q = s => String(s).replace(/'/g, "''");
+  let listingKey = k, listingId = n;
+  const out = [];
+  for (const [feed, cid, sec] of feeds) {
+    const access = await trestleAccessToken(cid, sec);
+    if (!access) { out.push({ feed, status: 'error', error: 'Could not sign in with the ' + feed + ' key.' }); continue; }
+    const headers = { authorization: 'Bearer ' + access, accept: 'application/json' };
+    if (!listingKey || !listingId) {   // fill in the other id from the listing itself
+      const f = listingKey ? "ListingKey eq '" + q(listingKey) + "'" : "ListingId eq '" + q(listingId) + "'";
+      const r = await fetch(TRESTLE_PROPERTY + '?$select=ListingKey,ListingId&$top=1&$filter=' + encodeURIComponent(f), { headers }).catch(() => null);
+      const row = r && r.ok ? ((await r.json()).value || [])[0] : null;
+      if (row) { listingKey = listingKey || row.ListingKey; listingId = listingId || row.ListingId || ''; }
+    }
+    const tries = [listingKey && "ResourceRecordKey eq '" + q(listingKey) + "'", listingId && "ResourceRecordID eq '" + q(listingId) + "'"].filter(Boolean);
+    let rows = null, why = '', denied = false;
+    for (const f of tries) {
+      const r = await fetch(TRESTLE_HISTORY + '?$top=300&$filter=' + encodeURIComponent(f), { headers }).catch(e => ({ ok: false, status: 0, text: async () => String(e && e.message || e) }));
+      if (r.ok) { rows = (await r.json()).value || []; break; }
+      const body = (await r.text().catch(() => '')).slice(0, 200);
+      if (r.status === 401 || r.status === 403 || r.status === 404) { denied = true; why = 'Trestle answered ' + r.status + (body ? ': ' + body : ''); break; }
+      why = 'Trestle answered ' + r.status + (body ? ': ' + body : '');
+    }
+    if (rows) {
+      const clean = rows.map(r => ({ at: r.ModificationTimestamp || r.ChangeTimestamp || r.HistoryTransactionalTimestamp || '', field: r.FieldName || r.FieldKey || '',
+        from: r.PreviousValue ?? '', to: r.NewValue ?? '', type: r.ChangeType || r.ClassName || '' })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      out.push({ feed, status: 'ok', rows: clean, fields: rows[0] ? Object.keys(rows[0]).filter(x => !x.startsWith('@')).slice(0, 30) : [] });
+    } else out.push({ feed, status: denied ? 'not-included' : 'error', error: why || 'No answer.' });
+  }
+  const value = { ok: true, listingKey, mls: listingId, feeds: out };
+  historyCache.set(id, { until: Date.now() + 10 * 60000, value });
+  if (historyCache.size > 200) historyCache.delete(historyCache.keys().next().value);
+  return value;
+}
+
 /* One Trestle sign-in lasts about an hour. Reuse it so every listing page does not wait on a new token. */
 const trestleTokens = new Map();
 async function trestleAccessToken(clientId, clientSecret) {
@@ -1250,7 +1299,9 @@ async function trestleAccessToken(clientId, clientSecret) {
 }
 
 const PUBLIC_FIELDS = 'ListingKey,ListingId,ListOfficeName,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PublicRemarks,PropertyType,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,DaysOnMarket,GarageSpaces,Stories,AssociationFee,View,SubdivisionName,InteriorFeatures,HighSchoolDistrict,YearBuilt,LotSizeAcres,Latitude,Longitude,VirtualTourURLUnbranded,CloseDate,NewConstructionYN,BuilderName,BuilderModel,PropertyCondition,ModificationTimestamp';
-const VALLEY = "(City eq 'Las Vegas' or City eq 'Henderson' or City eq 'North Las Vegas' or City eq 'Boulder City')";
+/* Dec 25, 2026: the site shows every city and area in the MLS feed (it used to keep only Las Vegas, Henderson,
+   North Las Vegas and Boulder City). A city filter is only used when a visitor picks one. */
+const cityEq = city => { const c = String(city || '').trim().slice(0, 60); return c ? "City eq '" + c.replace(/'/g, "''") + "'" : ''; };
 
 function words(value) {
   return String(value || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').trim();
@@ -1259,6 +1310,27 @@ function asList(value) {
   if (value == null || value === '') return [];
   const parts = Array.isArray(value) ? value : String(value).split(',');
   return parts.map(part => words(part)).filter(Boolean);
+}
+/* Multiple dwellings (duplex, triplex, fourplex, house plus units): the MLS class of the same name. RESO calls it Residential Income.
+   They have their own page and are never mixed into the home search. Dec 25, 2026. */
+const HOME_CLASS = "PropertyType eq 'Residential'";
+const MULTI_CLASS = "PropertyType eq 'ResidentialIncome'";
+const ANY_CLASS = '(' + HOME_CLASS + ' or ' + MULTI_CLASS + ')';
+const MULTI_FIELDS = PUBLIC_FIELDS + ',NumberOfUnitsTotal,StructureType,NetOperatingIncome,GrossScheduledIncome';
+export const isMultiQuery = params => params.get('class') === 'multi';
+/** Building type, from the MLS labels first and the number of units second. */
+export function multiKind(row) {
+  const label = (words(row.PropertySubType) + ' ' + asList(row.StructureType).join(' ')).toLowerCase();
+  if (/house (plus|\+|and|with) ?unit/.test(label)) return 'House plus unit(s)';
+  if (/duplex/.test(label)) return 'Duplex';
+  if (/triplex/.test(label)) return 'Triplex';
+  if (/quad(ru)?plex|four ?plex/.test(label)) return 'Fourplex';
+  return { 2: 'Duplex', 3: 'Triplex', 4: 'Fourplex' }[Number(row.NumberOfUnitsTotal)] || 'Multi-unit';
+}
+function multiFacts(row) {
+  if (row.PropertyType !== 'ResidentialIncome') return {};
+  return { PropertyType: row.PropertyType, MultiKind: multiKind(row), NumberOfUnitsTotal: row.NumberOfUnitsTotal ?? null,
+    NetOperatingIncome: row.NetOperatingIncome ?? null, GrossScheduledIncome: row.GrossScheduledIncome ?? null };
 }
 function publicProperty(row) {
   const status = { ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[row.StandardStatus] || row.StandardStatus;
@@ -1274,13 +1346,13 @@ function publicProperty(row) {
       InteriorFeatures: asList(row.InteriorFeatures), HighSchoolDistrict: row.HighSchoolDistrict, YearBuilt: row.YearBuilt, LotSizeAcres: row.LotSizeAcres,
       Latitude: row.Latitude, Longitude: row.Longitude, VirtualTourURLUnbranded: row.VirtualTourURLUnbranded || '', CloseDate: row.CloseDate,
       NewConstructionYN: !!row.NewConstructionYN, BuilderName: row.BuilderName, BuilderModel: row.BuilderModel, PropertyCondition: words(row.PropertyCondition),
-      ModificationTimestamp: row.ModificationTimestamp || null
+      ModificationTimestamp: row.ModificationTimestamp || null,
+      ...multiFacts(row)
     },
     media: media.map(item => ({ ResourceRecordKey: row.ListingKey, MediaURL: item.MediaURL, Order: item.Order || 0 }))
   };
 }
 
-const CITIES = ['Las Vegas', 'Henderson', 'North Las Vegas', 'Boulder City'];
 const FOR_SALE = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
 
 function catalogOrder(sort, status) {
@@ -1296,12 +1368,14 @@ function catalogOrder(sort, status) {
 }
 
 /** City, status, price, and beds from the search page. A listing key looks up that home with no page cap. */
-function catalogFilter(params) {
+function catalogFilter(params, lookupClass = ANY_CLASS) {
+  // A lookup (one listing, an MLS number, an address) finds homes and multiple dwellings. A search stays in one class.
+  const multi = isMultiQuery(params);
   const addr = addressTokens(params);
   if (addr.length) {
     // Address search: any status (for sale, pending, sold), Residential, each word in the address.
     const words = addr.map(w => "contains(tolower(UnparsedAddress),'" + w.replace(/'/g, "''") + "')").join(' and ');
-    return "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed') and PropertyType eq 'Residential' and " + words;
+    return "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed') and " + (multi ? MULTI_CLASS : lookupClass) + ' and ' + words;
   }
   const key = (params.get('key') || '').trim();
   // One or more MLS numbers (comma or space separated), e.g. from the MLS # box on the search page.
@@ -1312,17 +1386,17 @@ function catalogFilter(params) {
     if (key) ors.push("ListingKey eq '" + key.replace(/'/g, "''") + "'");
     keys.forEach(item => ors.push("ListingKey eq '" + item.replace(/'/g, "''") + "'"));
     listingIds.forEach(id => ors.push("ListingId eq '" + id + "'"));
-    return '(' + ors.join(' or ') + ") and PropertyType eq 'Residential'";
+    return '(' + ors.join(' or ') + ') and ' + (multi ? MULTI_CLASS : lookupClass);
   }
   const city = params.get('city') || '';
-  const where = CITIES.includes(city) ? "City eq '" + city + "'" : VALLEY;
+  const where = cityEq(city);
   const status = params.get('status') || '';
   let state = FOR_SALE;
   if (status === 'Sold') state = "StandardStatus eq 'Closed'";
   else if (status === 'Active') state = "StandardStatus eq 'Active'";
   else if (status === 'Pending') state = "(StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
   else if (status === 'any') state = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed')";
-  const parts = [state, "PropertyType eq 'Residential'", where];
+  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where].filter(Boolean);
   const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
   const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
   const days = Number(params.get('days'));
@@ -1342,7 +1416,7 @@ function catalogFilter(params) {
   const hoa = params.get('hoa');
   if (hoa === 'yes') parts.push('AssociationFee gt 0');
   else if (hoa === 'no') parts.push('(AssociationFee eq null or AssociationFee eq 0)');
-  const type = params.get('type');
+  const type = multi ? '' : params.get('type');
   if (type === 'Townhome') parts.push("PropertySubType eq 'Townhouse'");
   else if (type === 'Condo') parts.push("PropertySubType eq 'Condominium'");
   else if (type === 'House') parts.push("PropertySubType ne 'Townhouse' and PropertySubType ne 'Condominium'");
@@ -1401,19 +1475,25 @@ async function gunzipText(buf) {
 }
 
 async function loadCatalogSnapshot(env) {
-  if (catalogSnap.data) return catalogSnap.data;
-  if (!env.BACKUPS) return null;
+  // Dec 25, 2026: the memory copy is re-checked every 5 minutes. Before, a server kept the list it loaded first
+  // until Cloudflare restarted it, so some visitors saw an older count after a new pull (11,965 vs 11,967).
+  if (catalogSnap.data && Date.now() - (catalogSnap.checkedAt || 0) < 5 * 60 * 1000) return catalogSnap.data;
+  if (!env.BACKUPS) return catalogSnap.data || null;
   try {
+    if (catalogSnap.data) {
+      const head = await env.BACKUPS.head(CATALOG_CACHE_KEY).catch(() => null);
+      if (!head || head.etag === catalogSnap.etag) { catalogSnap.checkedAt = Date.now(); return catalogSnap.data; }
+    }
     const obj = await env.BACKUPS.get(CATALOG_CACHE_KEY);
     if (!obj) return null;
     const raw = await obj.arrayBuffer();
     const text = obj.httpMetadata && obj.httpMetadata.contentEncoding === 'gzip' ? await gunzipText(raw) : new TextDecoder().decode(raw);
     const data = JSON.parse(text);
     if (!data || !Array.isArray(data.properties) || !data.properties.length) return null;
-    catalogSnap = { pulledAt: data.pulledAt || '', data };
+    catalogSnap = { pulledAt: data.pulledAt || '', data, etag: obj.etag, checkedAt: Date.now() };
     return data;
   } catch {
-    return null;
+    return catalogSnap.data || null;
   }
 }
 
@@ -1467,8 +1547,7 @@ function catalogMatch(p, params) {
     return (key && p.ListingKey === key) || keys.includes(p.ListingKey) || listingIds.includes(String(p.ListingId || ''));
   }
   const city = params.get('city') || '';
-  if (city && CITIES.includes(city) && p.City !== city) return false;
-  if (!CITIES.includes(p.City)) return false;
+  if (city && String(p.City || '').toLowerCase() !== city.trim().toLowerCase()) return false;
   const status = params.get('status') || '';
   if (status === 'Active' && p.StandardStatus !== 'Active') return false;
   else if (status === 'Pending' && p.StandardStatus !== 'Pending' && p.StandardStatus !== 'Active Under Contract') return false;
@@ -1496,6 +1575,7 @@ function catalogMatch(p, params) {
   if (hoa === 'yes' && !(Number(p.AssociationFee) > 0)) return false;
   if (hoa === 'no' && Number(p.AssociationFee) > 0) return false;
   const type = params.get('type');
+  if (isMultiQuery(params)) return !type || p.MultiKind === type;
   const sub = String(p.PropertySubType || '');
   if (type === 'Townhome' && sub !== 'Townhouse' && sub !== 'Townhome') return false;
   if (type === 'Condo' && sub !== 'Condominium' && sub !== 'Condo') return false;
@@ -1513,6 +1593,15 @@ function catalogSort(a, b, sort, status) {
     case 'sold': return String(b.CloseDate || '').localeCompare(String(a.CloseDate || ''));
     default: return String(b.ModificationTimestamp || '').localeCompare(String(a.ModificationTimestamp || ''));
   }
+}
+const citiesBySnap = new WeakMap();
+function snapCities(snap) {
+  if (citiesBySnap.has(snap)) return citiesBySnap.get(snap);
+  const n = {};
+  for (const p of snap.properties || []) { if (!saleStatus(p.StandardStatus)) continue; const c = String(p.City || '').trim(); if (c) n[c] = (n[c] || 0) + 1; }
+  const list = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([city, count]) => ({ city, count }));
+  citiesBySnap.set(snap, list);
+  return list;
 }
 function catalogFromSnapshot(snap, params) {
   const lookup = !!(params.get('key') || params.get('listingId') || params.get('keys') || addressTokens(params).length);
@@ -1537,12 +1626,15 @@ function catalogFromSnapshot(snap, params) {
   const properties = pins ? page.map(p => ({
     ListingKey: p.ListingKey, ListingId: p.ListingId, StandardStatus: p.StandardStatus, ListPrice: p.ListPrice, ClosePrice: p.ClosePrice,
     UnparsedAddress: p.UnparsedAddress, City: p.City, PropertySubType: p.PropertySubType, BedroomsTotal: p.BedroomsTotal,
-    BathroomsTotalInteger: p.BathroomsTotalInteger, LivingArea: p.LivingArea, Latitude: p.Latitude, Longitude: p.Longitude
+    BathroomsTotalInteger: p.BathroomsTotalInteger, LivingArea: p.LivingArea, Latitude: p.Latitude, Longitude: p.Longitude,
+    ...(p.MultiKind ? { PropertyType: p.PropertyType, MultiKind: p.MultiKind, NumberOfUnitsTotal: p.NumberOfUnitsTotal } : {})
   })) : page;
   const media = pins ? [] : page.flatMap(p => mediaBy[p.ListingKey] || []);
   const keep = new Set(page.map(p => p.ListingKey));
   const openHouses = pins || status === 'Sold' ? [] : (snap.openHouses || []).filter(o => keep.has(o.ListingKey));
-  return { live: true, cached: true, pulledAt: snap.pulledAt || null, properties, media, openHouses, total: lookup ? properties.length : total, skip, top };
+  // Every city in the feed with how many homes are for sale there, for the city menus (first page only).
+  const cities = !skip && !lookup ? snapCities(snap) : undefined;
+  return { live: true, cached: true, pulledAt: snap.pulledAt || null, properties, media, openHouses, total: lookup ? properties.length : total, skip, top, cities };
 }
 
 /** Refresh the public for-sale catalog. Called only from a feed pull, never from a page view. */
@@ -1561,7 +1653,7 @@ export async function refreshCatalogCache(env) {
   if (!env.BACKUPS) return { ok: false, error: 'Listing cache storage is not connected.' };
   const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
   if (!access) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
-  const filter = [FOR_SALE, "PropertyType eq 'Residential'", VALLEY].join(' and ');
+  const filter = [FOR_SALE, "PropertyType eq 'Residential'"].join(' and ');
   const expand = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
   let url = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$count=true&$top=100&$expand=' + encodeURIComponent(expand);
   const properties = [], media = [];
@@ -1600,11 +1692,57 @@ export async function refreshCatalogCache(env) {
   return { ok: true, homes: properties.length, pulledAt };
 }
 
+/* Every multiple dwelling for sale (a few hundred), kept in memory for 10 minutes and filtered here, so paging, the map,
+   building types and city counts all come from one pull. Sold ones are read a page at a time like sold homes. */
+const MULTI_KEEP = 10 * 60 * 1000;
+let multiSnap = null, multiPull = null;
+export function clearMultiCache() { multiSnap = null; multiPull = null; }
+async function pullMulti(env) {
+  if (!feedConfigured(env)) return null;
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return null;
+  const media = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
+  const start = (fields, expand) => TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(FOR_SALE + ' and ' + MULTI_CLASS)
+    + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=100' + (expand ? '&$expand=' + encodeURIComponent(expand) : '');
+  const get = link => fetch(link, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+  // If the feed does not offer one of the extra fields, ask again without them; photos are the last thing to give up.
+  let res = null;
+  for (const [fields, expand] of [[MULTI_FIELDS, media], [PUBLIC_FIELDS, media], [PUBLIC_FIELDS, '']]) {
+    res = await get(start(fields, expand));
+    if (res.status !== 400) break;
+  }
+  const rows = [];
+  for (let page = 0; page < 30; page++) {
+    if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for multiple dwellings.');
+    const data = await res.json();
+    rows.push(...(data.value || []));
+    if (!data['@odata.nextLink']) break;
+    res = await get(data['@odata.nextLink']);
+  }
+  const packed = rows.map(publicProperty);
+  return { pulledAt: new Date().toISOString(), at: Date.now(), properties: packed.map(x => x.property), media: packed.flatMap(x => x.media), openHouses: [] };
+}
+async function multiCatalog(env, params) {
+  if (!multiSnap || Date.now() - multiSnap.at > MULTI_KEEP) {
+    multiPull = multiPull || pullMulti(env).finally(() => { multiPull = null; });
+    // A failed refresh keeps showing the last good list.
+    try { multiSnap = (await multiPull) || multiSnap; } catch { /* keep multiSnap */ }
+  }
+  if (!multiSnap) return { live: false, properties: [], media: [] };
+  // With no status picked, leave out Pending: the same as the MLS default (Active, Coming Soon, Under Contract - Show, Contingent).
+  const snap = params.get('status') ? multiSnap : { ...multiSnap, properties: multiSnap.properties.filter(p => p.StandardStatus !== 'Pending') };
+  const page = catalogFromSnapshot(snap, params);
+  const kinds = {};
+  snap.properties.forEach(p => { kinds[p.MultiKind] = (kinds[p.MultiKind] || 0) + 1; });
+  return { ...page, cities: snapCities(snap), kinds: Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([kind, count]) => ({ kind, count })) };
+}
+
 export async function publicCatalog(env, url) {
   const params = url && url.searchParams ? url.searchParams : new URLSearchParams();
   const status = params.get('status') || '';
+  if (isMultiQuery(params) && status !== 'Sold' && status !== 'any') return multiCatalog(env, params);
   const soldish = status === 'Sold' || status === 'any';
-  if (!soldish) {
+  if (!soldish && !isMultiQuery(params)) {
     const snap = await loadCatalogSnapshot(env);
     if (snap) {
       const cached = catalogFromSnapshot(snap, params);
@@ -1631,9 +1769,10 @@ async function publicCatalogLive(env, url) {
   const PIN_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,Latitude,Longitude';
   async function pull(filter, order, top, skip = 0, withCount = false, options = {}) {
     let status = 0;
-    const expandList = options.noMedia ? [''] : expands;
-    for (const expand of expandList) {
-      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(options.fields || PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
+    const plans = (options.noMedia ? [''] : expands).map(expand => [options.fields || PUBLIC_FIELDS, expand]);
+    if (options.extra) plans.unshift([MULTI_FIELDS, expands[0]]);
+    for (const [fields, expand] of plans) {
+      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
       if (skip) query += '&$skip=' + skip;
       if (withCount) query += '&$count=true';
       if (expand) query += '&$expand=' + encodeURIComponent(expand);
@@ -1684,11 +1823,15 @@ async function publicCatalogLive(env, url) {
       const keep = new Set(slice);
       return { ...pack(rows), openHouses: houses.filter(o => keep.has(o.ListingKey)), total: matches.length, skip, top };
     }
+    if ((lookup || isMultiQuery(params)) && !pins) pinOpts.extra = true;
     let page;
     try {
       page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup, pinOpts);
     } catch (err) {
-      if (status !== 'Sold') throw err;
+      // If the feed refuses the multiple dwelling class, a lookup still finds homes.
+      if (lookup && !isMultiQuery(params)) page = await pull(catalogFilter(params, HOME_CLASS), catalogOrder(params.get('sort'), status), top, skip, false, pins ? pinOpts : {});
+      else if (status !== 'Sold') throw err;
+      else
       page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, !lookup, pinOpts);
     }
     if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true, pinOpts);
@@ -1716,7 +1859,7 @@ export async function priceChanges(env) {
   if (!access) return { ok: false, error: 'Could not sign in to the Trestle feed.' };
   const FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,PreviousListPrice,PriceChangeTimestamp,UnparsedAddress,City,DaysOnMarket,ListAgentFullName';
   const ACTIVE_NOW = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'ActiveUnderContract')";
-  const base = [ACTIVE_NOW, "PropertyType eq 'Residential'", VALLEY].join(' and ');
+  const base = [ACTIVE_NOW, "PropertyType eq 'Residential'"].join(' and ');
   const get = async (filter, order, top, skip, fields = FIELDS) => {
     const q = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top + '&$skip=' + skip + '&$count=true';
     const res = await fetch(q, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
@@ -1726,7 +1869,7 @@ export async function priceChanges(env) {
   };
   // Prefer only listings with a price change on record; if Trestle will not filter on that, take all active ones.
   const plans = [[base + ' and PriceChangeTimestamp ne null', 'PriceChangeTimestamp desc'], [base, 'ModificationTimestamp desc']];
-  const PAGE = 1000, MAX = 6000;
+  const PAGE = 1000, MAX = 10000;   // all of the MLS since Dec 25, 2026 (was 6000 for 4 cities)
   for (const [filter, order] of plans) {
     try {
       const rows = []; let total = 0;
@@ -1764,7 +1907,7 @@ export async function relistedListings(env, get, base, FIELDS, out, status, toda
   const OFF = "(StandardStatus eq 'Withdrawn' or StandardStatus eq 'Canceled' or StandardStatus eq 'Expired')";
   const offFields = 'ListingKey,ListingId,StandardStatus,ListPrice,OriginalListPrice,UnparsedAddress,City,StatusChangeTimestamp,OffMarketDate';
   const pull = async (filter, order, fields) => { const all = []; for (let skip = 0; skip < 6000; skip += 1000) { const p = await get(filter, order, 1000, skip, fields); all.push(...p.value); if (p.value.length < 1000) break; } return all; };
-  const off = await pull([OFF, "PropertyType eq 'Residential'", VALLEY, 'StatusChangeTimestamp ge ' + since].join(' and '), 'StatusChangeTimestamp desc', offFields);
+  const off = await pull([OFF, "PropertyType eq 'Residential'", 'StatusChangeTimestamp ge ' + since].join(' and '), 'StatusChangeTimestamp desc', offFields);
   if (!off.length) return { days, count: 0 };
   const prior = new Map();
   for (const o of off) {
