@@ -8,18 +8,20 @@ This guide is for home buyers, sellers, investors and anyone visiting **cherishh
 
 ## 1. Getting around the site
 
-The menu at the top of every page groups the site into six areas. On a phone, tap the **☰** menu button.
+The menu at the top of every page groups the site into seven areas. On a phone, tap the **☰** menu button.
 
 ```mermaid
 flowchart LR
   Home([Home page]) --> Buy
   Home --> Investors
+  Home --> MD[Multiple Dwellings]
   Home --> Assumable
   Home --> NC[New Construction]
   Home --> Sell
   Home --> About
   Buy --> B1[Search homes] & B2[Map search] & B3[Just listed] & B4[Price reductions] & B5[Open houses] & B6[Mortgage calculator] & B7[Saved homes & alerts]
   Investors --> I1[Turnkey rentals<br/>tenant in place]
+  MD --> M1[Duplexes, triplexes, fourplexes<br/>and houses with extra units]
   Assumable --> A1[All assumable properties] & A2[How assumable loans work<br/>+ estimator]
   NC --> N1[New homes & builder deals] & N2[Search all new homes]
   Sell --> S1[Home valuation request] & S2[Past sales] & S3[Seller resources]
@@ -107,6 +109,22 @@ flowchart TD
 **Investors → Turnkey rentals** lists homes for sale that already have a tenant and a lease, so rent starts on day one. Each listing shows the price, the current rent, and the numbers investors look at first.
 
 ---
+
+### Multiple dwellings: duplexes, triplexes and fourplexes
+
+**Multiple Dwellings** in the top menu lists the buildings for sale in the Multiple Dwelling section of the Las Vegas REALTORS® MLS. They have their own page and are not mixed into **Search homes**.
+
+- Filter by city, **building type**, price, status, size and year built. The building types and cities show how many are for sale now.
+- Each card shows the price, price per unit, building type, number of units and total size. A building's page adds income figures when the MLS has them.
+- The list shows Active, Coming Soon and under-contract buildings still open to showings. Pick **Pending** or **Sold** under **More filters** to see those.
+
+```mermaid
+flowchart LR
+  MD([Multiple Dwellings]) --> L[List and map of<br/>buildings for sale]
+  L --> F[Filter: city, building type,<br/>price, size, year]
+  F --> B[Open a building:<br/>units, price per unit, income]
+  B --> T[Schedule a tour,<br/>ask a question or save it]
+```
 
 ### Complete your profile
 

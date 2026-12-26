@@ -1262,6 +1262,27 @@ function asList(value) {
   const parts = Array.isArray(value) ? value : String(value).split(',');
   return parts.map(part => words(part)).filter(Boolean);
 }
+/* Multiple dwellings (duplex, triplex, fourplex, house plus units): the MLS class of the same name. RESO calls it Residential Income.
+   They have their own page and are never mixed into the home search. Dec 25, 2026. */
+const HOME_CLASS = "PropertyType eq 'Residential'";
+const MULTI_CLASS = "PropertyType eq 'ResidentialIncome'";
+const ANY_CLASS = '(' + HOME_CLASS + ' or ' + MULTI_CLASS + ')';
+const MULTI_FIELDS = PUBLIC_FIELDS + ',NumberOfUnitsTotal,StructureType,NetOperatingIncome,GrossScheduledIncome';
+export const isMultiQuery = params => params.get('class') === 'multi';
+/** Building type, from the MLS labels first and the number of units second. */
+export function multiKind(row) {
+  const label = (words(row.PropertySubType) + ' ' + asList(row.StructureType).join(' ')).toLowerCase();
+  if (/house (plus|\+|and|with) ?unit/.test(label)) return 'House plus unit(s)';
+  if (/duplex/.test(label)) return 'Duplex';
+  if (/triplex/.test(label)) return 'Triplex';
+  if (/quad(ru)?plex|four ?plex/.test(label)) return 'Fourplex';
+  return { 2: 'Duplex', 3: 'Triplex', 4: 'Fourplex' }[Number(row.NumberOfUnitsTotal)] || 'Multi-unit';
+}
+function multiFacts(row) {
+  if (row.PropertyType !== 'ResidentialIncome') return {};
+  return { PropertyType: row.PropertyType, MultiKind: multiKind(row), NumberOfUnitsTotal: row.NumberOfUnitsTotal ?? null,
+    NetOperatingIncome: row.NetOperatingIncome ?? null, GrossScheduledIncome: row.GrossScheduledIncome ?? null };
+}
 function publicProperty(row) {
   const status = { ComingSoon: 'Coming Soon', ActiveUnderContract: 'Active Under Contract' }[row.StandardStatus] || row.StandardStatus;
   const media = (row.Media || []).filter(item => item && item.MediaURL)
@@ -1276,7 +1297,8 @@ function publicProperty(row) {
       InteriorFeatures: asList(row.InteriorFeatures), HighSchoolDistrict: row.HighSchoolDistrict, YearBuilt: row.YearBuilt, LotSizeAcres: row.LotSizeAcres,
       Latitude: row.Latitude, Longitude: row.Longitude, VirtualTourURLUnbranded: row.VirtualTourURLUnbranded || '', CloseDate: row.CloseDate,
       NewConstructionYN: !!row.NewConstructionYN, BuilderName: row.BuilderName, BuilderModel: row.BuilderModel, PropertyCondition: words(row.PropertyCondition),
-      ModificationTimestamp: row.ModificationTimestamp || null
+      ModificationTimestamp: row.ModificationTimestamp || null,
+      ...multiFacts(row)
     },
     media: media.map(item => ({ ResourceRecordKey: row.ListingKey, MediaURL: item.MediaURL, Order: item.Order || 0 }))
   };
@@ -1297,12 +1319,14 @@ function catalogOrder(sort, status) {
 }
 
 /** City, status, price, and beds from the search page. A listing key looks up that home with no page cap. */
-function catalogFilter(params) {
+function catalogFilter(params, lookupClass = ANY_CLASS) {
+  // A lookup (one listing, an MLS number, an address) finds homes and multiple dwellings. A search stays in one class.
+  const multi = isMultiQuery(params);
   const addr = addressTokens(params);
   if (addr.length) {
     // Address search: any status (for sale, pending, sold), Residential, each word in the address.
     const words = addr.map(w => "contains(tolower(UnparsedAddress),'" + w.replace(/'/g, "''") + "')").join(' and ');
-    return "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed') and PropertyType eq 'Residential' and " + words;
+    return "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed') and " + (multi ? MULTI_CLASS : lookupClass) + ' and ' + words;
   }
   const key = (params.get('key') || '').trim();
   // One or more MLS numbers (comma or space separated), e.g. from the MLS # box on the search page.
@@ -1313,7 +1337,7 @@ function catalogFilter(params) {
     if (key) ors.push("ListingKey eq '" + key.replace(/'/g, "''") + "'");
     keys.forEach(item => ors.push("ListingKey eq '" + item.replace(/'/g, "''") + "'"));
     listingIds.forEach(id => ors.push("ListingId eq '" + id + "'"));
-    return '(' + ors.join(' or ') + ") and PropertyType eq 'Residential'";
+    return '(' + ors.join(' or ') + ') and ' + (multi ? MULTI_CLASS : lookupClass);
   }
   const city = params.get('city') || '';
   const where = cityEq(city);
@@ -1323,7 +1347,7 @@ function catalogFilter(params) {
   else if (status === 'Active') state = "StandardStatus eq 'Active'";
   else if (status === 'Pending') state = "(StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
   else if (status === 'any') state = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed')";
-  const parts = [state, "PropertyType eq 'Residential'", where].filter(Boolean);
+  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where].filter(Boolean);
   const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
   const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
   const days = Number(params.get('days'));
@@ -1343,7 +1367,7 @@ function catalogFilter(params) {
   const hoa = params.get('hoa');
   if (hoa === 'yes') parts.push('AssociationFee gt 0');
   else if (hoa === 'no') parts.push('(AssociationFee eq null or AssociationFee eq 0)');
-  const type = params.get('type');
+  const type = multi ? '' : params.get('type');
   if (type === 'Townhome') parts.push("PropertySubType eq 'Townhouse'");
   else if (type === 'Condo') parts.push("PropertySubType eq 'Condominium'");
   else if (type === 'House') parts.push("PropertySubType ne 'Townhouse' and PropertySubType ne 'Condominium'");
@@ -1502,6 +1526,7 @@ function catalogMatch(p, params) {
   if (hoa === 'yes' && !(Number(p.AssociationFee) > 0)) return false;
   if (hoa === 'no' && Number(p.AssociationFee) > 0) return false;
   const type = params.get('type');
+  if (isMultiQuery(params)) return !type || p.MultiKind === type;
   const sub = String(p.PropertySubType || '');
   if (type === 'Townhome' && sub !== 'Townhouse' && sub !== 'Townhome') return false;
   if (type === 'Condo' && sub !== 'Condominium' && sub !== 'Condo') return false;
@@ -1552,7 +1577,8 @@ function catalogFromSnapshot(snap, params) {
   const properties = pins ? page.map(p => ({
     ListingKey: p.ListingKey, ListingId: p.ListingId, StandardStatus: p.StandardStatus, ListPrice: p.ListPrice, ClosePrice: p.ClosePrice,
     UnparsedAddress: p.UnparsedAddress, City: p.City, PropertySubType: p.PropertySubType, BedroomsTotal: p.BedroomsTotal,
-    BathroomsTotalInteger: p.BathroomsTotalInteger, LivingArea: p.LivingArea, Latitude: p.Latitude, Longitude: p.Longitude
+    BathroomsTotalInteger: p.BathroomsTotalInteger, LivingArea: p.LivingArea, Latitude: p.Latitude, Longitude: p.Longitude,
+    ...(p.MultiKind ? { PropertyType: p.PropertyType, MultiKind: p.MultiKind, NumberOfUnitsTotal: p.NumberOfUnitsTotal } : {})
   })) : page;
   const media = pins ? [] : page.flatMap(p => mediaBy[p.ListingKey] || []);
   const keep = new Set(page.map(p => p.ListingKey));
@@ -1617,11 +1643,57 @@ export async function refreshCatalogCache(env) {
   return { ok: true, homes: properties.length, pulledAt };
 }
 
+/* Every multiple dwelling for sale (a few hundred), kept in memory for 10 minutes and filtered here, so paging, the map,
+   building types and city counts all come from one pull. Sold ones are read a page at a time like sold homes. */
+const MULTI_KEEP = 10 * 60 * 1000;
+let multiSnap = null, multiPull = null;
+export function clearMultiCache() { multiSnap = null; multiPull = null; }
+async function pullMulti(env) {
+  if (!feedConfigured(env)) return null;
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return null;
+  const media = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
+  const start = (fields, expand) => TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(FOR_SALE + ' and ' + MULTI_CLASS)
+    + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=100' + (expand ? '&$expand=' + encodeURIComponent(expand) : '');
+  const get = link => fetch(link, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+  // If the feed does not offer one of the extra fields, ask again without them; photos are the last thing to give up.
+  let res = null;
+  for (const [fields, expand] of [[MULTI_FIELDS, media], [PUBLIC_FIELDS, media], [PUBLIC_FIELDS, '']]) {
+    res = await get(start(fields, expand));
+    if (res.status !== 400) break;
+  }
+  const rows = [];
+  for (let page = 0; page < 30; page++) {
+    if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for multiple dwellings.');
+    const data = await res.json();
+    rows.push(...(data.value || []));
+    if (!data['@odata.nextLink']) break;
+    res = await get(data['@odata.nextLink']);
+  }
+  const packed = rows.map(publicProperty);
+  return { pulledAt: new Date().toISOString(), at: Date.now(), properties: packed.map(x => x.property), media: packed.flatMap(x => x.media), openHouses: [] };
+}
+async function multiCatalog(env, params) {
+  if (!multiSnap || Date.now() - multiSnap.at > MULTI_KEEP) {
+    multiPull = multiPull || pullMulti(env).finally(() => { multiPull = null; });
+    // A failed refresh keeps showing the last good list.
+    try { multiSnap = (await multiPull) || multiSnap; } catch { /* keep multiSnap */ }
+  }
+  if (!multiSnap) return { live: false, properties: [], media: [] };
+  // With no status picked, leave out Pending: the same as the MLS default (Active, Coming Soon, Under Contract - Show, Contingent).
+  const snap = params.get('status') ? multiSnap : { ...multiSnap, properties: multiSnap.properties.filter(p => p.StandardStatus !== 'Pending') };
+  const page = catalogFromSnapshot(snap, params);
+  const kinds = {};
+  snap.properties.forEach(p => { kinds[p.MultiKind] = (kinds[p.MultiKind] || 0) + 1; });
+  return { ...page, cities: snapCities(snap), kinds: Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([kind, count]) => ({ kind, count })) };
+}
+
 export async function publicCatalog(env, url) {
   const params = url && url.searchParams ? url.searchParams : new URLSearchParams();
   const status = params.get('status') || '';
+  if (isMultiQuery(params) && status !== 'Sold' && status !== 'any') return multiCatalog(env, params);
   const soldish = status === 'Sold' || status === 'any';
-  if (!soldish) {
+  if (!soldish && !isMultiQuery(params)) {
     const snap = await loadCatalogSnapshot(env);
     if (snap) {
       const cached = catalogFromSnapshot(snap, params);
@@ -1648,9 +1720,10 @@ async function publicCatalogLive(env, url) {
   const PIN_FIELDS = 'ListingKey,ListingId,StandardStatus,ListPrice,ClosePrice,UnparsedAddress,City,PropertySubType,BedroomsTotal,BathroomsTotalInteger,LivingArea,Latitude,Longitude';
   async function pull(filter, order, top, skip = 0, withCount = false, options = {}) {
     let status = 0;
-    const expandList = options.noMedia ? [''] : expands;
-    for (const expand of expandList) {
-      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(options.fields || PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
+    const plans = (options.noMedia ? [''] : expands).map(expand => [options.fields || PUBLIC_FIELDS, expand]);
+    if (options.extra) plans.unshift([MULTI_FIELDS, expands[0]]);
+    for (const [fields, expand] of plans) {
+      let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
       if (skip) query += '&$skip=' + skip;
       if (withCount) query += '&$count=true';
       if (expand) query += '&$expand=' + encodeURIComponent(expand);
@@ -1701,11 +1774,15 @@ async function publicCatalogLive(env, url) {
       const keep = new Set(slice);
       return { ...pack(rows), openHouses: houses.filter(o => keep.has(o.ListingKey)), total: matches.length, skip, top };
     }
+    if ((lookup || isMultiQuery(params)) && !pins) pinOpts.extra = true;
     let page;
     try {
       page = await pull(catalogFilter(params), catalogOrder(params.get('sort'), status), top, skip, !lookup, pinOpts);
     } catch (err) {
-      if (status !== 'Sold') throw err;
+      // If the feed refuses the multiple dwelling class, a lookup still finds homes.
+      if (lookup && !isMultiQuery(params)) page = await pull(catalogFilter(params, HOME_CLASS), catalogOrder(params.get('sort'), status), top, skip, false, pins ? pinOpts : {});
+      else if (status !== 'Sold') throw err;
+      else
       page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, !lookup, pinOpts);
     }
     if (!page.count && status === 'Sold') page = await pull(catalogFilter(params), 'ModificationTimestamp desc', top, skip, true, pinOpts);

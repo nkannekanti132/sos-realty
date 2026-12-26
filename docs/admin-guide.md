@@ -472,6 +472,22 @@ flowchart TD
 - **Builder Deals** show on the New Construction page between their start and end dates (Las Vegas time). **Builder Rate Offers** holds builders' rate buydown offers.
 
 
+### Multiple dwellings
+
+The public **Multiple Dwellings** page reads the MLS class of the same name (Residential Income in the Trestle feed). Nothing needs to be imported or approved.
+
+- The list refreshes from the MLS about every 10 minutes. With no status picked it leaves out Pending, to match the MLS search with Active, Coming Soon, Under Contract - Show and Contingent On Sale ticked.
+- If the page says the feed could not be loaded, or the count is far from the MLS, check that the Trestle key's data access includes Residential Income listings.
+- The menu item can be moved, renamed or hidden under **Settings → Website Menu**. A custom menu saved earlier gets it automatically, next to Investors, until you save the menu again.
+- Saved searches and listing alerts cover homes only, not multiple dwellings.
+
+```mermaid
+flowchart LR
+  MLS[MLS: Multiple Dwelling] --> T[Trestle feed] --> C[Site copy,<br/>refreshed every 10 min]
+  C --> P[Multiple Dwellings page<br/>list, map, filters]
+  P --> D[Building page]
+```
+
 ### Builder Quick Move-in Homes
 
 **Review → Builder Quick Move-in Homes** (admins only) lists the new homes Las Vegas builders have built or are building now, in one place:
@@ -696,4 +712,4 @@ flowchart LR
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
-*Last updated: December 22, 2026 (Homes & showings, iPhone admin app).*
+*Last updated: December 25, 2026 (Multiple Dwellings page).*

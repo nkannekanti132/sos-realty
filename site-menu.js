@@ -73,7 +73,8 @@ export function validateMenu(input) {
     out.push({ id, label, kicker: text(m.kicker, LIMITS.kicker), link: link.link, hidden: !!m.hidden, items: cleanItems });
   }
   if (!out.some(m => !m.hidden)) return { error: 'Keep at least one menu visible.' };
-  return { menu: { version: 1, menus: out } };
+  // Version 2 (Dec 25, 2026): saved after the Multiple Dwellings menu was added, so the page no longer adds it by itself.
+  return { menu: { version: 2, menus: out } };
 }
 
 async function readMenu(env) {
