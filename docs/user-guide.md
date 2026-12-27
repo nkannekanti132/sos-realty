@@ -231,7 +231,7 @@ flowchart LR
 
 ### Mortgage calculators
 
-The **Mortgage Calculator** menu has five calculators. Each recalculates as you type; nothing is saved or sent.
+The **Mortgage Calculator** menu has twelve calculators. Each recalculates as you type; nothing is saved or sent.
 
 | Calculator | What it shows |
 |---|---|
@@ -240,6 +240,13 @@ The **Mortgage Calculator** menu has five calculators. Each recalculates as you 
 | **Amortization** | Interest, principal and balance for every payment, the payoff date, and how much an extra monthly payment saves. Tap a year to see its months |
 | **Amortization with buydown** | The same schedule when the first years are bought down: what you pay, what the buydown account pays, and the balance |
 | **Pre-paid interest** | The interest due at closing, from the closing day through the end of that month (daily interest × days), and the first payment date |
+| **How much house can I afford?** | The highest price that keeps the payment within lender limits (28% / 36% of income by default) for your income, debts and down payment |
+| **Cash to close** | Down payment, closing costs, pre-paid interest, first-year insurance and escrow, less your earnest money and credits |
+| **FHA and VA** | The payment with FHA upfront and monthly mortgage insurance, or the VA funding fee (first use, later use or exempt) |
+| **Refinance break-even** | The new payment, monthly savings, months until closing costs are paid back, and the interest difference |
+| **Assumable vs. new loan** | Taking over a seller's low-rate loan (cash plus a second loan for the equity gap) compared with a new loan |
+| **Rent vs. buy** | The net cost of renting and of buying for each year you plan to stay, with home value growth and what your cash could earn |
+| **Investor DSCR and cash flow** | Rent ÷ PITIA (DSCR), monthly cash flow, cap rate and cash-on-cash return for a rental |
 
 ```mermaid
 flowchart LR
@@ -248,6 +255,7 @@ flowchart LR
   M --> A[Amortization]
   M --> AB[Amortization with buydown]
   M --> PI[Pre-paid interest]
+  M --> MORE[Affordability, cash to close,<br/>FHA / VA, refinance, assumable,<br/>rent vs. buy, investor DSCR]
   B -. same loan .-> AB
 ```
 

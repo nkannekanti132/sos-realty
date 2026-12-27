@@ -159,8 +159,172 @@
         <p class="mc-note">Mortgage interest is paid in arrears, so there is no payment the month after closing. Closing later in the month means fewer pre-paid days${lateDay > d ? ` (closing on day ${lateDay} would be about ${usd(lateTotal, true)})` : ''}, which lowers the cash due at closing. It does not lower the total interest: the same interest is paid either way, only at a different time.</p>${note}`;
     }
   };
-  const ORDER = ['calculator', 'buydown-calculator', 'amortization', 'amortization-buydown', 'prepaid-interest'];
-  const SHORT = { calculator: 'Mortgage payment', 'buydown-calculator': 'Temporary buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest' };
+  /* ---------- More calculators (Dec 26, 2026) ---------- */
+  const row = (k, v, cls = '') => `<tr><td>${esc(k)}</td><td class="${cls}">${v}</td></tr>`;
+  const list = rows => `<div class="mc-table-wrap"><table class="mc-table mc-kv"><tbody>${rows.join('')}</tbody></table></div>`;
+  const pctField = (name, label, v, hint) => field(name, label, v, { post: '%', hint });
+  const money = (name, label, v, post, hint) => field(name, label, Number(v).toLocaleString('en-US'), { pre: '$', post, hint });
+
+  CALCS['affordability-calculator'] = {
+    title: 'How much house can I afford?', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'The highest price that keeps your payment within common lender limits for your income and debts.',
+    form: () => money('income', 'Household income', 120000, '/ yr', 'Before taxes.') + money('debts', 'Monthly debt payments', 500, '/ mo', 'Car, student loans, minimum card payments. Not rent.')
+      + money('down', 'Down payment', 50000) + field('rate', 'Interest rate', 6.5, { post: '%' }) + termSelect(30)
+      + pctField('tax', 'Property tax', 0.6, '% of the price each year.') + money('insurance', 'Home insurance', 1500, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo')
+      + `<div class="mc-pair">${pctField('front', 'Housing limit', 28)}${pctField('back', 'Total debt limit', 36)}</div><small class="mc-hint">Common limits are 28% / 36% of gross income (FHA often allows 31% / 43%, some loans more).</small>`,
+    calc(f) {
+      const inc = num(f, 'income') / 12, debts = num(f, 'debts'), D = num(f, 'down'), rate = num(f, 'rate'), n = num(f, 'years', 30) * 12;
+      const t = num(f, 'tax') / 1200, c = num(f, 'insurance') / 12 + num(f, 'hoa'), k = pmt(1, rate, n), pmiR = 0.5 / 1200;
+      const M = Math.max(0, Math.min(inc * num(f, 'front') / 100, inc * num(f, 'back') / 100 - debts));
+      let P = (M - c + D * k) / (k + t), pmi = 0;               // without mortgage insurance
+      if (P > 0 && D / P < 0.2) { P = (M - c + D * (k + pmiR)) / (k + t + pmiR); pmi = Math.max(P - D, 0) * pmiR; }
+      P = Math.max(P, 0);
+      const loan = Math.max(P - D, 0), pi = loan * k, tax = P * t;
+      const why = inc * num(f, 'front') / 100 <= inc * num(f, 'back') / 100 - debts ? 'the housing limit' : 'the total debt limit';
+      return `<div class="mc-big"><small>Home price you can afford</small><b>${usd(P)}</b><em>with ${usd(D)} down · payment ${usd(M)}/mo (set by ${why})</em></div>
+        ${list([row('Loan amount', usd(loan)), row('Principal & interest', usd(pi) + '/mo'), row('Property tax', usd(tax) + '/mo'), row('Insurance + HOA', usd(c) + '/mo'), ...(pmi ? [row('Mortgage insurance (est. 0.5%/yr)', usd(pmi) + '/mo')] : []),
+          row('Housing payment ÷ income', inc ? (+(M / inc * 100).toFixed(1)) + '%' : '—'), row('All debts ÷ income', inc ? (+((M + debts) / inc * 100).toFixed(1)) + '%' : '—')])}
+        <p class="mc-note">Lenders also look at credit, savings and the loan program. A pre-approval gives you the real number.</p>${note}`;
+    }
+  };
+
+  CALCS['rent-vs-buy'] = {
+    title: 'Rent vs. buy calculator', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'What renting and buying each cost you over the years you plan to stay, counting home value growth and what your cash could earn instead.',
+    form: () => priceFields(450000, 10) + field('rate', 'Interest rate', 6.5, { post: '%' }) + termSelect(30) + money('rent', 'Monthly rent instead', 2300, '/ mo')
+      + field('stay', 'Years you plan to stay', 7, { select: [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20].map(y => [y, y + (y === 1 ? ' year' : ' years')]) })
+      + pctField('appreciation', 'Home value growth', 3, 'Per year.') + pctField('rentUp', 'Rent increase', 3, 'Per year.')
+      + pctField('tax', 'Property tax', 0.6) + money('insurance', 'Home insurance', 1500, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo')
+      + pctField('maint', 'Upkeep', 1, '% of the value each year.') + pctField('buyCost', 'Closing costs to buy', 3) + pctField('sellCost', 'Costs to sell', 6) + pctField('invest', 'What your cash could earn', 4, 'Per year, if you rent.'),
+    calc(f) {
+      const { price, loan, downAmt, downPct } = loanFrom(f), rate = num(f, 'rate'), n = num(f, 'years', 30) * 12, Y = num(f, 'stay', 7);
+      const g = num(f, 'appreciation') / 100, ru = num(f, 'rentUp') / 100, inv = num(f, 'invest') / 100, upfront = downAmt + price * num(f, 'buyCost') / 100;
+      const s = schedule(loan, rate, n), pi = s.full, pmi = downPct < 20 ? loan * 0.005 / 12 : 0, years = [];
+      let own = upfront, rentSum = 0, rent = num(f, 'rent'), breakEven = null;
+      for (let y = 1; y <= Y; y++) {
+        const value = price * Math.pow(1 + g, y), start = price * Math.pow(1 + g, y - 1);
+        own += 12 * (pi + pmi + num(f, 'hoa')) + start * num(f, 'tax') / 100 + num(f, 'insurance') + start * num(f, 'maint') / 100;
+        rentSum += rent * 12; rent *= 1 + ru;
+        const bal = s.rows[Math.min(y * 12, s.rows.length) - 1]?.bal ?? 0;
+        const buyNet = own - (value * (1 - num(f, 'sellCost') / 100) - bal);           // what owning cost after selling
+        const rentNet = rentSum - (upfront * Math.pow(1 + inv, y) - upfront);           // rent, less what the cash earned
+        years.push({ y, buyNet, rentNet });
+        if (breakEven == null && buyNet < rentNet) breakEven = y;
+      }
+      const last = years[years.length - 1] || { buyNet: 0, rentNet: 0 }, better = last.buyNet < last.rentNet;
+      return `<div class="mc-big"><small>After ${Y} year${Y === 1 ? '' : 's'}</small><b>${better ? 'Buying' : 'Renting'} saves ${usd(Math.abs(last.rentNet - last.buyNet))}</b><em>${breakEven ? `Buying comes out ahead from year ${breakEven}.` : 'Buying does not come out ahead in this time.'}</em></div>
+        <div class="mc-table-wrap"><table class="mc-table"><thead><tr><th>Year</th><th>Net cost of buying</th><th>Net cost of renting</th><th>Difference</th></tr></thead><tbody>
+        ${years.map(r => `<tr><td>${r.y}</td><td>${usd(r.buyNet)}</td><td>${usd(r.rentNet)}</td><td class="${r.buyNet < r.rentNet ? 'mc-good' : ''}">${r.buyNet < r.rentNet ? 'Buy' : 'Rent'} by ${usd(Math.abs(r.rentNet - r.buyNet))}</td></tr>`).join('')}</tbody></table></div>
+        <p class="mc-note">Net cost of buying = down payment, closing costs, payments, taxes, insurance, HOA and upkeep, minus what you would keep after selling. Net cost of renting = rent paid, minus what your down payment and closing costs could have earned. Taxes and tax deductions are left out.</p>${note}`;
+    }
+  };
+
+  CALCS['refinance-calculator'] = {
+    title: 'Refinance break-even calculator', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'Your new payment, what you save each month, and how long until the savings pay back the closing costs.',
+    form: () => money('balance', 'Current loan balance', 340000) + field('oldRate', 'Current rate', 7.5, { post: '%' })
+      + field('left', 'Years left on current loan', 28, { post: 'years' }) + field('newRate', 'New rate', 6.25, { post: '%' }) + termSelect(30)
+      + money('costs', 'Refinance closing costs', 6000) + field('roll', 'Pay closing costs', 'cash', { select: [['cash', 'In cash'], ['roll', 'Add them to the new loan']] }),
+    calc(f) {
+      const bal = num(f, 'balance'), oldN = Math.round(num(f, 'left') * 12), newN = num(f, 'years', 30) * 12, costs = num(f, 'costs'), roll = f.elements.roll.value === 'roll';
+      const oldPay = pmt(bal, num(f, 'oldRate'), oldN), newLoan = bal + (roll ? costs : 0), newPay = pmt(newLoan, num(f, 'newRate'), newN), save = oldPay - newPay;
+      const oldInt = oldPay * oldN - bal, newInt = newPay * newN - newLoan, months = save > 0 ? Math.ceil(costs / save) : null;
+      return `<div class="mc-big"><small>Monthly savings</small><b class="${save > 0 ? 'mc-good' : ''}">${usd(save)}<i>/mo</i></b><em>${months ? `Closing costs are paid back in ${months} months (${(months / 12).toFixed(1)} years).` : 'The new payment is not lower, so the costs are not paid back.'}</em></div>
+        ${list([row('Current payment (P&I)', usd(oldPay) + '/mo'), row('New payment (P&I)', usd(newPay) + '/mo'), row('New loan amount', usd(newLoan)),
+          row('Interest left on current loan', usd(oldInt)), row('Interest on new loan', usd(newInt)), row('Interest difference', usd(oldInt - newInt), oldInt > newInt ? 'mc-good' : '')])}
+        <p class="mc-note">A longer new term can lower the payment while adding interest overall. Compare the interest lines, not only the payment.</p>${note}`;
+    }
+  };
+
+  CALCS['assumable-calculator'] = {
+    title: 'Assumable loan vs. new loan', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'Taking over the seller’s low-rate loan (and covering the equity gap with cash and, if needed, a second loan) compared with a new loan.',
+    form: () => money('price', 'Price', 450000) + money('balance', 'Assumable loan balance', 300000) + field('aRate', 'Assumable rate', 3.25, { post: '%' })
+      + field('aLeft', 'Years left on it', 26, { post: 'years' }) + money('cash', 'Cash you put in', 60000, '', 'Toward the equity gap (price minus balance).')
+      + field('sRate', 'Second loan rate', 8.5, { post: '%', hint: 'For the part of the gap your cash does not cover.' }) + field('sYears', 'Second loan term', 30, { post: 'years' })
+      + field('nRate', 'New loan rate', 6.5, { post: '%' }) + termSelect(30),
+    calc(f) {
+      const price = num(f, 'price'), bal = Math.min(num(f, 'balance'), price), gap = price - bal, cash = Math.min(num(f, 'cash'), price), second = Math.max(gap - cash, 0);
+      const aPay = pmt(bal, num(f, 'aRate'), Math.round(num(f, 'aLeft') * 12)), sPay = pmt(second, num(f, 'sRate'), num(f, 'sYears', 30) * 12);
+      const nLoan = Math.max(price - cash, 0), nPay = pmt(nLoan, num(f, 'nRate'), num(f, 'years', 30) * 12), save = nPay - (aPay + sPay);
+      return `<div class="mc-big"><small>Assuming saves</small><b class="${save > 0 ? 'mc-good' : ''}">${usd(save)}<i>/mo</i></b><em>${usd(save * 12)} a year · ${usd(save * 60)} over 5 years (principal and interest)</em></div>
+        <div class="mc-table-wrap"><table class="mc-table"><thead><tr><th></th><th>Assume the loan</th><th>New loan</th></tr></thead><tbody>
+        <tr><td>Cash you put in</td><td>${usd(Math.min(cash, gap))}</td><td>${usd(cash)}</td></tr>
+        <tr><td>First loan</td><td>${usd(bal)} at ${pct(num(f, 'aRate'))}</td><td>${usd(nLoan)} at ${pct(num(f, 'nRate'))}</td></tr>
+        <tr><td>Second loan</td><td>${second ? usd(second) + ' at ' + pct(num(f, 'sRate')) : 'None'}</td><td>—</td></tr>
+        <tr><td>Monthly payment</td><td><b>${usd(aPay + sPay)}</b>${second ? `<small> (${usd(aPay)} + ${usd(sPay)})</small>` : ''}</td><td><b>${usd(nPay)}</b></td></tr></tbody></table></div>
+        <div class="mc-stats">${stat('Equity gap', usd(gap), 'price minus the assumable balance')}${stat('Blended rate', bal + second ? pct(((bal * num(f, 'aRate')) + second * num(f, 'sRate')) / (bal + second)) : '—', 'both loans together')}</div>
+        <p class="mc-note">The loan servicer must approve the buyer, and an assumption has its own fees and timing. VA loans can affect the seller’s VA entitlement. See the Las Vegas assumption guide.</p>${note}`;
+    }
+  };
+
+  CALCS['fha-va-calculator'] = {
+    title: 'FHA and VA loan calculator', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'The payment with FHA mortgage insurance or the VA funding fee built in.',
+    form: () => field('program', 'Loan program', 'FHA', { select: [['FHA', 'FHA'], ['VA', 'VA']] }) + priceFields(400000, 3.5) + field('rate', 'Interest rate', 6.25, { post: '%' }) + termSelect(30)
+      + field('vaUse', 'VA: loan use', 'first', { select: [['first', 'First VA loan'], ['subsequent', 'Used a VA loan before'], ['exempt', 'Exempt from the funding fee (disability)']] })
+      + pctField('tax', 'Property tax', 0.6) + money('insurance', 'Home insurance', 1500, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo'),
+    calc(f) {
+      const { price, loan, downPct } = loanFrom(f), fha = f.elements.program.value === 'FHA', rate = num(f, 'rate'), n = num(f, 'years', 30) * 12;
+      let upfront, upLabel, monthlyMI = 0, warn = '';
+      if (fha) {
+        if (downPct < 3.5) warn = 'FHA needs at least 3.5% down (10% with a credit score of 500–579).';
+        upfront = loan * 0.0175; upLabel = 'FHA upfront mortgage insurance (1.75%)';
+        const ltv = price ? loan / price * 100 : 0, annual = n > 180 ? (ltv > 95 ? 0.55 : 0.50) : (ltv > 90 ? 0.40 : 0.15);
+        monthlyMI = loan * annual / 100 / 12; upLabel += ''; warn += (warn ? ' ' : '') + `Annual MIP ${annual}% (${n > 180 ? 'over 15 years' : '15 years or less'}, ${ltv > (n > 180 ? 95 : 90) ? 'over' : 'at or under'} ${n > 180 ? 95 : 90}% of the value). With under 10% down it lasts for the life of the loan; with 10% or more, 11 years.`;
+      } else {
+        const use = f.elements.vaUse.value, r = use === 'exempt' ? 0 : downPct >= 10 ? 1.25 : downPct >= 5 ? 1.5 : use === 'subsequent' ? 3.3 : 2.15;
+        upfront = loan * r / 100; upLabel = `VA funding fee (${r}%)`; warn = 'VA loans have no monthly mortgage insurance.';
+      }
+      const total = loan + upfront, pi = pmt(total, rate, n), tax = price * num(f, 'tax') / 1200, ins = num(f, 'insurance') / 12, hoa = num(f, 'hoa'), pay = pi + monthlyMI + tax + ins + hoa;
+      return `<div class="mc-big"><small>Estimated monthly payment</small><b>${usd(pay)}<i>/mo</i></b><em>${fha ? 'FHA' : 'VA'} · ${usd(total)} loan with the ${fha ? 'upfront MIP' : 'funding fee'} added</em></div>
+        ${list([row('Base loan', usd(loan)), row(upLabel, usd(upfront) + ' (added to the loan)'), row('Principal & interest', usd(pi) + '/mo'), ...(fha ? [row('Monthly mortgage insurance', usd(monthlyMI) + '/mo')] : []), row('Property tax', usd(tax) + '/mo'), row('Insurance + HOA', usd(ins + hoa) + '/mo')])}
+        <p class="mc-note">${esc(warn)} FHA and VA charges change from time to time; the lender confirms them. FHA loan limits apply.</p>${note}`;
+    }
+  };
+
+  CALCS['dscr-calculator'] = {
+    title: 'Investor DSCR and cash flow calculator', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'Whether a rental pays for itself: debt service coverage (DSCR) for an investor loan, monthly cash flow, cap rate and cash-on-cash return.',
+    form: () => priceFields(400000, 25) + field('rate', 'Interest rate', 7.5, { post: '%' }) + termSelect(30) + money('rent', 'Monthly rent', 2600, '/ mo')
+      + money('tax', 'Property tax', 2400, '/ yr') + money('insurance', 'Insurance', 1400, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo')
+      + pctField('vacancy', 'Vacancy', 5, '% of rent.') + pctField('mgmt', 'Property management', 8, '% of rent.') + pctField('repairs', 'Repairs and upkeep', 5, '% of rent.') + pctField('closing', 'Closing costs', 3, '% of the price.'),
+    calc(f) {
+      const { price, loan, downAmt } = loanFrom(f), rent = num(f, 'rent'), pi = pmt(loan, num(f, 'rate'), num(f, 'years', 30) * 12);
+      const tax = num(f, 'tax') / 12, ins = num(f, 'insurance') / 12, hoa = num(f, 'hoa'), pitia = pi + tax + ins + hoa;
+      const ops = rent * (num(f, 'vacancy') + num(f, 'mgmt') + num(f, 'repairs')) / 100, flow = rent - ops - pitia, dscr = pitia ? rent / pitia : 0;
+      const noi = (rent - ops) * 12 - (tax + ins + hoa) * 12, cash = downAmt + price * num(f, 'closing') / 100;
+      const grade = dscr >= 1.25 ? 'Strong: most DSCR lenders want 1.0–1.25 or more.' : dscr >= 1 ? 'Rent covers the payment; some lenders want 1.25.' : 'Rent does not cover the payment; expect a higher rate or a larger down payment.';
+      return `<div class="mc-big"><small>DSCR</small><b class="${dscr >= 1 ? 'mc-good' : ''}">${dscr.toFixed(2)}</b><em>${esc(grade)}</em></div>
+        <div class="mc-stats">${stat('Cash flow', usd(flow) + '/mo', usd(flow * 12) + ' a year')}${stat('Cap rate', price ? (+(noi / price * 100).toFixed(2)) + '%' : '—', 'NOI ÷ price')}${stat('Cash-on-cash', cash ? (+(flow * 12 / cash * 100).toFixed(2)) + '%' : '—', 'cash flow ÷ cash in')}</div>
+        ${list([row('Payment with tax, insurance and HOA (PITIA)', usd(pitia) + '/mo'), row('Operating costs (vacancy, management, repairs)', usd(ops) + '/mo'), row('Net operating income', usd(noi) + '/yr'), row('Cash in (down + closing)', usd(cash))])}
+        <p class="mc-note">DSCR here is monthly rent ÷ PITIA, the way most DSCR lenders figure it. Lenders may use market rent from an appraisal instead of the lease.</p>${note}`;
+    }
+  };
+
+  CALCS['cash-to-close'] = {
+    title: 'Cash to close calculator', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'Roughly how much cash you bring to closing: down payment, closing costs, pre-paids and escrow, less your deposit and credits.',
+    form: () => priceFields(450000, 10) + field('rate', 'Interest rate', 6.5, { post: '%' }) + pctField('closing', 'Closing costs', 2.5, '% of the loan: lender, title and escrow fees. Your loan estimate has the real figure.')
+      + `<label class="mc-field"><span>Closing date</span><span class="mc-input"><input name="close" type="date" value="${todayIso()}" aria-label="Closing date"></span></label>`
+      + pctField('tax', 'Property tax', 0.6) + money('insurance', 'Home insurance', 1500, '/ yr', 'The first year is paid at closing.')
+      + field('taxMonths', 'Tax months held in escrow', 3, { post: 'months' }) + field('insMonths', 'Insurance months held in escrow', 2, { post: 'months' })
+      + money('emd', 'Earnest money already paid', 5000) + money('seller', 'Seller credits', 0) + money('lender', 'Lender credits', 0),
+    calc(f) {
+      const { price, loan, downAmt } = loanFrom(f), costs = loan * num(f, 'closing') / 100, ins = num(f, 'insurance'), taxM = price * num(f, 'tax') / 1200;
+      const [y, m, d] = String(f.elements.close.value || todayIso()).split('-').map(Number), days = y ? new Date(y, m, 0).getDate() - d + 1 : 0;
+      const prepaidInt = loan * num(f, 'rate') / 100 / 365 * days, escrow = taxM * num(f, 'taxMonths') + ins / 12 * num(f, 'insMonths');
+      const credits = num(f, 'emd') + num(f, 'seller') + num(f, 'lender'), total = downAmt + costs + prepaidInt + ins + escrow - credits;
+      return `<div class="mc-big"><small>Estimated cash to close</small><b>${usd(Math.max(total, 0))}</b><em>${usd(downAmt)} down + ${usd(costs + prepaidInt + ins + escrow)} costs and pre-paids − ${usd(credits)} deposit and credits</em></div>
+        ${list([row('Down payment', usd(downAmt)), row('Closing costs', usd(costs)), row(`Pre-paid interest (${days} days)`, usd(prepaidInt)), row('First year of home insurance', usd(ins)), row('Escrow deposit (tax and insurance)', usd(escrow)),
+          row('Earnest money already paid', '−' + usd(num(f, 'emd')), 'mc-good'), row('Seller credits', '−' + usd(num(f, 'seller')), 'mc-good'), row('Lender credits', '−' + usd(num(f, 'lender')), 'mc-good')])}
+        <p class="mc-note">Your Closing Disclosure, three days before closing, has the exact amount. Wire it only after calling the title company at a number you already know: wire fraud often comes as an email that looks real.</p>${note}`;
+    }
+  };
+
+  const ORDER = ['calculator', 'affordability-calculator', 'buydown-calculator', 'amortization', 'amortization-buydown', 'prepaid-interest', 'cash-to-close', 'fha-va-calculator', 'refinance-calculator', 'assumable-calculator', 'rent-vs-buy', 'dscr-calculator'];
+  const SHORT = { calculator: 'Mortgage payment', 'affordability-calculator': 'Affordability', 'buydown-calculator': 'Temporary buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest',
+    'cash-to-close': 'Cash to close', 'fha-va-calculator': 'FHA / VA', 'refinance-calculator': 'Refinance', 'assumable-calculator': 'Assumable vs. new', 'rent-vs-buy': 'Rent vs. buy', 'dscr-calculator': 'Investor DSCR' };
 
   function view(route) {
     const c = CALCS[route];
@@ -187,5 +351,10 @@
     t.closest('table').querySelectorAll(`tr[data-mc-of="${y}"]`).forEach(r => { r.hidden = !open; });
   });
   new MutationObserver(() => bind()).observe(document.documentElement, { childList: true, subtree: true });
-  window.SOSCalc = { views: CALCS, order: ORDER, names: SHORT, view, bind };
+  /* The Mortgage Calculator menu, in this order (omnipress adds it to menus saved before it existed). */
+  const MENU = [['calculator', 'Mortgage payment calculator'], ['affordability-calculator', 'How much house can I afford?'], ['buydown-calculator', 'Temporary buydown calculator'],
+    ['amortization', 'Amortization calculator'], ['amortization-buydown', 'Amortization with temporary buydown'], ['prepaid-interest', 'Pre-paid interest calculator'],
+    ['cash-to-close', 'Cash to close calculator'], ['fha-va-calculator', 'FHA and VA loan calculator'], ['refinance-calculator', 'Refinance break-even calculator'],
+    ['assumable-calculator', 'Assumable loan vs. new loan'], ['rent-vs-buy', 'Rent vs. buy calculator'], ['dscr-calculator', 'Investor DSCR and cash flow']];
+  window.SOSCalc = { views: CALCS, order: ORDER, names: SHORT, menu: MENU, view, bind };
 })();

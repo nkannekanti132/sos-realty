@@ -1505,3 +1505,4 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .mc-toggle::before{content:'▸ ';color:#a8873b}.mc-toggle[aria-expanded="true"]::before{content:'▾ '}
 .mc-note,.mc-hint{margin:0;font-size:12.5px;color:#6b7280}
 @media(max-width:860px){.mc-grid{grid-template-columns:1fr}}
+.mc-big b.mc-good{color:#1f7a45}.mc-kv td:first-child{color:#4b5563}.mc-kv td:last-child{text-align:right;font-weight:600}.mc-table small{color:#8a8f9a;font-weight:400}
