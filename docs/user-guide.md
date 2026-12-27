@@ -14,7 +14,7 @@ The menu at the top of every page groups the site into seven areas. On a phone, 
 flowchart LR
   Home([Home page]) --> Buy
   Home --> Investors
-  Home --> MD[Multiple Dwellings]
+  Home --> MD[Multi-Family Homes]
   Home --> Assumable
   Home --> NC[New Construction]
   Home --> Sell
@@ -110,9 +110,9 @@ flowchart TD
 
 ---
 
-### Multiple dwellings: duplexes, triplexes and fourplexes
+### Multi-family homes: duplexes, triplexes and fourplexes
 
-**Multiple Dwellings** in the top menu lists the buildings for sale in the Multiple Dwelling section of the Las Vegas REALTORS® MLS. They have their own page and are not mixed into **Search homes**.
+**Multi-Family Homes** in the top menu lists the buildings for sale in the Multiple Dwelling section of the Las Vegas REALTORS® MLS. They have their own page and are not mixed into **Search homes**.
 
 - Filter by city, **building type**, price, status, size and year built. The building types and cities show how many are for sale now.
 - Each card shows the price, price per unit, building type, number of units and total size. A building's page adds income figures when the MLS has them.
@@ -120,7 +120,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  MD([Multiple Dwellings]) --> L[List and map of<br/>buildings for sale]
+  MD([Multi-Family Homes]) --> L[List and map of<br/>buildings for sale]
   L --> F[Filter: city, building type,<br/>price, size, year]
   F --> B[Open a building:<br/>units, price per unit, income]
   B --> T[Schedule a tour,<br/>ask a question or save it]

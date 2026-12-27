@@ -1032,6 +1032,20 @@
       }
       return got;
     },
+    /* Saved homes that this visit has not loaded yet (for example a multiple dwelling, or a home never browsed),
+       looked up by MLS number. Dec 26, 2026. */
+    async fetchListingIds(ids){
+      if (!liveOn || !ids || !ids.length) return 0;
+      let got = 0;
+      for (let i = 0; i < ids.length; i += 20) {
+        const res = await fetch('/api/listings?listingId=' + encodeURIComponent(ids.slice(i, i + 20).join(','))).then(r => r.json()).catch(() => null);
+        if (!res || !res.live) continue;
+        const homes = join(res.properties || [], res.media || [], res.openHouses || []);
+        homes.forEach(home => { if (home && home.id != null) seenHomes.set(String(home.id), home); });
+        got += homes.length;
+      }
+      return got;
+    },
     loadCatalog,
     connect,
     restoreSession,

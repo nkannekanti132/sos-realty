@@ -82,6 +82,9 @@ async function readMenu(env) {
   if (!row || !row.value) return null;
   try {
     const menu = JSON.parse(row.value);
+    // Dec 26, 2026: the page was renamed Multi-Family Homes; menus saved with the old name show the new one.
+    const rename = x => x && /^multiple dwellings$/i.test(String(x.label || '').trim()) ? { ...x, label: 'Multi-Family Homes' } : x;
+    if (Array.isArray(menu.menus)) menu.menus = menu.menus.map(m => ({ ...rename(m), items: Array.isArray(m.items) ? m.items.map(rename) : m.items }));
     return { ...menu, updatedBy: row.updated_by || null, updatedAt: row.updated_at || null };
   } catch { return null; }
 }
