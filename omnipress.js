@@ -458,7 +458,15 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     if(!r){AREM[id]={loading:true};Promise.resolve(MockAPI.agentRemarks?MockAPI.agentRemarks({key:h.listingKey||h.key||'',mls:id}):null).then(res=>{AREM[id]=res||{ok:false,error:'Could not load the agent remarks.'};if(state.route==='property-detail')paint();}).catch(()=>{AREM[id]={ok:false,error:'Could not load the agent remarks.'};});}
     const x=AREM[id];
     const body=x.loading?'<p class="adm-muted">Loading the agent remarks…</p>':x.ok&&x.found&&x.remarks?`<p class="pd-agent-text">${esc(x.remarks).replace(/\n/g,'<br>')}</p>`:x.ok&&x.found?'<p class="adm-muted">This listing has no agent remarks.</p>':x.ok?'<p class="adm-muted">This listing was not found in the MLS feed.</p>':`<p class="adm-muted">${esc(x.error||'Could not load the agent remarks.')}</p>`;
-    return `<section class="pd-agent-remarks" aria-label="Agent remarks"><header><h3>Agent remarks</h3><span class="pd-agent-tag">Admins only · not shown to buyers</span></header>${body}</section>`+pdListingHistory(h);}
+    // Showing instructions and mortgage records (Dec 27, 2026): from the same VOW record. Admins only.
+    const kv=list=>`<dl class="pd-show-list">${list.map(([k,v])=>{const tel=/phone/i.test(k)&&/^[\d\s().+-]{7,}$/.test(v);return `<div><dt>${esc(k)}</dt><dd>${tel?`<a href="tel:${esc(v.replace(/[^\d+]/g,''))}">${esc(v)}</a>`:esc(v).replace(/\n/g,'<br>')}</dd></div>`;}).join('')}</dl>`;
+    const load='<p class="adm-muted">Loading…</p>';
+    const show=x.loading?load:x.ok&&x.found&&(x.showing||[]).length?kv(x.showing):x.ok&&x.found?'<p class="adm-muted">The MLS feed has no showing instructions for this listing.</p>':`<p class="adm-muted">${esc(x.error||'Could not load the showing instructions.')}</p>`;
+    const mort=x.loading?load:x.ok&&x.found&&(x.mortgage||[]).length?kv(x.mortgage):x.ok&&x.found?`<p class="adm-muted">Your VOW feed has no mortgage or public-record fields for this listing${x.fieldCount?' (it sent '+x.fieldCount+' fields)':''}. Mortgage history in Matrix comes from Realist® tax data, a separate CoreLogic product.</p>`:'';
+    const tag='<span class="pd-agent-tag">Admins only · not shown to buyers</span>';
+    return `<section class="pd-agent-remarks pd-showing" aria-label="Showing instructions"><header><h3>Showing instructions</h3>${tag}</header>${show}</section>`
+      +`<section class="pd-agent-remarks" aria-label="Agent remarks"><header><h3>Agent remarks</h3>${tag}</header>${body}</section>`
+      +(mort?`<section class="pd-agent-remarks pd-mortgage" aria-label="Mortgage records"><header><h3>Mortgage records</h3>${tag}</header>${mort}</section>`:'')+pdListingHistory(h);}
   /* Admins only (Dec 25, 2026): the listing's history (status and price changes) from Trestle's HistoryTransactional,
      checked with each feed key. Says which feed has it: IDX history may be shown to buyers (per LVR rules); VOW-only may not. */
   const LHIST={};

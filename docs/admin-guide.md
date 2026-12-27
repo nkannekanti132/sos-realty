@@ -779,3 +779,38 @@ flowchart LR
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
 *Last updated: December 25, 2026 (Multi-Family Homes page).*
+
+### Showing instructions and mortgage records (admins only)
+
+On a home's details page, signed in as an admin, three cards come from the listing's **VOW** record (the same lookup as Agent remarks, cached 10 minutes):
+
+- **Showing instructions:** every showing field the MLS sends for the listing: directions, occupancy, resident or showing contact phone (tap to call), lockbox location and type, showing requirements and additional notes. The fields are found by name, so new showing fields the MLS adds appear automatically.
+- **Agent remarks:** as before.
+- **Mortgage records:** any mortgage, lender, deed or recording fields in the VOW record. Matrix's **Mortgage history** comes from **Realist® tax data**, a separate CoreLogic product, so this card usually says the feed has none. If you get a Realist / public-records API from CoreLogic, it can be added here.
+
+Visitors and buyers never see these cards; the server refuses the lookup for anyone but an admin.
+
+### SEO and AI search (Dec 27, 2026)
+
+The app's pages are "#" addresses, which search engines and AI assistants treat as one page. Each public page now also has a real address (for example `/assumable-homes`, `/buydown-calculator`, `/homes-for-sale`). The Worker (`seo.js`) serves the site with that page's title, description, canonical link, share tags, structured data (Schema.org RealEstateAgent, Person, WebPage / WebApplication, BreadcrumbList and FAQPage) and the page's text and FAQ written into the HTML, then opens the matching page of the app for people.
+
+| Address | What it is |
+|---|---|
+| `/robots.txt` | Lets search engines and AI crawlers (GPTBot, ClaudeBot, PerplexityBot, Google-Extended and others) read the public pages; keeps `/api/`, newsletter links and the admin app out |
+| `/sitemap.xml` | Every public address |
+| `/llms.txt`, `/llms-full.txt` | A plain-text summary of the business and pages for AI assistants |
+
+QA (`qa.cherishhomesrealty.com`) and workers.dev addresses always answer **noindex** and robots.txt blocks everything there, so test data never shows up in search.
+
+To add or change an SEO page, edit `PAGES` in `seo.js` (address, app route, title, description, text, FAQ), then add the address to `run_worker_first` in `wrangler.jsonc`. No MLS listing or assumable-loan data is written into these pages.
+
+After the first production deploy: add the site to **Google Search Console** and **Bing Webmaster Tools**, submit `https://cherishhomesrealty.com/sitemap.xml`, and keep the **Google Business Profile** name, address and phone exactly as on the site.
+
+```mermaid
+flowchart LR
+  C[Crawler or person opens /buydown-calculator] --> W[Worker seo.js]
+  W --> H[index.html + page title, description, canonical, JSON-LD, page text and FAQ]
+  H --> P{Runs JavaScript?}
+  P -- No: AI crawler --> R[Reads the text and FAQ in the HTML]
+  P -- Yes: person or Googlebot --> A[App opens #studio/buydown-calculator]
+```

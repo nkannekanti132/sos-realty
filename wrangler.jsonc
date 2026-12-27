@@ -5,7 +5,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/docs/admin-guide.md", "/app.webmanifest", "/nl/*"]
+    "run_worker_first": ["/api/*", "/docs/admin-guide.md", "/app.webmanifest", "/nl/*", "/", "/index.html", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/homes-for-sale", "/map-search", "/featured-listings", "/new-listings", "/price-reductions", "/open-houses", "/assumable-homes", "/assumable-loans", "/multi-family-homes", "/turnkey-rentals", "/new-construction", "/new-home-search", "/home-valuation", "/sold-homes", "/seller-guide", "/contact", "/mortgage-calculator", "/affordability-calculator", "/buydown-calculator", "/amortization-calculator", "/amortization-buydown-calculator", "/prepaid-interest-calculator", "/cash-to-close-calculator", "/fha-va-calculator", "/refinance-calculator", "/assumable-calculator", "/rent-vs-buy-calculator", "/dscr-calculator"]
   },
   // Pulls the live Trestle feed and scans it for assumable listings once a day at 14:00 UTC
   // (6:00 AM Pacific in winter, 7:00 AM in summer), once TRESTLE_CLIENT_ID and TRESTLE_CLIENT_SECRET are set.
