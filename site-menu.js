@@ -74,8 +74,8 @@ export function validateMenu(input) {
   }
   if (!out.some(m => !m.hidden)) return { error: 'Keep at least one menu visible.' };
   // Version 2 (Dec 25, 2026): saved after the Multiple Dwellings menu was added, so the page no longer adds it by itself.
-  // Version 3 (Dec 26, 2026): saved after the Mortgage Calculator menu was added, so the page no longer adds it by itself.
-  return { menu: { version: 3, menus: out } };
+  // Version 4 (Dec 27, 2026): saved after the menus were tidied (Mortgage Calculator menu, Multi-Family under Investors), so the page leaves the saved menu as it is.
+  return { menu: { version: 4, menus: out } };
 }
 
 async function readMenu(env) {

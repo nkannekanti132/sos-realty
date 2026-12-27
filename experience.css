@@ -1508,3 +1508,12 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .mc-big b.mc-good{color:#1f7a45}.mc-kv td:first-child{color:#4b5563}.mc-kv td:last-child{text-align:right;font-weight:600}.mc-table small{color:#8a8f9a;font-weight:400}
 /* Home page contact form: the consent box (Dec 26, 2026) */
 #contactForm .contact-consent{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:12px;line-height:1.5;letter-spacing:0;text-transform:none;font-weight:400}#contactForm .contact-consent input{flex:none;width:18px;height:18px;min-height:0;margin:1px 0 0;padding:0;accent-color:#c9a24e}
+/* Assumable properties, admin: Best deals (lowest rate, highest LTV, best of both) and the LTV column */
+.asl-best{margin:14px 0 18px;padding:16px 18px;border:1px solid #ecd9a8;border-radius:16px;background:#fffaf0}
+.asl-best header{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}.asl-best h3{margin:0;font:500 22px 'Playfair Display',Georgia,serif}.asl-best header span{font-size:12px;color:#8a7a52;letter-spacing:.08em;text-transform:uppercase}
+.asl-best-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.asl-best-card{display:grid;gap:8px;align-content:start;padding:12px;border-radius:12px;background:#fff;border:1px solid #efe6cf}.asl-best-card h4{margin:0;font-size:15px}.asl-best-card>p{margin:0;font-size:12.5px;color:#6b7280}
+.asl-best-item{display:grid;gap:2px;text-align:left;padding:8px 10px;border:1px solid #eee7d8;border-radius:10px;background:#fbfaf6;cursor:pointer;font:inherit}
+.asl-best-item:hover{border-color:#c9a24e}.asl-best-item b{font-size:14px;color:#0a1830}.asl-best-item span{font-size:13px;color:#1f7a45;font-weight:600}.asl-best-item small{font-size:12px;color:#6b7280}
+.asl-ltv{font-weight:600}
+.asl-best-item em{font-style:normal;font-size:12.5px;font-weight:600;color:#8a5a00}

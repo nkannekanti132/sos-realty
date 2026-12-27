@@ -671,16 +671,51 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     m.on('click focus',()=>m.scrollWheelZoom.enable());m.on('mouseout blur',()=>m.scrollWheelZoom.disable());setTimeout(()=>m.invalidateSize(),60);}
   /* True once the site's data (assumable loans, rentals, saved homes) has finished loading; until then, empty lists say Loading. */
   var DATA_READY=false;
+  /* Loan-to-value: remaining balance ÷ list price, in %. For an assumption a higher LTV is better: less cash for the equity gap. */
+  const asLtv=h=>Number(h.price)>0&&Number(h.loanBalance)>0?Number(h.loanBalance)/Number(h.price)*100:null;
+  /* Admin "Best deals" on Assumable properties (Dec 27, 2026): lowest rate, highest LTV, and the best of both (ranked on both). */
+  function asBest(all){const ok=all.filter(h=>Number(h.assumableRate)>0),byRate=[...ok].sort((a,b)=>a.assumableRate-b.assumableRate),withL=ok.filter(h=>asLtv(h)!=null),byLtv=[...withL].sort((a,b)=>asLtv(b)-asLtv(a));
+    const rR=new Map(byRate.map((h,i)=>[h.id,i])),rL=new Map(byLtv.map((h,i)=>[h.id,i])),both=[...withL].sort((a,b)=>(rR.get(a.id)+rL.get(a.id))-(rR.get(b.id)+rL.get(b.id))||a.assumableRate-b.assumableRate);
+    // Seven more lists (Dec 27, 2026), using the same numbers as the "vs new loan" column.
+    const cmp=new Map(ok.map(h=>[h.id,asCompare({price:h.price,balance:h.loanBalance,rate:h.assumableRate,months:h.loanTermMonths,taxAnnual:h.taxAnnual,piti:h.monthlyPayment})]));
+    const withC=ok.filter(h=>cmp.get(h.id)),C=h=>cmp.get(h.id),newRate=cmpCfg().rate;
+    const bySave=withC.filter(h=>C(h).monthly>0).sort((a,b)=>C(b).monthly-C(a).monthly);
+    const byCash=ok.filter(h=>asDown(h)!=null).sort((a,b)=>asDown(a)-asDown(b)||a.assumableRate-b.assumableRate);
+    const by5=withC.filter(h=>C(h).int5Ben>0).sort((a,b)=>C(b).int5Ben-C(a).int5Ben);
+    const rentOk=h=>!/(yes|restrict|not allowed|no rentals?|prohibit|min(imum)?)/i.test(String(h.rentalRestrictions||''))||/^(no|none)\b/i.test(String(h.rentalRestrictions||''));
+    const rentOf=h=>Number(h.grossIncome)>0?Number(h.grossIncome)/12:null,payOf=h=>C(h)?C(h).a.payment+(Number(h.hoa)||0):null;
+    const inv=withC.filter(h=>rentOk(h)&&(rentOf(h)||Number(h.sqft)>0)).map(h=>({h,flow:rentOf(h)!=null?rentOf(h)-payOf(h):null,perSq:Number(h.sqft)>0?payOf(h)/Number(h.sqft):null}));
+    const byInv=inv.sort((a,b)=>(b.flow!=null)-(a.flow!=null)||(a.flow!=null?b.flow-a.flow:a.perSq-b.perSq));
+    const byNonVa=ok.filter(h=>/^yes/i.test(String(h.nonVaBuyers||''))).sort((a,b)=>a.assumableRate-b.assumableRate);
+    const byTerm=ok.filter(h=>Number(h.loanTermMonths)>0&&h.assumableRate<newRate).sort((a,b)=>b.loanTermMonths-a.loanTermMonths||a.assumableRate-b.assumableRate);
+    const byNew=ok.filter(h=>h.daysOnSite!=null?h.daysOnSite<=7:h.newListing).sort((a,b)=>(a.daysOnSite??99)-(b.daysOnSite??99));
+    const yrs=m=>{const y=Math.floor(m/12),mo=m%12;return (y?y+' yr':'')+(y&&mo?' ':'')+(mo?mo+' mo':'');};
+    const extra={save:h=>usd(C(h).monthly)+'/mo less',cash:h=>usd(asDown(h))+' to assume',five:h=>usd(C(h).int5Ben)+' less interest in 5 yrs',
+      inv:h=>{const x=inv.find(i=>i.h===h);return x.flow!=null?(x.flow>=0?usd(x.flow)+'/mo cash flow':usd(-x.flow)+'/mo short of rent'):'$'+x.perSq.toFixed(2)+'/sq ft payment';},
+      nonva:h=>'Non-VA buyers: '+esc(h.nonVaBuyers),term:h=>yrs(Number(h.loanTermMonths))+' left at '+pct(h.assumableRate),fresh:h=>h.daysOnSite!=null?(h.daysOnSite===0?'Listed today':h.daysOnSite+' day'+(h.daysOnSite===1?'':'s')+' on market'):'New listing'};
+    const item=(h,x)=>{const d=asDown(h),l=asLtv(h);return `<button type="button" class="asl-best-item" data-property="${h.id}"><b>${esc(h.address||h.name)}</b>${x?`<em>${x(h)}</em>`:''}<span>${pct(h.assumableRate)} · LTV ${l!=null?(+l.toFixed(1))+'%':'—'} · ${d!=null?usd(d)+' down':'down —'}</span><small>${esc(h.city||'')} · ${usd(h.price)}${h.loanType?' · '+esc(h.loanType):''}</small></button>`;};
+    const card=(t,sub,list,x)=>`<div class="asl-best-card"><h4>${t}</h4><p>${sub}</p>${list.slice(0,3).map(h=>item(h,x)).join('')||'<p class="adm-muted">None yet.</p>'}</div>`;
+    return ok.length?`<section class="asl-best" aria-label="Best assumable deals"><header><h3>Best deals</h3><span>Admins only</span></header><div class="asl-best-grid">
+      ${card('Lowest rate','Lowest assumable interest rate.',byRate)}${card('Highest LTV','Balance closest to the price: the least cash to assume.',byLtv)}${card('Best of both','Ranked on rate and LTV together.',both)}
+      ${card('Biggest monthly savings','Payment vs a new '+pct(newRate)+' loan on the same price.',bySave,extra.save)}
+      ${card('Least cash to close','Smallest gap between price and balance, in dollars.',byCash,extra.cash)}
+      ${card('Most interest saved','Interest saved over the first 5 years vs a new loan.',by5,extra.five)}
+      ${card('Best for investors','No rental restriction on file. Cash flow where the MLS has the income, otherwise the lowest payment per sq ft.',byInv.map(i=>i.h),extra.inv)}
+      ${card('Open to non-VA buyers','VA loans any buyer can assume, lowest rate first.',byNonVa,extra.nonva)}
+      ${card('Longest at the low rate','Most years left on a rate below today\u2019s.',byTerm,extra.term)}
+      ${card('New this week','On the market 7 days or less.',byNew,extra.fresh)}</div></section>`:'';}
   function assumableLoansView(){if(invLocked()||(isAdm()&&state.asPreview))return assumableTeaserView();
     const all=DataPorts.mode==='database'&&DataPorts.recordHomes?DataPorts.recordHomes([]).assumable:MockAPI.listings.filter(h=>h.assumable),key=state.asSort||'assumableRate',dir=state.asDir||1,prog=state.asProgram||'';
     const programs=[...new Set(all.map(h=>h.loanType||'Not set'))].sort();
     const hc=h=>asCompare({price:h.price,balance:h.loanBalance,rate:h.assumableRate,months:h.loanTermMonths,taxAnnual:h.taxAnnual,piti:h.monthlyPayment});
-    const val=(h,k)=>k==='compare'?(()=>{const r=hc(h);return r?-r.monthly:null;})():k==='nonVaBuyers'?(h.nonVaBuyers||'Not known'):k==='verified'?(isLoanVerified(h)?0:1):k==='downPayment'?asDown(h):k==='loanType'?(h.loanType||'Not set'):h[k];
+    // Admins only (Dec 27, 2026): loan-to-value, the remaining balance as a share of the price. Higher = less cash to assume.
+    const adm=isAdm(),cols=adm?AS_COLS.flatMap(c=>c[0]==='loanBalance'?[c,['ltv','LTV %']]:[c]):AS_COLS;
+    const val=(h,k)=>k==='ltv'?asLtv(h):k==='compare'?(()=>{const r=hc(h);return r?-r.monthly:null;})():k==='nonVaBuyers'?(h.nonVaBuyers||'Not known'):k==='verified'?(isLoanVerified(h)?0:1):k==='downPayment'?asDown(h):k==='loanType'?(h.loanType||'Not set'):h[k];
     const vOnly=!!state.asVerified,nVer=all.filter(isLoanVerified).length;
     const ls=all.filter(h=>(!prog||(h.loanType||'Not set')===prog)&&(!vOnly||isLoanVerified(h))).sort((a,b)=>{const x=val(a,key),y=val(b,key);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y)))*dir;});
     const rates=all.map(h=>Number(h.assumableRate)).filter(n=>!Number.isNaN(n)&&n>0);
     const avg=rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:null;
-    const head=AS_COLS.map(([k,l])=>`<th scope="col" aria-sort="${key===k?(dir>0?'ascending':'descending'):'none'}"><button type="button" data-action="as-sort" data-key="${k}" class="${key===k?'on':''}">${k==='compare'?esc(cmpHead()):l}<span aria-hidden="true">${key===k?(dir>0?' ▲':' ▼'):''}</span></button></th>`).join('');
+    const head=cols.map(([k,l])=>`<th scope="col" aria-sort="${key===k?(dir>0?'ascending':'descending'):'none'}"><button type="button" data-action="as-sort" data-key="${k}" class="${key===k?'on':''}">${k==='compare'?esc(cmpHead()):l}<span aria-hidden="true">${key===k?(dir>0?' ▲':' ▼'):''}</span></button></th>`).join('');
     const row=h=>{const d=asDown(h),est=!(h.downPayment!=null&&h.downPayment!=='');return `<tr>
       <td><button type="button" class="asl-home" data-property="${h.id}">${aslImg(h)}<span><b>${esc(h.address||h.name)}</b><small>${h.city?esc(h.city):''}${h.name&&h.name!==h.address?` · ${esc(h.name)}`:''}</small><small class="asl-status">${esc(h.status||'')}${h.reference?` · MLS #${esc(h.reference)}`:''}</small></span></button></td>
       <td data-label="Verified">${verFlag(h)}</td>
@@ -688,6 +723,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
       <td data-label="Loan program"><span class="asl-prog">${esc(h.loanType||'Not set')}</span></td>
       <td data-label="Assumable int. rate"><b class="asl-rate">${pct(h.assumableRate)}</b></td>
       <td data-label="Remaining balance">${h.loanBalance?usd(h.loanBalance):'—'}</td>
+      ${adm?`<td data-label="LTV %" class="asl-ltv">${asLtv(h)!=null?(+asLtv(h).toFixed(1))+'%':'—'}</td>`:''}
       <td data-label="Down payment required">${d==null?'—':usd(d)}${d!=null&&est?'<small>est. price − balance</small>':''}</td>
       <td data-label="Rental restrictions">${esc(h.rentalRestrictions||'Not known')}</td>
       <td data-label="Non-VA buyers accepted">${esc(h.nonVaBuyers||'Not known')}</td>
@@ -696,10 +732,10 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     const empty=!DATA_READY&&!all.length?'Loading…':DataPorts.mode!=='database'?'The database is not connected, so assumable loan details cannot be loaded. Start the site with the local server and reload.':all.length?'No assumable properties match these filters.':'No assumable properties yet. Add loan details in Admin → Listings &amp; loans.';
     fillPhotos(all);
     const waitingAs=isAdm()?(DataPorts.remoteState?.assumable_review||MockAPI.assumableReview?.()||[]).filter(r=>!r.review_status||r.review_status==='New').length:0;
-    return `${heading('assumable-loans')}${isAdm()?`<div class="asl-admin">Admin view · full addresses and MLS numbers. Visitors see this page only after signing the Investor Access Agreement. <button type="button" class="adm-link" data-action="as-preview">Preview as a visitor</button>${waitingAs?` <b>${waitingAs.toLocaleString()}</b> found listings are waiting for your review.`:''} <button type="button" class="adm-link" data-go="admin">Open Admin ↗</button></div>`:''}
+    return `${heading('assumable-loans')}${isAdm()?`<div class="asl-admin">Admin view · full addresses and MLS numbers. Visitors see this page only after signing the Investor Access Agreement. <button type="button" class="adm-link" data-action="as-preview">Preview as a visitor</button>${waitingAs?` <b>${waitingAs.toLocaleString()}</b> found listings are waiting for your review.`:''} <button type="button" class="adm-link" data-go="admin">Open Admin ↗</button></div>${asBest(all)}`:''}
     <div class="asl-kpis"><div><span>ASSUMABLE PROPERTIES</span><b>${all.length}</b></div><div><span>LOWEST RATE</span><b>${rates.length?pct(Math.min(...rates)):'—'}</b></div><div><span>AVERAGE RATE</span><b>${avg!=null?pct(avg):'—'}</b></div><div><span>VERIFIED LOANS</span><b>${nVer}<small> of ${all.length}</small></b></div></div>
     <div class="asl-bar"><div class="asl-filter" role="group" aria-label="Loan program">${[['','All programs'],...programs.map(p=>[p,p])].map(([v,l])=>`<button type="button" data-action="as-program" data-program="${esc(v)}" class="${prog===v?'on':''}" aria-pressed="${prog===v}">${esc(l)}</button>`).join('')}<button type="button" data-action="as-verified" class="asl-vbtn ${vOnly?'on':''}" aria-pressed="${vOnly}">${ICON.check}Verified only</button></div><span>${ls.length} of ${all.length} shown</span></div>
-    ${aslViewToggle()}${state.asView==='map'?aslMapBlock('full',ls):''}<div class="asl-wrap" ${state.asView==='map'?'hidden':''}><table class="asl-table"><caption class="sr-only">Assumable properties and loan details</caption><thead><tr>${head}</tr></thead><tbody>${ls.map(row).join('')||`<tr><td colspan="${AS_COLS.length}" class="asl-empty">${empty}</td></tr>`}</tbody></table></div>
+    ${aslViewToggle()}${state.asView==='map'?aslMapBlock('full',ls):''}<div class="asl-wrap" ${state.asView==='map'?'hidden':''}><table class="asl-table"><caption class="sr-only">Assumable properties and loan details</caption><thead><tr>${head}</tr></thead><tbody>${ls.map(row).join('')||`<tr><td colspan="${cols.length}" class="asl-empty">${empty}</td></tr>`}</tbody></table></div>
     <p class="studio-disclaimer">Loan details are entered by Janardhan and must be confirmed with the loan servicer. Assumption needs the servicer's approval of the buyer's credit and income. Where no down payment is entered, the figure shown is the list price minus the remaining balance (the equity gap). <button class="adm-link" data-go="assumable">How assumable loans work ↗</button></p>`;
   }
   /* ======================= New Home Search (NewHomeSource Professional, by Zonda) ======================= */
@@ -2527,7 +2563,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
         items:[...d.querySelectorAll('.nav-pop > button')].map((b,j)=>({id:'d'+i+'-'+j,label:(b.dataset.signedOutLabel||b.textContent).trim(),link:linkOf(b),hidden:false}))};})};}
   /* The saved menu, with menus added to the site since it was saved. The server stamps a saved menu with its version, so once an
      admin saves the menu again (keeping, moving, hiding or deleting the new one), their choice stands. */
-  function savedMenu(){const m=MockAPI.getSiteMenu?MockAPI.getSiteMenu():null;if(!m||!Array.isArray(m.menus)||Number(m.version)>=3)return m;
+  function savedMenu(){const m=MockAPI.getSiteMenu?MockAPI.getSiteMenu():null;if(!m||!Array.isArray(m.menus)||Number(m.version)>=4)return m;
     const has=page=>m.menus.some(x=>(x.link&&x.link.type==='page'&&x.link.page===page)||(x.items||[]).some(i=>i.link&&i.link.type==='page'&&i.link.page===page));
     const menus=[...m.menus];
     // Version 2 (Dec 25, 2026): Multi-Family Homes.
@@ -2535,6 +2571,15 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     // Version 3 (Dec 26, 2026): Mortgage Calculator, after New Construction.
     if(!has('buydown-calculator')&&!has('amortization')){const at=menus.findIndex(x=>x.link&&x.link.page==='new-construction'),pg=(id,label,page)=>({id,label,link:{type:'page',page},hidden:false});
       menus.splice(at<0?menus.length:at+1,0,{id:'mortgage-calculators',label:'Mortgage Calculator',kicker:'KNOW YOUR NUMBERS',link:{type:'page',page:'calculator'},hidden:false,items:(window.SOSCalc&&SOSCalc.menu||[['calculator','Mortgage payment calculator']]).map(([page,label],i)=>pg('mc-'+(i+1),label,page))});}
+    // Version 4 (Dec 27, 2026): one job per menu. Buy = searching; Investors = rentals, multi-family, price changes, DSCR;
+    // Assumable = assumable homes, how it works, assumable vs. new loan; all calculators only under Mortgage Calculator.
+    if(Number(m.version||1)<4){const goesTo=(x,pages)=>x&&x.link&&x.link.type==='page'&&pages.includes(x.link.page),pg=(id,label,page)=>({id,label,link:{type:'page',page},hidden:false});
+      const mf=menus.findIndex(x=>goesTo(x,['multi-dwellings'])&&!(x.items||[]).length);if(mf>=0&&menus.some(x=>goesTo(x,['rentals'])))menus.splice(mf,1);
+      const tidy=(menu,drop,want)=>{const items=(menu.items||[]).filter(i=>!goesTo(i,drop));want.forEach(([id,label,page])=>{if(!items.some(i=>goesTo(i,[page])))items.push(pg(id,label,page));});return {...menu,items};};
+      menus.forEach((x,i)=>{
+        if(goesTo(x,['search']))menus[i]=tidy(x,['assumable','assumable-loans','calculator'],[['buy-pc','Price reductions','price-changes']]);
+        else if(goesTo(x,['rentals']))menus[i]=tidy(x,['assumable','assumable-loans','calculator','price-changes'],[['inv-mf','Multi-family homes','multi-dwellings'],['inv-dscr','Investor DSCR & cash flow calculator','dscr-calculator']]);
+        else if(goesTo(x,['assumable-loans','assumable']))menus[i]=tidy(x,['calculator'],[['as-calc','Assumable vs. new loan calculator','assumable-calculator']]);});}
     return {...m,menus};}
   const menuLinkAttrs=l=>l.type==='url'?`data-menu-url="${esc(l.url)}"`:l.type==='area'?`data-studio="search" data-area="${esc(l.area)}"`:(l.page==='communities'||l.page==='community-detail')?`data-studio="search"`:`data-studio="${esc(l.page)}"`;
   const menuExt=l=>l.type==='url'?' <span class="nav-ext" aria-hidden="true">↗</span>':'';
@@ -2720,7 +2765,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   function listingTable(){const pack=listingRows(),ls=pack.ls,total=pack.total;if(pack.loading)return `${importPanel()}<p class="adm-empty">Loading listings from Trestle…</p>`;
     return `${importPanel()}<p class="adm-foot">Use Edit on the right to mark a home assumable, remove the loan, or change the rate and other fields.</p><div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Home</th><th>City</th><th>Price</th><th>Status</th><th>Assumable loan</th><th title="Which remarks mention the assumable loan">Remarks</th><th>Payment</th><th>Verification</th><th></th></tr></thead><tbody>
       ${ls.map(h=>{const L=loanOf(h),tags=h.verified||[],open=A.edit===h.id;return `<tr class="adm-row-hit ${open?'is-editing':''}" data-action="adm-edit" data-id="${open?'':h.id}"><td><div class="adm-home"><img src="${esc(h.image)}" alt=""><span><b>${esc(h.name)}</b><small>${esc(h.reference)} · ${esc(h.subdivision||'')}${MockAPI.isEdited(h.id)?' · <i>edited</i>':''}</small></span></div></td><td>${esc(h.city)}</td><td>${usd(h.price)}</td><td><span class="adm-st st-${esc(String(h.status).toLowerCase())}">${esc(h.status)}</span></td>
-        <td>${h.assumable?`<span class="adm-loan"><b>${esc(h.loanType||'Assumable')}</b>${pct(h.assumableRate)}<small>${h.loanBalance?usd(h.loanBalance):'—'}${h.loanTermMonths?` · ${asTerm(h.loanTermMonths)}`:''}${h.downPayment!=null?` · ${usd(h.downPayment)} down`:''} · rental ${esc(h.rentalRestrictions||'Not known')}</small></span>`:h.assumableHeld?`<span class="adm-muted">Held for review · ${esc(h.reviewStatus)}</span>`:'<span class="adm-muted">—</span>'}</td><td>${(()=>{const rv=reviewByKey(h.listingKey);return rv?rmkTag(rv.matched_field):h.assumable?'<span class="adm-muted" title="Marked assumable by hand, not found in the remarks">By hand</span>':'<span class="adm-muted">—</span>';})()}</td><td>${h.assumable&&h.loanBalance&&h.assumableRate!=null?`${usd(Math.round(L.pay))}<small class="adm-muted">/mo</small>`:'<span class="adm-muted">—</span>'}</td>
+        <td>${h.assumable?`<span class="adm-loan"><b>${esc(h.loanType||'Assumable')}</b>${pct(h.assumableRate)}<small>${h.loanBalance?usd(h.loanBalance):'—'}${asLtv(h)!=null?` · LTV ${+asLtv(h).toFixed(1)}%`:''}${h.loanTermMonths?` · ${asTerm(h.loanTermMonths)}`:''}${h.downPayment!=null?` · ${usd(h.downPayment)} down`:''} · rental ${esc(h.rentalRestrictions||'Not known')}</small></span>`:h.assumableHeld?`<span class="adm-muted">Held for review · ${esc(h.reviewStatus)}</span>`:'<span class="adm-muted">—</span>'}</td><td>${(()=>{const rv=reviewByKey(h.listingKey);return rv?rmkTag(rv.matched_field):h.assumable?'<span class="adm-muted" title="Marked assumable by hand, not found in the remarks">By hand</span>':'<span class="adm-muted">—</span>';})()}</td><td>${h.assumable&&h.loanBalance&&h.assumableRate!=null?`${usd(Math.round(L.pay))}<small class="adm-muted">/mo</small>`:'<span class="adm-muted">—</span>'}</td>
         <td><div class="adm-tags">${tags.length?tags.map(t=>`<span class="${t==='Loan verified'?'key':''}">${esc(t)}</span>`).join(''):'<span class="none">No tags</span>'}</div></td><td class="adm-edit-col"><button type="button" class="adm-mini" data-action="adm-edit" data-id="${open?'':h.id}">${open?'Close':'Edit'}</button></td></tr>${open?editRow(h):''}`;}).join('')||'<tr><td colspan="9" class="adm-empty">No listings match these filters.</td></tr>'}
       </tbody></table></div>${pack.live?adminPager(total):''}<p class="adm-foot">${pack.live?`${ls.length} on this page · ${Number(total).toLocaleString()} listings in the feed`:`${ls.length} of ${total} listings`} · loan edits are saved in the database. Prices and photos stay on the Trestle feed.</p>`;}
   function leadTable(ls,compact=false){return `<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Received</th><th>Name</th><th>Interest</th><th>Home</th>${compact?'':'<th>Message</th><th>Source</th>'}<th>Status</th></tr></thead><tbody>${ls.map(l=>`<tr><td>${esc(new Date(l.submittedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}))}<small class="adm-muted">${esc(new Date(l.submittedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))}</small></td><td><b>${esc(l.name||'—')}</b><small class="adm-muted">${esc(l.email||'')}${l.phone?' · '+esc(l.phone):''}</small></td><td>${esc(l.intent||'info')}</td><td>${esc(l.home||'—')}</td>${compact?'':`<td class="adm-msg">${esc(l.message||'')}</td><td>${esc(String(l.source||'').replace(/-/g,' '))}${l.sample?' <small class="adm-muted">sample</small>':''}</td>`}<td><select class="adm-lead-st st-${esc(l.status.toLowerCase().replace(/\s+/g,'-'))}" data-lead="${esc(l.id)}" aria-label="Stage">${MockAPI.LEAD_STATUSES.map(s=>`<option ${s===l.status?'selected':''}>${s}</option>`).join('')}</select></td></tr>`).join('')||`<tr><td colspan="${compact?5:7}" class="adm-empty">No contacts match.</td></tr>`}</tbody></table></div>`;}
@@ -4374,21 +4419,40 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   /* Drop-down filters (Dec 25, 2026): date columns get date ranges, columns with a short list of repeated values
      (status, type, yes/no…) get that list. Other columns keep the text box. */
   const TF_DATE=/^\d{4}-\d{2}-\d{2}/;
-  const tfKey=td=>{const el=td.firstElementChild;const t=(el&&!/^(INPUT|BUTTON|SELECT|IMG)$/.test(el.tagName)?el.innerText:td.innerText)||'';return t.replace(/\s+/g,' ').trim();};
+  const tfKey=td=>{const lead=td.firstChild;if(lead&&lead.nodeType===3&&lead.textContent.trim())return lead.textContent.replace(/\s+/g,' ').trim();const el=td.firstElementChild;const t=(el&&!/^(INPUT|BUTTON|SELECT|IMG)$/.test(el.tagName)?el.innerText:td.innerText)||'';return t.replace(/\s+/g,' ').trim();};
   const tfAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('en-CA');};
   function tfKind(table,ci){const n=table.tHead.rows[0].cells.length;const cells=[...table.tBodies[0].rows].filter(r=>r.cells.length===n&&!r.querySelector('.adm-empty')).map(r=>r.cells[ci]).filter(Boolean);
     if(cells.length<2)return null;const filled=cells.filter(c=>!tfIsBlank(c.innerText));
-    const dates=cells.filter(c=>TF_DATE.test(String(c.dataset.sort||''))).length;
-    if(dates&&dates>=filled.length*0.8)return {type:'date',blank:cells.length>dates};
+    const dates=cells.filter(c=>TF_DATE.test(String(c.dataset.sort||''))).length,sorted=cells.filter(c=>c.dataset.sort!=null&&c.dataset.sort!=='').length;
+    if(dates&&(dates>=filled.length*0.8||dates>=sorted*0.8)){const today=new Date().toLocaleDateString('en-CA');
+      return {type:'date',blank:cells.length>dates,future:cells.some(c=>String(c.dataset.sort||'').slice(0,10)>today)};}
+    /* Number columns with gaps (Turnkey rent, Dec 27, 2026): "Has an amount", "No amount" and a few ranges. */
+    const nums=cells.map(c=>c.dataset.sort!=null&&c.dataset.sort!==''&&!isNaN(Number(c.dataset.sort))?Number(c.dataset.sort):null);
+    const have=nums.filter(v=>v!=null);
+    if(have.length&&have.length<cells.length&&cells.every(c=>c.dataset.sort!=null)){const s=[...have].sort((a,b)=>a-b),q=p=>s[Math.min(s.length-1,Math.floor(s.length*p))];
+      const nice=v=>{const m=Math.pow(10,Math.max(0,Math.floor(Math.log10(Math.abs(v)||1))-1));return Math.round(v/m)*m;};
+      const cuts=[...new Set([q(.25),q(.5),q(.75)].map(nice))].filter(v=>v>s[0]&&v<=s[s.length-1]);
+      return {type:'num',cuts,money:cells.some(c=>/\$/.test(c.innerText)),pct:cells.some(c=>/%/.test(c.innerText))};}
     const vals=cells.map(tfKey),ne=vals.filter(v=>!tfIsBlank(v)),set=[...new Set(ne)];
     if(set.length&&set.length<=15&&set.length<ne.length&&set.every(v=>v.length<=40&&!/^[\s$\d,.%−–+-]+$/.test(v)))return {type:'pick',values:set.sort((a,b)=>a.localeCompare(b)),blank:ne.length<vals.length};
     return null;}
   function tfSelect(l,cur,k){const opt=(v,t)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`;
-    const list=k.type==='date'?[['@last7','Last 7 days'],['@last30','Last 30 days'],['@last90','Last 90 days'],['@thisyear','This year'],['@over90','More than 90 days ago']]:k.values.map(v=>['@is:'+v,v]);
-    if(k.blank)list.push(['blank','Blank']);if(cur&&!list.some(([v])=>v===cur))list.push([cur,cur.replace(/^@is:/,'')]);
+    const fmt=v=>k.money?usd(v):Number(v).toLocaleString('en-US')+(k.pct?'%':'');
+    const list=k.type==='num'?[['@has','Has an amount'],['@none','No amount'],...k.cuts.map((c,i)=>i===0?['@lt:'+c,'Under '+fmt(c)]:['@rng:'+k.cuts[i-1]+':'+c,fmt(k.cuts[i-1])+' – '+fmt(c)]),...(k.cuts.length?[['@ge:'+k.cuts[k.cuts.length-1],fmt(k.cuts[k.cuts.length-1])+' and up']]:[])]
+      :k.type==='date'?[['@has','Has a date'],...(k.future?[['@next30','Next 30 days'],['@next90','Next 90 days'],['@next180','Next 6 months'],['@later180','More than 6 months away'],['@past','Already passed']]:[]),['@last7','Last 7 days'],['@last30','Last 30 days'],['@last90','Last 90 days'],['@thisyear','This year'],['@over90','More than 90 days ago']]:k.values.map(v=>['@is:'+v,v]);
+    if(k.type==='date'&&k.future)list.splice(6,5);
+    if(k.blank)list.push(k.type==='date'?['@none','No date']:['blank','Blank']);if(cur&&!list.some(([v])=>v===cur))list.push([cur,cur.replace(/^@is:/,'')]);
     return `<select data-tf="${esc(l)}" aria-label="Filter ${esc(l)}" class="tf-pick">${opt('','Any')}${list.map(([v,t])=>opt(v,t)).join('')}</select>`;}
   function tfMatch(f,cell){f=String(f||'').trim();if(!f)return true;const text=cell.innerText.replace(/\s+/g,' ').trim();
     if(f.startsWith('@is:'))return tfKey(cell)===f.slice(4);
+    {const ds=String(cell.dataset.sort||''),isD=TF_DATE.test(ds),n=ds!==''&&!isNaN(Number(ds))?Number(ds):null;
+      if(f==='@has')return isD||n!=null;if(f==='@none')return !isD&&n==null;
+      let m=f.match(/^@(lt|ge):(-?[\d.]+)$/);if(m)return n!=null&&(m[1]==='lt'?n<+m[2]:n>=+m[2]);
+      m=f.match(/^@rng:(-?[\d.]+):(-?[\d.]+)$/);if(m)return n!=null&&n>=+m[1]&&n<+m[2];
+      const day=n2=>{const d=new Date();d.setDate(d.getDate()+n2);return d.toLocaleDateString('en-CA');},d10=ds.slice(0,10);
+      m=f.match(/^@next(\d+)$/);if(m)return isD&&d10>=day(0)&&d10<=day(+m[1]);
+      m=f.match(/^@later(\d+)$/);if(m)return isD&&d10>day(+m[1]);
+      if(f==='@past')return isD&&d10<day(0);}
     if(/^@(last\d+|over\d+|thisyear)$/.test(f)){const ds=String(cell.dataset.sort||'').slice(0,10);if(!TF_DATE.test(ds))return false;
       const m=f.match(/^@(last|over)(\d+)$/);if(m)return m[1]==='last'?ds>=tfAgo(+m[2]):ds<tfAgo(+m[2]);return ds>=new Date().getFullYear()+'-01-01';}
     if(TF_BLANK.test(f))return tfIsBlank(text);
