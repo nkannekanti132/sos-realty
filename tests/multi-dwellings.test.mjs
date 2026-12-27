@@ -73,7 +73,7 @@ test('home search stays homes only; one listing can be looked up in either class
   assert.equal((await publicCatalog(env, at('key=M2'))).properties.length, 1);
 });
 
-test('a saved menu is stamped version 2', () => {
+test('a saved menu is stamped version 3 (after the Mortgage Calculator menu)', () => {
   const r = validateMenu({ menus: [{ id: 'a', label: 'Buy', link: { type: 'page', page: 'search' }, items: [] }] });
-  assert.equal(r.menu.version, 2);
+  assert.equal(r.menu.version, 3);
 });

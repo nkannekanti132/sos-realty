@@ -74,7 +74,8 @@ export function validateMenu(input) {
   }
   if (!out.some(m => !m.hidden)) return { error: 'Keep at least one menu visible.' };
   // Version 2 (Dec 25, 2026): saved after the Multiple Dwellings menu was added, so the page no longer adds it by itself.
-  return { menu: { version: 2, menus: out } };
+  // Version 3 (Dec 26, 2026): saved after the Mortgage Calculator menu was added, so the page no longer adds it by itself.
+  return { menu: { version: 3, menus: out } };
 }
 
 async function readMenu(env) {

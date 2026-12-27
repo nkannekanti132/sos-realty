@@ -229,6 +229,28 @@ flowchart LR
   I & D --> E([New matches arrive by email])
 ```
 
+### Mortgage calculators
+
+The **Mortgage Calculator** menu has four calculators. Each recalculates as you type; nothing is saved or sent.
+
+| Calculator | What it shows |
+|---|---|
+| **Mortgage payment** | The monthly payment: principal and interest, property tax, home insurance, HOA and mortgage insurance (when the down payment is under 20%) |
+| **Temporary buydown** | The payment for each bought-down year (3-2-1, 2-1, 1-0 or 1-1), what you save, and what the buydown costs (usually paid by the seller or builder) |
+| **Amortization** | Interest, principal and balance for every payment, the payoff date, and how much an extra monthly payment saves. Tap a year to see its months |
+| **Amortization with buydown** | The same schedule when the first years are bought down: what you pay, what the buydown account pays, and the balance |
+
+```mermaid
+flowchart LR
+  M[Mortgage Calculator menu] --> P[Mortgage payment]
+  M --> B[Temporary buydown]
+  M --> A[Amortization]
+  M --> AB[Amortization with buydown]
+  B -. same loan .-> AB
+```
+
+The results are estimates, not a loan offer or a rate quote.
+
 ### Your pages
 
 Janardhan can open some of his research pages to you, such as **Price Changes**, **Builder Deals** or **Builder Quick Move-in Homes**. When he does, they appear under **Your pages** on your account. Click one to see it as a table: click a column heading to sort, and **Refresh** for the latest. These pages are view only. Pages with assumable-loan or rental details ask you to sign the Investor Access Agreement first, on the Assumable homes page.

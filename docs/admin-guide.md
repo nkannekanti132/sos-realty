@@ -593,6 +593,10 @@ flowchart LR
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
 
+### Mortgage Calculator menu
+
+The site menu has a **Mortgage Calculator** menu (after New Construction) with the payment, temporary buydown, amortization and amortization-with-buydown calculators. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
+
 ### Featured listings
 
 The public **Featured listings** page shows the homes for sale where you are the listing agent, read live from the MLS feed. Set it in **Configurations → Featured Listings**: **Listing agent name** exactly as the MLS shows it (default Janardhan Vangala), or your **Listing agent MLS ID**, which is more reliable when set. If the page is empty while you have active listings, check the name's spelling against the List Agent on one of your listings in Matrix.
