@@ -593,14 +593,24 @@ flowchart LR
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
 
+### Assumable properties: LTV and Best deals (admins only)
+
+Signed in as an admin, the **Assumable properties** page has an **LTV %** column (remaining loan balance ÷ list price; click the heading to sort) and a **Best deals** panel with three lists:
+
+- **Lowest rate:** the lowest assumable interest rates.
+- **Highest LTV:** the balance closest to the price, so the buyer needs the least cash for the equity gap.
+- **Best of both:** each home ranked on rate and on LTV, and the two ranks added (lowest total first).
+
+Visitors and signed investors don't see the LTV column or the panel. **Listings and Loans** also shows the LTV next to each assumable loan's balance.
+
 ### How the menus are organized (Dec 27, 2026)
 
 Each menu has one job, so every page is in one place:
 
 | Menu | Pages |
 |---|---|
-| Buy | Search, advanced and map search, featured listings, just listed, open houses, listing alerts, saved homes, account |
-| Investors | Turnkey rentals, multi-family homes, price reductions, investor DSCR & cash flow calculator |
+| Buy | Search, advanced and map search, featured listings, just listed, price reductions, open houses, listing alerts, saved homes, account |
+| Investors | Turnkey rentals, multi-family homes, investor DSCR & cash flow calculator |
 | Assumable | All assumable homes, how assumable loans work, assumable vs. new loan calculator |
 | Mortgage Calculator | All twelve calculators |
 
