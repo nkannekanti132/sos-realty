@@ -137,8 +137,30 @@
       }
     }
   };
-  const ORDER = ['calculator', 'buydown-calculator', 'amortization', 'amortization-buydown'];
-  const SHORT = { calculator: 'Mortgage payment', 'buydown-calculator': 'Temporary buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown' };
+  /* Pre-paid interest (Dec 26, 2026): interest from the closing day through the end of that month, paid at closing.
+     The first payment is due on the 1st of the second month after closing (interest is paid in arrears). */
+  const todayIso = () => new Date().toISOString().slice(0, 10);
+  CALCS['prepaid-interest'] = {
+    title: 'Pre-paid interest calculator', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'The interest you pay at closing, from the closing day to the end of that month, and when your first payment is due.',
+    form: () => field('loan', 'Loan amount', '360,000', { pre: '$' }) + field('rate', 'Interest rate', 6.5, { post: '%' })
+      + `<label class="mc-field"><span>Closing date</span><span class="mc-input"><input name="close" type="date" value="${todayIso()}" aria-label="Closing date"></span></label>`
+      + field('basis', 'Days in a year', 365, { select: [[365, '365 days (most loans)'], [360, '360 days']], hint: 'Your loan estimate says which one your lender uses.' }),
+    calc(f) {
+      const loan = num(f, 'loan'), rate = num(f, 'rate'), basis = num(f, 'basis', 365);
+      const [y, m, d] = String(f.elements.close.value || todayIso()).split('-').map(Number);
+      if (!y || !m || !d) return '<p class="mc-note">Pick a closing date.</p>';
+      const last = new Date(y, m, 0).getDate(), days = last - d + 1, daily = loan * rate / 100 / basis, total = daily * days;
+      const first = new Date(y, m + 1, 1).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+      const end = new Date(y, m - 1, last).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const lateDay = Math.max(d, last - 2), lateTotal = daily * (last - lateDay + 1);
+      return `<div class="mc-big"><small>Pre-paid interest at closing</small><b>${usd(total, true)}</b><em>${days} day${days === 1 ? '' : 's'} × ${usd(daily, true)} a day (closing through ${esc(end)})</em></div>
+        <div class="mc-stats">${stat('Daily interest', usd(daily, true), `${pct(rate)} ÷ ${basis} days`)}${stat('Days charged', String(days), 'closing day included')}${stat('First payment due', esc(first))}</div>
+        <p class="mc-note">Mortgage interest is paid in arrears, so there is no payment the month after closing. Closing later in the month means fewer pre-paid days${lateDay > d ? ` (closing on day ${lateDay} would be about ${usd(lateTotal, true)})` : ''}, which lowers the cash due at closing. It does not lower the total interest: the same interest is paid either way, only at a different time.</p>${note}`;
+    }
+  };
+  const ORDER = ['calculator', 'buydown-calculator', 'amortization', 'amortization-buydown', 'prepaid-interest'];
+  const SHORT = { calculator: 'Mortgage payment', 'buydown-calculator': 'Temporary buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest' };
 
   function view(route) {
     const c = CALCS[route];

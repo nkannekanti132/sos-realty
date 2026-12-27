@@ -595,7 +595,7 @@ flowchart LR
 
 ### Mortgage Calculator menu
 
-The site menu has a **Mortgage Calculator** menu (after New Construction) with the payment, temporary buydown, amortization and amortization-with-buydown calculators. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
+The site menu has a **Mortgage Calculator** menu (after New Construction) with the payment, temporary buydown, amortization, amortization-with-buydown and pre-paid interest calculators. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
 
 ### Featured listings
 
