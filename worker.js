@@ -1111,7 +1111,7 @@ export default {
       }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' } });
     }
     // The admin guide is for signed-in admins only (Help → Admin guide). Everything else outside /api/ is a plain file.
-    if (url.pathname === '/docs/admin-guide.md') {
+    if (url.pathname === '/docs/admin-guide.md' || url.pathname === '/docs/tools-guide.md') {
       await ensure(env);
       const user = await currentUser(env, request).catch(() => null);
       if (!user || user.role !== 'admin') return new Response('Admins only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });

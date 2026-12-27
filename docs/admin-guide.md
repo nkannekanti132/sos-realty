@@ -861,3 +861,8 @@ flowchart LR
   W -->|replaced image| I[Uploaded file at the original address]
   W -->|emails| E[Subject, body and sender name branded]
 ```
+
+
+### Tools, accounts and costs
+
+A separate admins-only guide lists every tool and account the site uses (GitHub, Cloudflare, D1, R2, Trestle, Google, Twilio, Resend and more), the secrets and where they're set, how changes are deployed, the backups, and the monthly costs: open `/docs/tools-guide.md` on the site while signed in as an admin.
