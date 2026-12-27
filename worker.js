@@ -27,6 +27,7 @@ import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, lo
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
+import { armAction, armMigrate, ARM_RESET_TABLES } from './arm-records.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
 import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
@@ -230,6 +231,7 @@ async function migrate(env) {
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await lostLoansMigrate(env);
+  await armMigrate(env);
   await closedMigrate(env);
   await recordIdsMigrate(env);
   await authMigrate(env);
@@ -623,6 +625,9 @@ async function mutate(env, request, body) {
   if (loanResult) return loanResult;
   const lostResult = await lostLoansAction(env, { user, client, admin }, action, payload);
   if (lostResult) return lostResult;
+  // ARM records (Admin → Data → ARM Records), admins only.
+  const armResult = await armAction(env, { user, client, admin }, action, payload);
+  if (armResult) return armResult;
   const refiResult = await refiAction(env, { user, client, admin }, action, payload);
   if (refiResult) return refiResult;
   // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).

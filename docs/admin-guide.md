@@ -814,3 +814,27 @@ flowchart LR
   P -- No: AI crawler --> R[Reads the text and FAQ in the HTML]
   P -- Yes: person or Googlebot --> A[App opens #studio/buydown-calculator]
 ```
+
+### ARM Records (Data menu, admins only)
+
+Adjustable-rate loan terms from recorded documents. In Nevada the **promissory note is not recorded**; the **Deed of Trust** is, and for an adjustable-rate loan it carries an **Adjustable Rate Rider** with the initial rate, index (for example 30-day Average SOFR), margin, first change date, how often the rate adjusts, and the first, periodic and lifetime caps.
+
+The Clark County Recorder's website shows only a summary of recorded documents (no images), so:
+
+1. Find the Deed of Trust in the Recorder's online records (by name, parcel or instrument number) and buy the copy.
+2. In **Data → ARM Records**, click **Upload document** and choose the PDF, or photos / screenshots of the pages (a scanned PDF with no text can't be read; use page photos instead).
+3. Workers AI reads the terms. Check every field against the document, fix anything wrong, and **Save**. Or use **Add by hand**.
+
+Rows whose first rate change is within 12 months are highlighted: those owners may want to refinance. The uploaded file is kept in R2 (**File** opens it); **Delete** removes the row and the file.
+
+**Weekly automatic pull:** not possible from the free website. Options: the Recorder's bulk subscriptions (official record images and index data, each a few hundred dollars a month, delivered by FTP), or a property-data vendor's mortgage records. Either can add rows to this same table (source "bulk").
+
+```mermaid
+flowchart LR
+  R[Clark County Recorder: buy Deed of Trust + ARM rider copy] --> U[ARM Records: Upload document]
+  U --> M[Workers AI: document to text]
+  M --> X[AI reads rate, index, margin, change date, caps]
+  X --> C[Admin checks and saves]
+  C --> T[ARM Records table; changes within 12 months highlighted]
+  B[Later: bulk feed or data vendor, weekly] -.-> T
+```
