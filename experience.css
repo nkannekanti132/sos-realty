@@ -700,7 +700,7 @@ body .site-header .main-nav .nav-dropdown.nav-hush .nav-pop{opacity:0!important;
 @media(max-width:700px){.hf-grid{grid-template-columns:1fr}.hf-save{margin-left:0}.hf-panel,.hf-pop.more .hf-panel{position:fixed;left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:72vh;overflow:auto;z-index:1300}.hf-more-grid{grid-template-columns:1fr}.hf-head-tools{align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){.hf-card,.hf-card-img img,.hf-pin,.hf-panel{transition:none!important;animation:none!important}}
 .hf-map .leaflet-tile-pane{filter:saturate(.7) contrast(.96) brightness(1.03)}
-@media(max-width:1000px){.hf-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.hf-bar::-webkit-scrollbar{display:none}.hf-bar>*{flex:0 0 auto}.hf-loc{flex:0 0 230px;min-width:0}.hf-save{margin-left:0}.hf-panel,.hf-pop.more .hf-panel{position:fixed;left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:72vh;overflow:auto;z-index:1300}}
+@media(max-width:1000px){.hf-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.hf-bar:has(.hf-pop[open]),.hf-bar.pop-open{overflow:visible}.hf-bar::-webkit-scrollbar{display:none}.hf-bar>*{flex:0 0 auto}.hf-loc{flex:0 0 230px;min-width:0}.hf-save{margin-left:0}.hf-panel,.hf-pop.more .hf-panel{position:fixed;left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:72vh;overflow:auto;z-index:1300}}
 .studio-overlay,.studio-content{animation-fill-mode:backwards!important}
 
 /* Header icons: drawn chevron, heart and account button */
@@ -1463,3 +1463,48 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .pd-history .lh-feed{padding:3px 10px;border-radius:999px;background:#f3efe4}
 .pd-history .lh-feed.ok{background:#e7f5ec;color:#14532d}.pd-history .lh-feed.no{color:#6b7280}
 .pd-history .lh-note{margin:0 0 10px}.pd-history .lh-table td{font-size:13px}
+
+/* Dec 26, 2026: on phones the filter bar scrolls sideways, and iPhone Safari clipped the Beds & baths / More filters
+   panels inside it, so tapping them seemed to do nothing. While a panel is open the bar stops clipping (rule above). */
+/* Standard home card: small estimated payment under the price (Dec 26, 2026) */
+.hf-est{margin:2px 0 10px;font-size:13.5px;color:#6b7280}.hf-est b{color:var(--hf-ink,#0a1830);font-weight:600}
+/* Search as I move the map: "in this map area · Show all" next to the count */
+.hf-area-chip{display:inline-flex;gap:4px;align-items:center;margin-left:6px;padding:2px 10px;border-radius:999px;background:#fff6e3;border:1px solid #ecd9a8;font-size:13px;color:#6b5a2e}
+.hf-area-chip button{border:0;background:none;padding:0;font:inherit;font-weight:600;color:#8a6a1f;text-decoration:underline;cursor:pointer}
+/* Saved homes & searches: the three counters (had no styles, so they ran together on phones) */
+.studio-stat-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:24px 0 8px}
+.studio-stat-bar>div{display:grid;gap:4px;padding:16px 18px;background:#fff;border:1px solid #e3ddcf;border-radius:14px}
+.studio-stat-bar strong{font:500 30px/1 'Playfair Display',Georgia,serif;color:#0a1830}
+.studio-stat-bar span{font-size:11.5px;letter-spacing:.12em;color:#8a7a52}
+@media(max-width:560px){.studio-stat-bar{gap:8px}.studio-stat-bar>div{padding:12px}.studio-stat-bar strong{font-size:24px}.studio-stat-bar span{font-size:10px;letter-spacing:.08em}}
+/* Mortgage calculators (calculators.js, Dec 26, 2026) */
+.mc-page{max-width:1180px;margin:0 auto;padding:28px clamp(16px,3vw,36px) 60px;color:#0a1830}
+.mc-tabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 0 22px}.mc-tabs::-webkit-scrollbar{display:none}
+.mc-tabs button{flex:0 0 auto;padding:9px 16px;border-radius:999px;border:1px solid #e3ddcf;background:#fff;font:500 14px 'DM Sans',sans-serif;color:#0a1830;cursor:pointer}
+.mc-tabs button.on{background:#0a1830;color:#fff;border-color:#0a1830}
+.mc-kicker{font-size:12px;letter-spacing:.16em;color:#a8873b;font-weight:600}
+.mc-head h1{font:500 clamp(30px,4vw,44px)/1.1 'Playfair Display',Georgia,serif;margin:8px 0 8px}.mc-head p{margin:0 0 24px;color:#5b6474;max-width:720px}
+.mc-grid{display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:24px;align-items:start}
+.mc-form{display:grid;gap:14px;padding:22px;background:#fff;border:1px solid #e8e2d4;border-radius:18px}
+.mc-field{display:grid;gap:6px;font-size:13px;font-weight:600;color:#3b4456}.mc-field small{font-weight:400;color:#8a8f9a}
+.mc-input{display:flex;align-items:center;border:1px solid #d9d2c1;border-radius:10px;background:#fbfaf6;padding:0 12px}
+.mc-input i{font-style:normal;color:#8a8f9a;font-weight:500}.mc-input input{flex:1;min-width:0;border:0;background:none;padding:11px 6px;font:500 16px 'DM Sans',sans-serif;color:#0a1830;outline:none}
+.mc-field select{border:1px solid #d9d2c1;border-radius:10px;background:#fbfaf6;padding:11px 10px;font:500 15px 'DM Sans',sans-serif;color:#0a1830}
+.mc-pair{display:grid;grid-template-columns:1fr 84px;gap:8px;align-items:end}
+.mc-out{display:grid;gap:16px;padding:24px;background:#fff;border:1px solid #e8e2d4;border-radius:18px;min-width:0}
+.mc-big small{display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#8a7a52}.mc-big b{font:500 clamp(34px,5vw,48px)/1.1 'Playfair Display',Georgia,serif}.mc-big b i{font:400 18px 'DM Sans',sans-serif;color:#6b7280;font-style:normal}.mc-big em{display:block;font-style:normal;color:#5b6474;margin-top:4px}
+.mc-bar{display:flex;height:14px;border-radius:999px;overflow:hidden;background:#eee}
+.mc-parts{list-style:none;margin:0;padding:0;display:grid;gap:8px}.mc-parts li{display:flex;align-items:center;gap:10px;font-size:14.5px}.mc-parts li i{width:12px;height:12px;border-radius:3px}.mc-parts li b{margin-left:auto}
+.mc-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.mc-stat{padding:12px 14px;border-radius:12px;background:#f7f4ec}.mc-stat small{display:block;font-size:11.5px;color:#7a6c47;letter-spacing:.06em;text-transform:uppercase}.mc-stat b{font-size:18px}.mc-stat em{display:block;font-style:normal;font-size:12.5px;color:#6b7280}
+.mc-table-wrap{overflow-x:auto;border:1px solid #eee7d8;border-radius:12px}
+.mc-table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}.mc-table th{position:sticky;top:0;background:#f7f4ec;text-align:left;font-size:12px;letter-spacing:.05em;color:#6b5a2e;padding:10px 12px}
+.mc-table td{padding:9px 12px;border-top:1px solid #f0ebe0}.mc-table td.mc-good{color:#1f7a45;font-weight:600}
+.mc-month td{background:#fcfbf7;font-size:13px;color:#4b5563}
+.mc-toggle{border:0;background:none;padding:0;font:600 14px 'DM Sans',sans-serif;color:#0a1830;cursor:pointer}.mc-toggle span{font-weight:400;color:#8a8f9a;margin-left:6px}
+.mc-toggle::before{content:'▸ ';color:#a8873b}.mc-toggle[aria-expanded="true"]::before{content:'▾ '}
+.mc-note,.mc-hint{margin:0;font-size:12.5px;color:#6b7280}
+@media(max-width:860px){.mc-grid{grid-template-columns:1fr}}
+.mc-big b.mc-good{color:#1f7a45}.mc-kv td:first-child{color:#4b5563}.mc-kv td:last-child{text-align:right;font-weight:600}.mc-table small{color:#8a8f9a;font-weight:400}
+/* Home page contact form: the consent box (Dec 26, 2026) */
+#contactForm .contact-consent{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:12px;line-height:1.5;letter-spacing:0;text-transform:none;font-weight:400}#contactForm .contact-consent input{flex:none;width:18px;height:18px;min-height:0;margin:1px 0 0;padding:0;accent-color:#c9a24e}

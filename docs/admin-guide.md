@@ -489,7 +489,7 @@ flowchart TD
 
 ### Multiple dwellings
 
-The public **Multiple Dwellings** page shows Matrix's Multiple Dwelling class. The Las Vegas feed sends these listings as **Residential** with the sub-type **Multi Family, Duplex or Triplex** (other feeds use Residential Income; both are read). Those sub-types appear only on this page, not in the home search. Nothing needs to be imported or approved.
+The public **Multi-Family Homes** page shows Matrix's Multiple Dwelling class. The Las Vegas feed sends these listings as **Residential** with the sub-type **Multi Family, Duplex or Triplex** (other feeds use Residential Income; both are read). Those sub-types appear only on this page, not in the home search. Nothing needs to be imported or approved.
 
 - The list refreshes from the MLS about every 10 minutes. With no status picked it leaves out Pending, to match the MLS search with Active, Coming Soon, Under Contract - Show and Contingent On Sale ticked.
 - If the page says the feed could not be loaded, or the count is far from the MLS, compare with Matrix's Multiple Dwelling count (Active, Coming Soon, Under Contract – Show, Contingent On Sale); the page leaves out Pending unless you pick it.
@@ -499,7 +499,7 @@ The public **Multiple Dwellings** page shows Matrix's Multiple Dwelling class. T
 ```mermaid
 flowchart LR
   MLS[MLS: Multiple Dwelling] --> T[Trestle feed] --> C[Site copy,<br/>refreshed every 10 min]
-  C --> P[Multiple Dwellings page<br/>list, map, filters]
+  C --> P[Multi-Family Homes page<br/>list, map, filters]
   P --> D[Building page]
 ```
 
@@ -592,6 +592,14 @@ flowchart LR
 | **Database** | Import from CSV/Excel and look at table data. |
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
+
+### Mortgage Calculator menu
+
+The site menu has a **Mortgage Calculator** menu (after New Construction) with twelve calculators: payment, affordability, temporary buydown, amortization (with and without a buydown), pre-paid interest, cash to close, FHA / VA, refinance break-even, assumable vs. new loan, rent vs. buy, and investor DSCR. FHA premiums and VA funding fees are built in at the rates in effect in 2026; update calculators.js if HUD or the VA change them. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
+
+### Featured listings
+
+The public **Featured listings** page shows the homes for sale where you are the listing agent, read live from the MLS feed. Set it in **Configurations → Featured Listings**: **Listing agent name** exactly as the MLS shows it (default Janardhan Vangala), or your **Listing agent MLS ID**, which is more reliable when set. If the page is empty while you have active listings, check the name's spelling against the List Agent on one of your listings in Matrix.
 
 ### Sending agent emails from your own address (Send as)
 
@@ -729,4 +737,4 @@ flowchart LR
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
-*Last updated: December 25, 2026 (Multiple Dwellings page).*
+*Last updated: December 25, 2026 (Multi-Family Homes page).*

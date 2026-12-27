@@ -125,6 +125,10 @@ export const FLAGS = [
   { key: 'nl_weekly', group: 'Newsletter', name: 'Weekly edition', type: 'yesno', def: 'Yes',
     info: 'Yes = Mondays at 7 AM: the week’s new deals plus the lowest assumable rates and highest-yield rentals.' },
   // Admin → Review → Builder Quick Move-in Homes.
+  { key: 'my_listing_agent', group: 'Featured Listings', name: 'Listing agent name', type: 'text', def: 'Janardhan Vangala',
+    info: 'Featured listings shows the homes for sale where this person is the listing agent, exactly as the name appears in the MLS (Matrix → listing → List Agent).' },
+  { key: 'my_listing_agent_id', group: 'Featured Listings', name: 'Listing agent MLS ID (optional)', type: 'text', def: '', optional: true,
+    info: 'Your agent ID in the MLS. When set, it is used instead of the name, which is more reliable.' },
   { key: 'qmi_daily', group: 'Builder Quick Move-in Homes', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
     info: 'Yes = about once a day the site reads each builder’s Las Vegas pages (2 builders every 15 minutes, opening pages that need it in Cloudflare’s browser) and updates the quick move-in homes: new ones added, sold ones marked Gone. It uses the same AI model as Builder Rate Offers. MLS new-construction homes are always shown.' },
   // Admin → Price Changes.
@@ -1342,6 +1346,13 @@ const MULTI_CLASS = "(PropertyType eq 'ResidentialIncome' or (PropertyType eq 'R
 const ANY_CLASS = "(PropertyType eq 'Residential' or PropertyType eq 'ResidentialIncome')";
 const MULTI_FIELDS = PUBLIC_FIELDS + ',NumberOfUnitsTotal,StructureType,NetOperatingIncome,GrossScheduledIncome';
 export const isMultiQuery = params => params.get('class') === 'multi';
+/* Map area (Dec 26, 2026): ?bbox=south,west,north,east keeps the list to the homes inside the map the visitor is looking at. */
+export function bboxOf(params) {
+  const b = String(params.get('bbox') || '').split(',').map(Number);
+  if (b.length !== 4 || b.some(n => !Number.isFinite(n))) return null;
+  const [s, w, n, e] = b;
+  return s < n && w < e && s >= -90 && n <= 90 && w >= -180 && e <= 180 ? { s, w, n, e } : null;
+}
 /** Building type, from the MLS labels first and the number of units second. */
 export function multiKind(row) {
   const label = (words(row.PropertySubType) + ' ' + asList(row.StructureType).join(' ')).toLowerCase();
@@ -1420,7 +1431,12 @@ function catalogFilter(params, lookupClass = ANY_CLASS) {
   else if (status === 'Active') state = "StandardStatus eq 'Active'";
   else if (status === 'Pending') state = "(StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
   else if (status === 'any') state = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed')";
-  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where].filter(Boolean);
+  // Featured listings (Dec 26, 2026): only the listings of the site's agent (set in Configuration → Featured Listings).
+  const agentId = String(params.get('agentId') || '').trim(), agentName = String(params.get('agentName') || '').trim();
+  const mine = params.get('mine') === '1' ? (agentId ? "ListAgentMlsId eq '" + agentId.replace(/'/g, "''") + "'" : agentName ? "ListAgentFullName eq '" + agentName.replace(/'/g, "''") + "'" : "ListingKey eq 'none'") : '';
+  const box = bboxOf(params);
+  const area = box ? `Latitude ge ${box.s} and Latitude le ${box.n} and Longitude ge ${box.w} and Longitude le ${box.e}` : '';
+  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where, area, mine].filter(Boolean);
   const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
   const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
   const days = Number(params.get('days'));
@@ -1572,6 +1588,8 @@ function catalogMatch(p, params) {
   }
   const city = params.get('city') || '';
   if (city && String(p.City || '').toLowerCase() !== city.trim().toLowerCase()) return false;
+  const box = bboxOf(params);
+  if (box && !(Number(p.Latitude) >= box.s && Number(p.Latitude) <= box.n && Number(p.Longitude) >= box.w && Number(p.Longitude) <= box.e)) return false;
   const status = params.get('status') || '';
   if (status === 'Active' && p.StandardStatus !== 'Active') return false;
   else if (status === 'Pending' && p.StandardStatus !== 'Pending' && p.StandardStatus !== 'Active Under Contract') return false;
@@ -1767,7 +1785,13 @@ export async function publicCatalog(env, url) {
   const status = params.get('status') || '';
   if (isMultiQuery(params) && status !== 'Sold' && status !== 'any') return multiCatalog(env, params);
   const soldish = status === 'Sold' || status === 'any';
-  if (!soldish && !isMultiQuery(params)) {
+  if (params.get('mine') === '1') {
+    // The agent's own listings come from the live feed (the saved home list has no listing agent).
+    const flags = await readFlags(env);
+    params.set('agentName', String(flags.my_listing_agent || 'Janardhan Vangala').trim());
+    params.set('agentId', String(flags.my_listing_agent_id || '').trim());
+  }
+  if (!soldish && !isMultiQuery(params) && params.get('mine') !== '1') {
     const snap = await loadCatalogSnapshot(env);
     if (snap) {
       const cached = catalogFromSnapshot(snap, params);
@@ -1869,10 +1893,39 @@ async function publicCatalogLive(env, url) {
         openHouses = await cached('oh:' + keys.slice().sort().join(','), 120000, () => fetchOpenHouses(access, keys));
       } catch { openHouses = []; }
     }
-    return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top };
+    // City menus: the full list, when there is no saved home list to take it from (first page of a home search only).
+    const cities = !skip && !lookup && !isMultiQuery(params) && status !== 'Sold' ? await liveCities(env, access).catch(() => undefined) : undefined;
+    return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top, cities };
   } catch {
     return { live: false, properties: [], media: [] };
   }
+}
+
+/* Every city with homes for sale and how many, for the city menus, read from the feed (City only) when the saved home
+   list is too big to keep (13,000+ homes since Dec 25, 2026). Kept 6 hours in storage and 30 minutes in memory. */
+const CITIES_KEY = 'reports/cities.json';
+let citiesMem = null;
+async function liveCities(env, access) {
+  if (citiesMem && Date.now() - citiesMem.at < 30 * 60000) return citiesMem.list;
+  if (env.BACKUPS) {
+    const obj = await env.BACKUPS.get(CITIES_KEY).catch(() => null);
+    const saved = obj ? await obj.json().catch(() => null) : null;
+    if (saved && Array.isArray(saved.list) && Date.now() - Date.parse(saved.builtAt) < 6 * 3600000) { citiesMem = { at: Date.now(), list: saved.list }; return saved.list; }
+  }
+  const n = {};
+  let url = TRESTLE_PROPERTY + '?$select=ListingKey,City&$filter=' + encodeURIComponent(FOR_SALE + ' and ' + HOME_CLASS) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=1000';
+  for (let page = 0; url && page < 25; page++) {
+    const res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for the city list.');
+    const data = await res.json();
+    for (const r of data.value || []) { const c = String(r.City || '').trim(); if (c) n[c] = (n[c] || 0) + 1; }
+    url = data['@odata.nextLink'] || null;
+  }
+  const list = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([city, count]) => ({ city, count }));
+  if (!list.length) return undefined;
+  citiesMem = { at: Date.now(), list };
+  if (env.BACKUPS) await env.BACKUPS.put(CITIES_KEY, JSON.stringify({ builtAt: new Date().toISOString(), list })).catch(() => {});
+  return list;
 }
 
 /** Admin → Price changes: every active Las Vegas Valley listing whose price has changed, with the price-history

@@ -14,7 +14,7 @@ The menu at the top of every page groups the site into seven areas. On a phone, 
 flowchart LR
   Home([Home page]) --> Buy
   Home --> Investors
-  Home --> MD[Multiple Dwellings]
+  Home --> MD[Multi-Family Homes]
   Home --> Assumable
   Home --> NC[New Construction]
   Home --> Sell
@@ -50,6 +50,12 @@ flowchart TD
 ```
 
 The site shows **every home for sale in the Las Vegas REALTORS® MLS**: Las Vegas, Henderson, North Las Vegas and Boulder City, plus Pahrump, Mesquite, Laughlin and every other area in the feed. The **Location** menu lists each city with how many homes are for sale there, busiest first.
+
+**Featured listings** (Buy menu) shows the homes for sale that Janardhan is the listing agent for. **Just listed** shows homes that came on the market in the last 7 days.
+
+**Search as you move the map:** pan or zoom the map and the list below shows only the homes in that map area (the count says *in this map area*). Click **Show all** to go back to every home. The map always shows every pin.
+
+Each home card shows the price, beds, baths, square feet and address, with a small **Est. $…/mo**: principal and interest for a 30-year loan with 20% down (taxes, insurance and HOA not included). Assumable homes also show the loan's own rate and payment.
 
 **Ways to search**
 | Page | Use it for |
@@ -110,9 +116,9 @@ flowchart TD
 
 ---
 
-### Multiple dwellings: duplexes, triplexes and fourplexes
+### Multi-family homes: duplexes, triplexes and fourplexes
 
-**Multiple Dwellings** in the top menu lists the buildings for sale in the Multiple Dwelling section of the Las Vegas REALTORS® MLS. They have their own page and are not mixed into **Search homes**.
+**Multi-Family Homes** in the top menu lists the buildings for sale in the Multiple Dwelling section of the Las Vegas REALTORS® MLS. They have their own page and are not mixed into **Search homes**.
 
 - Filter by city, **building type**, price, status, size and year built. The building types and cities show how many are for sale now.
 - Each card shows the price, price per unit, building type, number of units and total size. A building's page adds income figures when the MLS has them.
@@ -120,7 +126,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  MD([Multiple Dwellings]) --> L[List and map of<br/>buildings for sale]
+  MD([Multi-Family Homes]) --> L[List and map of<br/>buildings for sale]
   L --> F[Filter: city, building type,<br/>price, size, year]
   F --> B[Open a building:<br/>units, price per unit, income]
   B --> T[Schedule a tour,<br/>ask a question or save it]
@@ -223,6 +229,38 @@ flowchart LR
   I & D --> E([New matches arrive by email])
 ```
 
+### Mortgage calculators
+
+The **Mortgage Calculator** menu has twelve calculators. Each recalculates as you type; nothing is saved or sent.
+
+| Calculator | What it shows |
+|---|---|
+| **Mortgage payment** | The monthly payment: principal and interest, property tax, home insurance, HOA and mortgage insurance (when the down payment is under 20%) |
+| **Temporary buydown** | The payment for each bought-down year (3-2-1, 2-1, 1-0 or 1-1), what you save, and what the buydown costs (usually paid by the seller or builder) |
+| **Amortization** | Interest, principal and balance for every payment, the payoff date, and how much an extra monthly payment saves. Tap a year to see its months |
+| **Amortization with buydown** | The same schedule when the first years are bought down: what you pay, what the buydown account pays, and the balance |
+| **Pre-paid interest** | The interest due at closing, from the closing day through the end of that month (daily interest × days), and the first payment date |
+| **How much house can I afford?** | The highest price that keeps the payment within lender limits (28% / 36% of income by default) for your income, debts and down payment |
+| **Cash to close** | Down payment, closing costs, pre-paid interest, first-year insurance and escrow, less your earnest money and credits |
+| **FHA and VA** | The payment with FHA upfront and monthly mortgage insurance, or the VA funding fee (first use, later use or exempt) |
+| **Refinance break-even** | The new payment, monthly savings, months until closing costs are paid back, and the interest difference |
+| **Assumable vs. new loan** | Taking over a seller's low-rate loan (cash plus a second loan for the equity gap) compared with a new loan |
+| **Rent vs. buy** | The net cost of renting and of buying for each year you plan to stay, with home value growth and what your cash could earn |
+| **Investor DSCR and cash flow** | Rent ÷ PITIA (DSCR), monthly cash flow, cap rate and cash-on-cash return for a rental |
+
+```mermaid
+flowchart LR
+  M[Mortgage Calculator menu] --> P[Mortgage payment]
+  M --> B[Temporary buydown]
+  M --> A[Amortization]
+  M --> AB[Amortization with buydown]
+  M --> PI[Pre-paid interest]
+  M --> MORE[Affordability, cash to close,<br/>FHA / VA, refinance, assumable,<br/>rent vs. buy, investor DSCR]
+  B -. same loan .-> AB
+```
+
+The results are estimates, not a loan offer or a rate quote.
+
 ### Your pages
 
 Janardhan can open some of his research pages to you, such as **Price Changes**, **Builder Deals** or **Builder Quick Move-in Homes**. When he does, they appear under **Your pages** on your account. Click one to see it as a table: click a column heading to sort, and **Refresh** for the latest. These pages are view only. Pages with assumable-loan or rental details ask you to sign the Investor Access Agreement first, on the Assumable homes page.
@@ -263,7 +301,9 @@ flowchart LR
 
 ## 8. Contacting Janardhan
 
-Use **About → Send a message**, **Request info** on any home, or call **(702) 215-1838**.
+Use **About → Send a message**, **Request info** on any home, or call **(702) 215-1838**. You can also use the form at the bottom of the home page.
+
+The contact and home valuation forms ask you to tick a box agreeing to be contacted by phone, text or email about your request. A message can’t be sent without it, and it is not a condition of any purchase.
 
 ```mermaid
 sequenceDiagram
