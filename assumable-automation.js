@@ -125,6 +125,10 @@ export const FLAGS = [
   { key: 'nl_weekly', group: 'Newsletter', name: 'Weekly edition', type: 'yesno', def: 'Yes',
     info: 'Yes = Mondays at 7 AM: the week’s new deals plus the lowest assumable rates and highest-yield rentals.' },
   // Admin → Review → Builder Quick Move-in Homes.
+  { key: 'my_listing_agent', group: 'Featured Listings', name: 'Listing agent name', type: 'text', def: 'Janardhan Vangala',
+    info: 'Featured listings shows the homes for sale where this person is the listing agent, exactly as the name appears in the MLS (Matrix → listing → List Agent).' },
+  { key: 'my_listing_agent_id', group: 'Featured Listings', name: 'Listing agent MLS ID (optional)', type: 'text', def: '', optional: true,
+    info: 'Your agent ID in the MLS. When set, it is used instead of the name, which is more reliable.' },
   { key: 'qmi_daily', group: 'Builder Quick Move-in Homes', name: 'Scan builder websites daily', type: 'yesno', def: 'Yes',
     info: 'Yes = about once a day the site reads each builder’s Las Vegas pages (2 builders every 15 minutes, opening pages that need it in Cloudflare’s browser) and updates the quick move-in homes: new ones added, sold ones marked Gone. It uses the same AI model as Builder Rate Offers. MLS new-construction homes are always shown.' },
   // Admin → Price Changes.
@@ -1427,9 +1431,12 @@ function catalogFilter(params, lookupClass = ANY_CLASS) {
   else if (status === 'Active') state = "StandardStatus eq 'Active'";
   else if (status === 'Pending') state = "(StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
   else if (status === 'any') state = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed')";
+  // Featured listings (Dec 26, 2026): only the listings of the site's agent (set in Configuration → Featured Listings).
+  const agentId = String(params.get('agentId') || '').trim(), agentName = String(params.get('agentName') || '').trim();
+  const mine = params.get('mine') === '1' ? (agentId ? "ListAgentMlsId eq '" + agentId.replace(/'/g, "''") + "'" : agentName ? "ListAgentFullName eq '" + agentName.replace(/'/g, "''") + "'" : "ListingKey eq 'none'") : '';
   const box = bboxOf(params);
   const area = box ? `Latitude ge ${box.s} and Latitude le ${box.n} and Longitude ge ${box.w} and Longitude le ${box.e}` : '';
-  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where, area].filter(Boolean);
+  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where, area, mine].filter(Boolean);
   const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
   const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
   const days = Number(params.get('days'));
@@ -1778,7 +1785,13 @@ export async function publicCatalog(env, url) {
   const status = params.get('status') || '';
   if (isMultiQuery(params) && status !== 'Sold' && status !== 'any') return multiCatalog(env, params);
   const soldish = status === 'Sold' || status === 'any';
-  if (!soldish && !isMultiQuery(params)) {
+  if (params.get('mine') === '1') {
+    // The agent's own listings come from the live feed (the saved home list has no listing agent).
+    const flags = await readFlags(env);
+    params.set('agentName', String(flags.my_listing_agent || 'Janardhan Vangala').trim());
+    params.set('agentId', String(flags.my_listing_agent_id || '').trim());
+  }
+  if (!soldish && !isMultiQuery(params) && params.get('mine') !== '1') {
     const snap = await loadCatalogSnapshot(env);
     if (snap) {
       const cached = catalogFromSnapshot(snap, params);

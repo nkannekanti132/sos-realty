@@ -51,6 +51,8 @@ flowchart TD
 
 The site shows **every home for sale in the Las Vegas REALTORS® MLS**: Las Vegas, Henderson, North Las Vegas and Boulder City, plus Pahrump, Mesquite, Laughlin and every other area in the feed. The **Location** menu lists each city with how many homes are for sale there, busiest first.
 
+**Featured listings** (Buy menu) shows the homes for sale that Janardhan is the listing agent for. **Just listed** shows homes that came on the market in the last 7 days.
+
 **Search as you move the map:** pan or zoom the map and the list below shows only the homes in that map area (the count says *in this map area*). Click **Show all** to go back to every home. The map always shows every pin.
 
 Each home card shows the price, beds, baths, square feet and address, with a small **Est. $…/mo**: principal and interest for a 30-year loan with 20% down (taxes, insurance and HOA not included). Assumable homes also show the loan's own rate and payment.

@@ -593,6 +593,10 @@ flowchart LR
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
 
+### Featured listings
+
+The public **Featured listings** page shows the homes for sale where you are the listing agent, read live from the MLS feed. Set it in **Configurations → Featured Listings**: **Listing agent name** exactly as the MLS shows it (default Janardhan Vangala), or your **Listing agent MLS ID**, which is more reliable when set. If the page is empty while you have active listings, check the name's spelling against the List Agent on one of your listings in Matrix.
+
 ### Sending agent emails from your own address (Send as)
 
 Agent emails, birthday wishes and anniversaries are drafted or sent through the **Gmail account** connected in **Configurations → Agent Emails → Email**. To have them show **From: realtorjanardhan@cherishhomesrealty.com** instead:
