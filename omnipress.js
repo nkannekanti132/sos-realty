@@ -4432,12 +4432,12 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     if(have.length&&have.length<cells.length&&cells.every(c=>c.dataset.sort!=null)){const s=[...have].sort((a,b)=>a-b),q=p=>s[Math.min(s.length-1,Math.floor(s.length*p))];
       const nice=v=>{const m=Math.pow(10,Math.max(0,Math.floor(Math.log10(Math.abs(v)||1))-1));return Math.round(v/m)*m;};
       const cuts=[...new Set([q(.25),q(.5),q(.75)].map(nice))].filter(v=>v>s[0]&&v<=s[s.length-1]);
-      return {type:'num',cuts,money:cells.some(c=>/\$/.test(c.innerText))};}
+      return {type:'num',cuts,money:cells.some(c=>/\$/.test(c.innerText)),pct:cells.some(c=>/%/.test(c.innerText))};}
     const vals=cells.map(tfKey),ne=vals.filter(v=>!tfIsBlank(v)),set=[...new Set(ne)];
     if(set.length&&set.length<=15&&set.length<ne.length&&set.every(v=>v.length<=40&&!/^[\s$\d,.%−–+-]+$/.test(v)))return {type:'pick',values:set.sort((a,b)=>a.localeCompare(b)),blank:ne.length<vals.length};
     return null;}
   function tfSelect(l,cur,k){const opt=(v,t)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`;
-    const fmt=v=>k.money?usd(v):Number(v).toLocaleString('en-US');
+    const fmt=v=>k.money?usd(v):Number(v).toLocaleString('en-US')+(k.pct?'%':'');
     const list=k.type==='num'?[['@has','Has an amount'],['@none','No amount'],...k.cuts.map((c,i)=>i===0?['@lt:'+c,'Under '+fmt(c)]:['@rng:'+k.cuts[i-1]+':'+c,fmt(k.cuts[i-1])+' – '+fmt(c)]),...(k.cuts.length?[['@ge:'+k.cuts[k.cuts.length-1],fmt(k.cuts[k.cuts.length-1])+' and up']]:[])]
       :k.type==='date'?[['@has','Has a date'],...(k.future?[['@next30','Next 30 days'],['@next90','Next 90 days'],['@next180','Next 6 months'],['@later180','More than 6 months away'],['@past','Already passed']]:[]),['@last7','Last 7 days'],['@last30','Last 30 days'],['@last90','Last 90 days'],['@thisyear','This year'],['@over90','More than 90 days ago']]:k.values.map(v=>['@is:'+v,v]);
     if(k.type==='date'&&k.future)list.splice(6,5);
