@@ -1869,10 +1869,39 @@ async function publicCatalogLive(env, url) {
         openHouses = await cached('oh:' + keys.slice().sort().join(','), 120000, () => fetchOpenHouses(access, keys));
       } catch { openHouses = []; }
     }
-    return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top };
+    // City menus: the full list, when there is no saved home list to take it from (first page of a home search only).
+    const cities = !skip && !lookup && !isMultiQuery(params) && status !== 'Sold' ? await liveCities(env, access).catch(() => undefined) : undefined;
+    return { ...pack(rows), openHouses, total: lookup ? rows.length : page.count, skip, top, cities };
   } catch {
     return { live: false, properties: [], media: [] };
   }
+}
+
+/* Every city with homes for sale and how many, for the city menus, read from the feed (City only) when the saved home
+   list is too big to keep (13,000+ homes since Dec 25, 2026). Kept 6 hours in storage and 30 minutes in memory. */
+const CITIES_KEY = 'reports/cities.json';
+let citiesMem = null;
+async function liveCities(env, access) {
+  if (citiesMem && Date.now() - citiesMem.at < 30 * 60000) return citiesMem.list;
+  if (env.BACKUPS) {
+    const obj = await env.BACKUPS.get(CITIES_KEY).catch(() => null);
+    const saved = obj ? await obj.json().catch(() => null) : null;
+    if (saved && Array.isArray(saved.list) && Date.now() - Date.parse(saved.builtAt) < 6 * 3600000) { citiesMem = { at: Date.now(), list: saved.list }; return saved.list; }
+  }
+  const n = {};
+  let url = TRESTLE_PROPERTY + '?$select=ListingKey,City&$filter=' + encodeURIComponent(FOR_SALE + ' and ' + HOME_CLASS) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=1000';
+  for (let page = 0; url && page < 25; page++) {
+    const res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for the city list.');
+    const data = await res.json();
+    for (const r of data.value || []) { const c = String(r.City || '').trim(); if (c) n[c] = (n[c] || 0) + 1; }
+    url = data['@odata.nextLink'] || null;
+  }
+  const list = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([city, count]) => ({ city, count }));
+  if (!list.length) return undefined;
+  citiesMem = { at: Date.now(), list };
+  if (env.BACKUPS) await env.BACKUPS.put(CITIES_KEY, JSON.stringify({ builtAt: new Date().toISOString(), list })).catch(() => {});
+  return list;
 }
 
 /** Admin → Price changes: every active Las Vegas Valley listing whose price has changed, with the price-history
