@@ -2259,7 +2259,12 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   const initials=n=>String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join('');
   const verifiedChip=h=>(h.badges||[]).map(b=>`<b class="hf-chip ver" title="${esc(b.title||b.label)}">${ICON[b.icon]||ICON.check}${esc(b.label)}</b>`).join('');
   const loadingBox=(msg='Loading…')=>`<div class="sos-loading" role="status"><span class="sos-spin" aria-hidden="true"></span><span>${esc(msg)}</span></div>`;
-  function refreshAuth(){setTimeout(()=>window.prefillVisitorForms&&window.prefillVisitorForms(),0);const u=MockAPI.currentUser(),pending=!u&&MockAPI.sessionPending&&MockAPI.sessionPending(),b=$('#headerAccount');if(b){b.dataset.studio=u?.role==='admin'?'admin':'account';b.classList.toggle('in',!!u);b.setAttribute('aria-label',u?`${u.role==='admin'?'Open admin dashboard':'Open your account'} (${u.name})`:pending?'Checking your account':'Sign in or create an account');b.innerHTML=u?`<span class="hdr-avatar">${esc(initials(u.name))}</span><span class="hdr-acct-label">${esc(u.role==='admin'?'Dashboard':u.name.split(' ')[0])}</span>`:pending?`${ICON.user}<span class="hdr-acct-label">Account</span>`:`${ICON.user}<span class="hdr-acct-label">Sign in</span>`;}
+  /* Dec 26, 2026: menu links to the account page say "My account" once signed in (they said "Sign in / sign up" either way). */
+  function syncAccountLinks(u){document.querySelectorAll('[data-studio="account"]').forEach(btn=>{if(btn.id==='headerAccount'||btn.closest('#studioOverlay'))return;
+    const lab=btn.firstChild&&btn.firstChild.nodeType===3?btn.firstChild:null,txt=(lab?lab.textContent:btn.textContent).trim();
+    if(!btn.dataset.signedOutLabel){if(!/^sign in/i.test(txt))return;btn.dataset.signedOutLabel=txt;}
+    const want=u?'My account':btn.dataset.signedOutLabel;if(lab){if(lab.textContent.trim()!==want)lab.textContent=want+(lab.textContent.endsWith(' ')?' ':'');}else if(!btn.children.length)btn.textContent=want;});}
+  function refreshAuth(){setTimeout(()=>window.prefillVisitorForms&&window.prefillVisitorForms(),0);const u=MockAPI.currentUser(),pending=!u&&MockAPI.sessionPending&&MockAPI.sessionPending(),b=$('#headerAccount');try{syncAccountLinks(u);}catch{}if(b){b.dataset.studio=u?.role==='admin'?'admin':'account';b.classList.toggle('in',!!u);b.setAttribute('aria-label',u?`${u.role==='admin'?'Open admin dashboard':'Open your account'} (${u.name})`:pending?'Checking your account':'Sign in or create an account');b.innerHTML=u?`<span class="hdr-avatar">${esc(initials(u.name))}</span><span class="hdr-acct-label">${esc(u.role==='admin'?'Dashboard':u.name.split(' ')[0])}</span>`:pending?`${ICON.user}<span class="hdr-acct-label">Account</span>`:`${ICON.user}<span class="hdr-acct-label">Sign in</span>`;}
     const m=$('#mobileAccount');if(m){m.dataset.studio=u?.role==='admin'?'admin':'account';m.firstChild.textContent=u?(u.role==='admin'?'Admin dashboard ':`My account (${u.name.split(' ')[0]}) `):pending?'Account ':'Sign in / create account ';}if(typeof fitHeader==="function")fitHeader();}
 
   /* ---------- Sign in / sign up ---------- */
@@ -2494,7 +2499,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     const linkOf=b=>b.dataset.area?{type:'area',area:b.dataset.area}:{type:'page',page:b.dataset.studio||'search'};
     SITE_MENU.default={version:1,menus:[...nav.querySelectorAll(':scope > .nav-dropdown')].map((d,i)=>{const t=d.querySelector('.nav-trigger');
       return {id:'d'+i,label:t.textContent.trim(),kicker:d.querySelector('.nav-pop-kicker')?.textContent.trim()||'',link:linkOf(t),hidden:false,
-        items:[...d.querySelectorAll('.nav-pop > button')].map((b,j)=>({id:'d'+i+'-'+j,label:b.textContent.trim(),link:linkOf(b),hidden:false}))};})};}
+        items:[...d.querySelectorAll('.nav-pop > button')].map((b,j)=>({id:'d'+i+'-'+j,label:(b.dataset.signedOutLabel||b.textContent).trim(),link:linkOf(b),hidden:false}))};})};}
   /* The saved menu, with menus added to the site since it was saved. The server stamps a saved menu with its version, so once an
      admin saves the menu again (keeping, moving, hiding or deleting the new one), their choice stands. */
   function savedMenu(){const m=MockAPI.getSiteMenu?MockAPI.getSiteMenu():null;if(!m||!Array.isArray(m.menus)||Number(m.version)>=2)return m;
@@ -2515,7 +2520,8 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     if(fits())return;h.classList.add('hdr-compact');if(fits())return;h.classList.add('hdr-burger');}
   let fitRaf=0;addEventListener('resize',()=>{cancelAnimationFrame(fitRaf);fitRaf=requestAnimationFrame(fitHeader);});
   document.fonts?.ready?.then(()=>fitHeader());
-  function renderSiteMenu(){captureDefaultMenu();const nav=$('#siteHeader .main-nav'),mob=$('#mobileMenu nav');if(!nav||!SITE_MENU.default)return;
+  function renderSiteMenu(){try{renderSiteMenuNow();}finally{try{syncAccountLinks(MockAPI.currentUser());}catch{}}}
+  function renderSiteMenuNow(){captureDefaultMenu();const nav=$('#siteHeader .main-nav'),mob=$('#mobileMenu nav');if(!nav||!SITE_MENU.default)return;
     const menu=savedMenu();
     if(!menu||!Array.isArray(menu.menus)){if(nav.dataset.custom){nav.innerHTML=SITE_MENU.defaultHtml;if(mob)mob.innerHTML=SITE_MENU.mobileHtml;delete nav.dataset.custom;refreshAuth();}fitHeader();return;}
     nav.dataset.custom='1';const communityMenu=m=>/communities/i.test(m.label||'')||(m.link&&(m.link.page==='communities'||m.link.page==='community-detail'));const communityItem=i=>i.link&&(i.link.type==='page')&&(i.link.page==='communities'||i.link.page==='community-detail');const shown=menu.menus.filter(m=>!m.hidden&&!communityMenu(m));
