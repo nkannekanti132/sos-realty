@@ -140,7 +140,7 @@ const FAQ = {
 };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const faqOf = p => (typeof p.faq === 'string' ? FAQ[p.faq] : p.faq) || [];
+const faqOf = p => (!p ? null : typeof p.faq === 'string' ? FAQ[p.faq] : p.faq) || [];
 export const isIndexable = host => !/(^|\.)qa\.|sos-realty-qa\.|workers\.dev$|^localhost$|^127\./i.test(host);
 export const seoPaths = () => Object.keys(PAGES);
 
