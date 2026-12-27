@@ -1342,6 +1342,13 @@ const MULTI_CLASS = "(PropertyType eq 'ResidentialIncome' or (PropertyType eq 'R
 const ANY_CLASS = "(PropertyType eq 'Residential' or PropertyType eq 'ResidentialIncome')";
 const MULTI_FIELDS = PUBLIC_FIELDS + ',NumberOfUnitsTotal,StructureType,NetOperatingIncome,GrossScheduledIncome';
 export const isMultiQuery = params => params.get('class') === 'multi';
+/* Map area (Dec 26, 2026): ?bbox=south,west,north,east keeps the list to the homes inside the map the visitor is looking at. */
+export function bboxOf(params) {
+  const b = String(params.get('bbox') || '').split(',').map(Number);
+  if (b.length !== 4 || b.some(n => !Number.isFinite(n))) return null;
+  const [s, w, n, e] = b;
+  return s < n && w < e && s >= -90 && n <= 90 && w >= -180 && e <= 180 ? { s, w, n, e } : null;
+}
 /** Building type, from the MLS labels first and the number of units second. */
 export function multiKind(row) {
   const label = (words(row.PropertySubType) + ' ' + asList(row.StructureType).join(' ')).toLowerCase();
@@ -1420,7 +1427,9 @@ function catalogFilter(params, lookupClass = ANY_CLASS) {
   else if (status === 'Active') state = "StandardStatus eq 'Active'";
   else if (status === 'Pending') state = "(StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract')";
   else if (status === 'any') state = "(StandardStatus eq 'Active' or StandardStatus eq 'ComingSoon' or StandardStatus eq 'Pending' or StandardStatus eq 'ActiveUnderContract' or StandardStatus eq 'Closed')";
-  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where].filter(Boolean);
+  const box = bboxOf(params);
+  const area = box ? `Latitude ge ${box.s} and Latitude le ${box.n} and Longitude ge ${box.w} and Longitude le ${box.e}` : '';
+  const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where, area].filter(Boolean);
   const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
   const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
   const days = Number(params.get('days'));
@@ -1572,6 +1581,8 @@ function catalogMatch(p, params) {
   }
   const city = params.get('city') || '';
   if (city && String(p.City || '').toLowerCase() !== city.trim().toLowerCase()) return false;
+  const box = bboxOf(params);
+  if (box && !(Number(p.Latitude) >= box.s && Number(p.Latitude) <= box.n && Number(p.Longitude) >= box.w && Number(p.Longitude) <= box.e)) return false;
   const status = params.get('status') || '';
   if (status === 'Active' && p.StandardStatus !== 'Active') return false;
   else if (status === 'Pending' && p.StandardStatus !== 'Pending' && p.StandardStatus !== 'Active Under Contract') return false;

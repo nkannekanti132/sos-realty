@@ -1468,3 +1468,6 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
    panels inside it, so tapping them seemed to do nothing. While a panel is open the bar stops clipping (rule above). */
 /* Standard home card: small estimated payment under the price (Dec 26, 2026) */
 .hf-est{margin:2px 0 10px;font-size:13.5px;color:#6b7280}.hf-est b{color:var(--hf-ink,#0a1830);font-weight:600}
+/* Search as I move the map: "in this map area · Show all" next to the count */
+.hf-area-chip{display:inline-flex;gap:4px;align-items:center;margin-left:6px;padding:2px 10px;border-radius:999px;background:#fff6e3;border:1px solid #ecd9a8;font-size:13px;color:#6b5a2e}
+.hf-area-chip button{border:0;background:none;padding:0;font:inherit;font-weight:600;color:#8a6a1f;text-decoration:underline;cursor:pointer}
