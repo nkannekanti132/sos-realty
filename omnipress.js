@@ -2527,7 +2527,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
         items:[...d.querySelectorAll('.nav-pop > button')].map((b,j)=>({id:'d'+i+'-'+j,label:(b.dataset.signedOutLabel||b.textContent).trim(),link:linkOf(b),hidden:false}))};})};}
   /* The saved menu, with menus added to the site since it was saved. The server stamps a saved menu with its version, so once an
      admin saves the menu again (keeping, moving, hiding or deleting the new one), their choice stands. */
-  function savedMenu(){const m=MockAPI.getSiteMenu?MockAPI.getSiteMenu():null;if(!m||!Array.isArray(m.menus)||Number(m.version)>=3)return m;
+  function savedMenu(){const m=MockAPI.getSiteMenu?MockAPI.getSiteMenu():null;if(!m||!Array.isArray(m.menus)||Number(m.version)>=4)return m;
     const has=page=>m.menus.some(x=>(x.link&&x.link.type==='page'&&x.link.page===page)||(x.items||[]).some(i=>i.link&&i.link.type==='page'&&i.link.page===page));
     const menus=[...m.menus];
     // Version 2 (Dec 25, 2026): Multi-Family Homes.
@@ -2535,6 +2535,15 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     // Version 3 (Dec 26, 2026): Mortgage Calculator, after New Construction.
     if(!has('buydown-calculator')&&!has('amortization')){const at=menus.findIndex(x=>x.link&&x.link.page==='new-construction'),pg=(id,label,page)=>({id,label,link:{type:'page',page},hidden:false});
       menus.splice(at<0?menus.length:at+1,0,{id:'mortgage-calculators',label:'Mortgage Calculator',kicker:'KNOW YOUR NUMBERS',link:{type:'page',page:'calculator'},hidden:false,items:(window.SOSCalc&&SOSCalc.menu||[['calculator','Mortgage payment calculator']]).map(([page,label],i)=>pg('mc-'+(i+1),label,page))});}
+    // Version 4 (Dec 27, 2026): one job per menu. Buy = searching; Investors = rentals, multi-family, price changes, DSCR;
+    // Assumable = assumable homes, how it works, assumable vs. new loan; all calculators only under Mortgage Calculator.
+    if(Number(m.version||1)<4){const goesTo=(x,pages)=>x&&x.link&&x.link.type==='page'&&pages.includes(x.link.page),pg=(id,label,page)=>({id,label,link:{type:'page',page},hidden:false});
+      const mf=menus.findIndex(x=>goesTo(x,['multi-dwellings'])&&!(x.items||[]).length);if(mf>=0&&menus.some(x=>goesTo(x,['rentals'])))menus.splice(mf,1);
+      const tidy=(menu,drop,want)=>{const items=(menu.items||[]).filter(i=>!goesTo(i,drop));want.forEach(([id,label,page])=>{if(!items.some(i=>goesTo(i,[page])))items.push(pg(id,label,page));});return {...menu,items};};
+      menus.forEach((x,i)=>{
+        if(goesTo(x,['search']))menus[i]=tidy(x,['assumable','assumable-loans','calculator'],[]);
+        else if(goesTo(x,['rentals']))menus[i]=tidy(x,['assumable','assumable-loans','calculator'],[['inv-mf','Multi-family homes','multi-dwellings'],['inv-pc','Price reductions & changes','price-changes'],['inv-dscr','Investor DSCR & cash flow calculator','dscr-calculator']]);
+        else if(goesTo(x,['assumable-loans','assumable']))menus[i]=tidy(x,['calculator'],[['as-calc','Assumable vs. new loan calculator','assumable-calculator']]);});}
     return {...m,menus};}
   const menuLinkAttrs=l=>l.type==='url'?`data-menu-url="${esc(l.url)}"`:l.type==='area'?`data-studio="search" data-area="${esc(l.area)}"`:(l.page==='communities'||l.page==='community-detail')?`data-studio="search"`:`data-studio="${esc(l.page)}"`;
   const menuExt=l=>l.type==='url'?' <span class="nav-ext" aria-hidden="true">↗</span>':'';

@@ -593,6 +593,19 @@ flowchart LR
 | **Backups** | A full copy every morning at 6 AM Pacific, kept 90 days. **Backup now** any time. Restore single records or a whole table. |
 | **Arrange menu** | Reorder and show or hide the admin menu items. |
 
+### How the menus are organized (Dec 27, 2026)
+
+Each menu has one job, so every page is in one place:
+
+| Menu | Pages |
+|---|---|
+| Buy | Search, advanced and map search, featured listings, just listed, open houses, listing alerts, saved homes, account |
+| Investors | Turnkey rentals, multi-family homes, price reductions, investor DSCR & cash flow calculator |
+| Assumable | All assumable homes, how assumable loans work, assumable vs. new loan calculator |
+| Mortgage Calculator | All twelve calculators |
+
+Menus saved before this were tidied automatically when shown (assumable and calculator links removed from Buy and Investors, Multi-Family moved under Investors). Once you save the menu again in the menu editor, it stays exactly as you save it.
+
 ### Mortgage Calculator menu
 
 The site menu has a **Mortgage Calculator** menu (after New Construction) with twelve calculators: payment, affordability, temporary buydown, amortization (with and without a buydown), pre-paid interest, cash to close, FHA / VA, refinance break-even, assumable vs. new loan, rent vs. buy, and investor DSCR. FHA premiums and VA funding fees are built in at the rates in effect in 2026; update calculators.js if HUD or the VA change them. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
