@@ -866,3 +866,17 @@ flowchart LR
 ### Tools, accounts and costs
 
 A separate admins-only guide lists every tool and account the site uses (GitHub, Cloudflare, D1, R2, Trestle, Google, Twilio, Resend and more), the secrets and where they're set, how changes are deployed, the backups, and the monthly costs: open `/docs/tools-guide.md` on the site while signed in as an admin.
+
+### UI standard (buttons, menus, scroll bars)
+
+Every screen uses the same controls (`ui.css`, loaded last):
+
+| Control | Look | Used for |
+|---|---|---|
+| **Primary button** | Navy, white text | The main action of a page or form: **+ Add …**, **Save**, **Upload document**. One per toolbar or form. |
+| **Secondary button** | White, thin border, gold on hover | Other actions: Export, Filter, Edit, Cancel-like actions |
+| **Danger** | Red text and border (red fill when primary) | Delete, Remove |
+| **Text link** | Gold text, underline on hover | Small actions inside a table row or a sentence |
+| **Expand all / Collapse all** | Two secondary buttons, always in that order, at the right end of the toolbar | Tasks (Group view), Configurations, Dropdowns |
+
+All buttons are the same height (36 px; 42 px on phones and tablets), the same corner radius, and show the same gold focus ring for keyboard users; disabled buttons are faded. Text boxes and drop-downs in the admin are the same height with the same gold focus ring. The admin side menu has one hover and one selected style. Scroll bars inside tables, menus and pop-ups are thin and grey; the page's own scroll bar is unchanged. Sideways filter bars show a thin scroll bar when you use a mouse.

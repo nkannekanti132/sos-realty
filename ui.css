@@ -1,0 +1,107 @@
+/* UI standard (Dec 27, 2026). Loaded last, so it wins over older one-off rules.
+   One look for every button, link-button, fold control, menu, form control, table header, tab and scroll bar.
+   Colors come from the tokens below (Branding's main / accent colors replace the two hex values site-wide).
+   Rules of thumb:
+   - Primary action  -> .adm-btn (admin) / .studio-btn (public pages). One per toolbar or form.
+   - Secondary       -> .adm-mini (outlined). Add .ghost for a quieter one, .danger for delete/remove.
+   - Inline text     -> .adm-link (inside rows and sentences only, not in toolbars).
+   - Expand / Collapse all -> foldBar() in omnipress.js: always "Expand all" then "Collapse all", .adm-mini, at the right end of the toolbar. */
+
+:root{
+  --ui-navy:#0a1830; --ui-navy-2:#172741; --ui-gold:#c9a24e; --ui-gold-ink:#8a6420; --ui-gold-soft:#fbf4e3;
+  --ui-line:#d9d3c4; --ui-line-soft:#ece6d8; --ui-ink:#0a1830; --ui-muted:#6b7280; --ui-bg:#fff;
+  --ui-danger:#b42318; --ui-danger-line:#f4b4ab; --ui-danger-soft:#fdf0ee; --ui-ok:#1f7a52;
+  --ui-radius:8px; --ui-radius-lg:12px; --ui-h:36px; --ui-h-sm:30px; --ui-font:600 13px/1 'DM Sans',Arial,sans-serif;
+  --ui-focus:0 0 0 3px rgba(201,162,78,.45);
+}
+
+/* ---------- Buttons ---------- */
+.adm-btn,.adm-mini,.adm-link{box-sizing:border-box;font:var(--ui-font);letter-spacing:.01em;cursor:pointer;white-space:nowrap;text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;vertical-align:middle;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+/* Primary */
+.adm-btn{min-height:var(--ui-h);padding:0 16px;border:1px solid var(--ui-navy);border-radius:var(--ui-radius);background:var(--ui-navy);color:#fff}
+.adm-btn:hover{background:var(--ui-navy-2);border-color:var(--ui-navy-2)}
+/* Secondary */
+.adm-mini{min-height:var(--ui-h);padding:0 13px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-bg);color:var(--ui-ink)}
+.adm-mini:hover{border-color:var(--ui-gold);background:var(--ui-gold-soft)}
+.adm-mini.ghost{background:transparent;border-color:transparent;color:var(--ui-ink)}
+.adm-mini.ghost:hover{background:var(--ui-gold-soft);border-color:var(--ui-line-soft)}
+.adm-mini.on,.adm-mini[aria-pressed="true"]{background:var(--ui-navy);border-color:var(--ui-navy);color:#fff}
+/* Danger (any button kind) */
+.adm-btn.danger{background:var(--ui-danger);border-color:var(--ui-danger);color:#fff}
+.adm-btn.danger:hover{background:#912018;border-color:#912018}
+.adm-mini.danger{color:var(--ui-danger);border-color:var(--ui-danger-line);background:var(--ui-bg)}
+.adm-mini.danger:hover{background:var(--ui-danger-soft);border-color:var(--ui-danger)}
+/* Text link-button */
+.adm-link{min-height:0;padding:4px 2px;border:0;border-radius:4px;background:none;color:var(--ui-gold-ink)}
+.adm-link:hover{color:var(--ui-navy);text-decoration:underline;text-underline-offset:3px}
+.adm-link.danger{color:var(--ui-danger)}
+/* Small size, for dense table rows */
+.adm-mini.sm,.adm-btn.sm,td .adm-mini,.crm-row .adm-mini{min-height:var(--ui-h-sm);padding:0 10px;font-size:12.5px}
+/* States */
+.adm-btn:focus-visible,.adm-mini:focus-visible,.adm-link:focus-visible,.studio-btn:focus-visible,.btn:focus-visible,
+.adm-side button:focus-visible,.tf-pick:focus-visible{outline:none;box-shadow:var(--ui-focus)}
+.adm-btn:disabled,.adm-mini:disabled,.adm-link:disabled,.studio-btn:disabled,.adm-btn[aria-disabled="true"],.adm-mini[aria-disabled="true"]{opacity:.5;cursor:not-allowed;pointer-events:none}
+label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;text-decoration:none}
+.adm-btn svg,.adm-mini svg{width:16px;height:16px;flex:none}
+/* Public-site buttons: same corner radius, focus ring and disabled look; their own colors stay. */
+.studio-btn{border-radius:var(--ui-radius)}
+
+/* ---------- Toolbars and button groups ---------- */
+.ui-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ui-bar>.ui-end,.ui-fold{margin-left:auto}
+.ui-fold{display:inline-flex;align-items:center;gap:6px;flex:none}
+.ui-fold .adm-mini{min-width:104px}
+/* The older fold wrappers, kept as aliases. */
+.tk-fold,.cfg-fold{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+
+/* ---------- Admin side menu ---------- */
+.adm-side button{min-height:36px;border-radius:var(--ui-radius);font:500 13.5px/1.2 'DM Sans',Arial,sans-serif}
+.adm-side button:hover:not(.on){background:rgba(255,255,255,.08);color:#fff}
+.adm-side button.on{background:var(--ui-gold);color:var(--ui-navy);font-weight:600}
+.adm-side button.adm-grp-h{min-height:34px;margin-top:6px;font-weight:600;letter-spacing:.02em}
+.adm-side button.adm-sub{min-height:32px;padding:6px 10px 6px 14px;font-size:13px}
+
+/* ---------- Pop-up and drop-down menus ---------- */
+.nav-dropdown-menu,.hf-pop>div,.hf-pop-body,.ui-menu{border:1px solid var(--ui-line-soft);border-radius:var(--ui-radius-lg);background:#fff;box-shadow:0 12px 32px rgba(10,24,48,.14)}
+.ui-menu{padding:6px;min-width:180px}
+.ui-menu>a,.ui-menu>button{display:flex;align-items:center;width:100%;min-height:34px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--ui-ink);font:500 13.5px 'DM Sans',Arial,sans-serif;text-align:left;cursor:pointer;text-decoration:none}
+.ui-menu>a:hover,.ui-menu>button:hover{background:var(--ui-gold-soft)}
+
+/* ---------- Form controls (admin) ---------- */
+.adm-main input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]):not([type=range]),.adm-main select,.adm-main textarea{
+  box-sizing:border-box;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:#fff;color:var(--ui-ink);font:400 14px/1.3 'DM Sans',Arial,sans-serif}
+.adm-main input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]):not([type=range]),.adm-main select{min-height:var(--ui-h);padding:0 10px}
+.adm-main textarea{padding:8px 10px}
+.adm-main input:focus,.adm-main select:focus,.adm-main textarea:focus{outline:none;border-color:var(--ui-gold);box-shadow:var(--ui-focus)}
+.adm-main input[type=checkbox],.adm-main input[type=radio]{accent-color:var(--ui-navy);width:16px;height:16px}
+.adm-main .tf-row input,.adm-main .tf-row select,.adm-main select.tf-pick{min-height:30px;font-size:12.5px;padding:0 8px}
+
+/* ---------- Tables (admin) ---------- */
+.adm-table th{font:700 11.5px/1.2 'DM Sans',Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#5b6475}
+.adm-table tbody tr:hover>td{background:#fcfaf4}
+
+/* ---------- Tabs / segmented choices ---------- */
+.ui-seg{display:inline-flex;border:1px solid var(--ui-line);border-radius:var(--ui-radius);overflow:hidden}
+.ui-seg>button{min-height:var(--ui-h-sm);padding:0 12px;border:0;border-right:1px solid var(--ui-line);background:#fff;font:var(--ui-font);color:var(--ui-ink);cursor:pointer}
+.ui-seg>button:last-child{border-right:0}.ui-seg>button.on{background:var(--ui-navy);color:#fff}
+
+/* ---------- Scroll bars ----------
+   Page: unchanged (gold on navy). Inner scrolling areas (tables, side menu, pop-ups, modals, text areas): one thin style.
+   Sideways chip / filter bars stay hidden on touch screens but show a thin bar with a mouse, so they can be found. */
+.adm-main *,.studio-overlay *,.modal *,.adm-side nav{scrollbar-width:thin;scrollbar-color:rgba(10,24,48,.28) transparent}
+.adm-main *::-webkit-scrollbar,.studio-overlay *::-webkit-scrollbar,.modal *::-webkit-scrollbar{width:8px;height:8px}
+.adm-main *::-webkit-scrollbar-thumb,.studio-overlay *::-webkit-scrollbar-thumb,.modal *::-webkit-scrollbar-thumb{background:rgba(10,24,48,.28);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+.adm-main *::-webkit-scrollbar-thumb:hover,.studio-overlay *::-webkit-scrollbar-thumb:hover,.modal *::-webkit-scrollbar-thumb:hover{background-color:rgba(10,24,48,.45)}
+.adm-main *::-webkit-scrollbar-track,.studio-overlay *::-webkit-scrollbar-track,.modal *::-webkit-scrollbar-track{background:transparent}
+.adm-side nav{scrollbar-color:rgba(255,255,255,.28) transparent}
+.adm-side nav::-webkit-scrollbar{width:8px}.adm-side nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:8px}
+@media (pointer:fine){.hf-bar,.adm-side nav{scrollbar-width:thin}.hf-bar::-webkit-scrollbar{display:block;height:6px}.hf-bar::-webkit-scrollbar-thumb{background:rgba(10,24,48,.25);border-radius:6px}}
+
+/* ---------- Touch screens: bigger targets ---------- */
+@media (pointer:coarse){
+  .adm-btn,.adm-mini{min-height:42px}
+  td .adm-mini,.adm-mini.sm{min-height:36px}
+  .adm-link{padding:8px 4px}
+  .adm-side button{min-height:42px}
+}
