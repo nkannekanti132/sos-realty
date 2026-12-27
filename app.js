@@ -275,7 +275,7 @@
     $('#reviewNext')?.addEventListener('click',()=>changeReview(1));
     $('#contactForm').addEventListener('submit',async e=>{
       e.preventDefault();const form=e.currentTarget;const status=$('#formStatus');
-      if(!form.reportValidity()){status.textContent='Please complete your name, email, and the type of move.';status.classList.add('error');return;}
+      if(!form.reportValidity()){status.textContent='Please complete your name, email and the type of move, and tick the box to agree to be contacted.';status.classList.add('error');return;}
       const button=$('button[type=submit]',form);button.disabled=true;button.querySelector('span').textContent='Sending...';status.textContent='';status.classList.remove('error');
       try{const res=await MockAPI.saveInquiry({...Object.fromEntries(new FormData(form)),source:'contact',intent:form.intent?.value||'info'});status.textContent=res&&res.success?'Your message was sent to Janardhan.'+(res.confirmed?' We emailed you a confirmation.':' He will get back to you soon.'):(res&&res.error)||'Your message could not be sent. Please try again, or call (702) 215-1838.';status.classList.toggle('error',!(res&&res.success));if(res&&res.success){form.reset();window.prefillVisitorForms?.();toast('Message sent.');}}
       catch{status.textContent='Could not save the message. Please try again.';status.classList.add('error');}

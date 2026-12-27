@@ -1506,3 +1506,5 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .mc-note,.mc-hint{margin:0;font-size:12.5px;color:#6b7280}
 @media(max-width:860px){.mc-grid{grid-template-columns:1fr}}
 .mc-big b.mc-good{color:#1f7a45}.mc-kv td:first-child{color:#4b5563}.mc-kv td:last-child{text-align:right;font-weight:600}.mc-table small{color:#8a8f9a;font-weight:400}
+/* Home page contact form: the consent box (Dec 26, 2026) */
+#contactForm .contact-consent{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:12px;line-height:1.5;letter-spacing:0;text-transform:none;font-weight:400}#contactForm .contact-consent input{flex:none;width:18px;height:18px;min-height:0;margin:1px 0 0;padding:0;accent-color:#c9a24e}

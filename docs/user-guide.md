@@ -301,7 +301,9 @@ flowchart LR
 
 ## 8. Contacting Janardhan
 
-Use **About → Send a message**, **Request info** on any home, or call **(702) 215-1838**.
+Use **About → Send a message**, **Request info** on any home, or call **(702) 215-1838**. You can also use the form at the bottom of the home page.
+
+The contact and home valuation forms ask you to tick a box agreeing to be contacted by phone, text or email about your request. A message can’t be sent without it, and it is not a condition of any purchase.
 
 ```mermaid
 sequenceDiagram
