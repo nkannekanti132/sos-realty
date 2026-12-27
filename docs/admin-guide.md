@@ -838,3 +838,26 @@ flowchart LR
   C --> T[ARM Records table; changes within 12 months highlighted]
   B[Later: bulk feed or data vendor, weekly] -.-> T
 ```
+
+### Branding (Settings menu, admins only)
+
+**Admin → Branding** sets the site up for any agent without code changes:
+
+- **Text:** agent name, first name, title, license, phone; own company / team name; brokerage legal name, short name, license, street and city line; tagline; website domain. Leave a box empty to keep the current text. A new phone number replaces every format of the old one, including call links.
+- **Colors:** the main (navy) and accent (gold) colors.
+- **Other text to replace:** one `old text => new text` per line, for anything else (for example a market name).
+- **Images:** hero image, light and color brokerage logos, **own company logo** (added next to the brokerage logo in the header and footer), agent portrait, site icon, the area photos, the sample home photos and the background pattern. Each upload is served at the original image's address, so every page uses it; **Use original** puts the original back.
+
+The site's files keep the original branding. The Worker (`brand.js`) swaps in the saved values as it serves every page, script, stylesheet, SEO file (robots.txt, sitemap, llms.txt, structured data) and the emails sent through the email binding and Resend. Changes show within about a minute. Settings are in D1 (`brand_settings`); images in R2 under `brand/`.
+
+Not covered by Branding (set these separately for a new agent): the MLS feed and market (Trestle keys, cities, map area), Cloudflare secrets (email sender, Twilio, Google sign-in), the Gmail connection for alerts, the newsletter sender (Newsletter settings), Featured listings agent name / MLS ID (Configurations), and the legal pages' wording beyond the names.
+
+```mermaid
+flowchart LR
+  A[Admin → Branding: names, phone, colors, images] --> D[(D1 brand_settings + R2 brand/)]
+  V[Visitor or crawler requests a page, script, style or image] --> W[Worker brand.js]
+  D --> W
+  W -->|text files| T[Defaults swapped for the saved values]
+  W -->|replaced image| I[Uploaded file at the original address]
+  W -->|emails| E[Subject, body and sender name branded]
+```

@@ -1532,3 +1532,5 @@ textarea[data-autogrow]{resize:vertical;overflow:hidden;min-height:76px}
 .pd-show-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 18px;margin:0}
 .pd-show-list div{min-width:0}.pd-show-list dt{font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.04em}
 .pd-show-list dd{margin:2px 0 0;font-size:14.5px;color:#0a1830;overflow-wrap:anywhere}.pd-show-list a{color:#1f4e8c}
+/* Own company logo next to the brokerage logo (Branding, Dec 27, 2026) */
+.brand-company-logo{height:44px;width:auto;max-width:160px;object-fit:contain;margin-left:12px;vertical-align:middle}

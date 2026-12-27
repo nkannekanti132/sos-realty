@@ -27,6 +27,7 @@ import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, lo
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
+import { loadBrand, brandAsset, brandResponse, brandEmailBinding, brandAction } from './brand.js';
 import { armAction, armMigrate, ARM_RESET_TABLES } from './arm-records.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
@@ -628,6 +629,9 @@ async function mutate(env, request, body) {
   // ARM records (Admin → Data → ARM Records), admins only.
   const armResult = await armAction(env, { user, client, admin }, action, payload);
   if (armResult) return armResult;
+  // Branding (Admin → Branding), admins only.
+  const brandResult = await brandAction(env, { user, client, admin }, action, payload);
+  if (brandResult) return brandResult;
   const refiResult = await refiAction(env, { user, client, admin }, action, payload);
   if (refiResult) return refiResult;
   // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).
@@ -1058,11 +1062,19 @@ async function gmailRoute(env, request, url) {
   }
 }
 
+/* Branding (brand.js): emails sent through the email binding or Resend carry the configured names. */
+async function withBrand(env) {
+  const brand = await loadBrand(env).catch(() => null);
+  if (brand && brand.changed) { env.EMAIL = brandEmailBinding(env.EMAIL, brand); env.__brandJson = s => brand.json(s); }
+  env.__brand = brand;
+  return brand;
+}
 export default {
   async scheduled(event, rawEnv, ctx) {
     const env = withSecrets(rawEnv);
     ctx.waitUntil((async () => {
       await ensure(env);
+      await withBrand(env);
       // Every 15 minutes: phone notifications only (showing reminders, the 7 AM task summary).
       if (event.cron === '*/15 * * * *') {
         await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
@@ -1082,6 +1094,7 @@ export default {
   async fetch(request, rawEnv) {
     const env = withSecrets(rawEnv);
     const url = new URL(request.url);
+    const brand = await withBrand(env);
     // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
     // Newsletter confirm / unsubscribe / change pages (links in the emails).
     if (url.pathname.startsWith('/nl/')) { await env.DB.batch(NEWSLETTER_SCHEMA.map(q => env.DB.prepare(q))).catch(() => {}); const r = await newsletterRoute(env, request, url); if (r) return r; }
@@ -1107,7 +1120,9 @@ export default {
       return new Response(r.body, { status: r.status, headers: h });
     }
     // SEO and AI search (Dec 27, 2026): robots.txt, sitemap.xml, llms.txt and the crawlable page addresses (seo.js).
-    if (!url.pathname.startsWith('/api/') && request.method === 'GET') { const r = await seoRoute(env, request, url).catch(() => null); if (r) return r; }
+    if (!url.pathname.startsWith('/api/') && request.method === 'GET') { const r = await seoRoute(env, request, url).catch(() => null); if (r) return brand ? brandResponse(r, brand) : r; }
+    // Branding: replaced images and the configured names in pages, scripts and styles (brand.js).
+    if (!url.pathname.startsWith('/api/') && brand) { const r = await brandAsset(env, request, url, brand).catch(e => { console.log('brand asset', e && e.message); return null; }); if (r) return r; }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       await ensure(env);
