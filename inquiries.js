@@ -22,6 +22,10 @@ export async function submitInquiry(env, request, payload, user, client) {
   if (!name) return { ok: false, error: 'Enter your name.' };
   if (!EMAIL_RE.test(email)) return { ok: false, error: 'Enter a valid email address, like you@example.com.' };
   if (phone && phone.replace(/\D/g, '').length < 10) return { ok: false, error: 'Enter a phone number with area code, or leave it blank.' };
+  // Dec 26, 2026: the Contact and home-valuation forms need the "may contact me by phone, text or email" box ticked.
+  const consentForm = ['contact', 'valuation'].includes(String(p.source || '')) || 'contactConsent' in p;
+  const consented = /^(on|true|yes|1)$/i.test(String(p.contactConsent || ''));
+  if (consentForm && !consented) return { ok: false, error: 'Tick the box to agree that Janardhan Vangala and SOS Realty Group LLC may contact you about your inquiry.' };
   // At most 5 messages from one email or one browser in 10 minutes.
   const since = new Date(Date.now() - 10 * 60000).toISOString();
   const recent = await env.DB.prepare(`SELECT
@@ -31,6 +35,11 @@ export async function submitInquiry(env, request, payload, user, client) {
   if (Number(recent && recent.n) >= 5) return { ok: false, error: 'You have sent several messages in the last few minutes. Please wait a little, or call (702) 215-1838.' };
 
   const lead = await captureLead(env, { ...p, name, email, phone, message, home: home || '—' }, user, client);
+  if (consented) {   // a record of the consent on the lead: when, from where, and on which form
+    const ip = request.headers.get('cf-connecting-ip') || '', at = new Date().toISOString();
+    await env.DB.prepare('INSERT INTO lead_notes (id, lead_id, kind, body, outcome, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind('N-' + crypto.randomUUID(), lead.id, 'note', `Agreed to be contacted by phone, text or email about this inquiry (${p.source === 'valuation' ? 'home valuation' : 'contact'} form, ${at}${ip ? ', IP ' + ip : ''}).`, '', 'Website', at).run().catch(() => {});
+  }
   const flags = await readFlags(env);
   const kind = INTENT[p.intent] || 'Website message';
   const host = new URL(request.url).origin;
@@ -40,7 +49,7 @@ export async function submitInquiry(env, request, payload, user, client) {
   const to = String(flags.inquiry_notify_email || '').trim();
   if (EMAIL_RE.test(to)) {
     const rows = [['Name', name], ['Email', email], ['Phone', phone || '—'], ['Interested in', kind], ['Property', home || '—'], ['Sent from', p.source || 'website'],
-      ['Signed in', user ? 'Yes, as ' + user.email : 'No'], ['Lead', lead.id + (lead.merged ? ' (existing lead; logged as a new inquiry)' : ' (new lead)')]];
+      ['Signed in', user ? 'Yes, as ' + user.email : 'No'], ['Agreed to be contacted', consented ? 'Yes' : consentForm ? 'No' : '—'], ['Lead', lead.id + (lead.merged ? ' (existing lead; logged as a new inquiry)' : ' (new lead)')]];
     const subject = `${kind}: ${name}${home ? ' · ' + home : ''}`;
     const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n') + `\n\nMessage:\n${message || '(no message)'}\n\nOpen the CRM: ${host}/#studio/admin\nReply to the visitor at ${email}.`;
     const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0a1830;line-height:1.5"><h2 style="font-size:18px;margin:0 0 12px">${esc(kind)} from ${esc(name)}</h2>
