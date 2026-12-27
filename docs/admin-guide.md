@@ -477,7 +477,7 @@ flowchart TD
 - **Last pull** is saved as soon as the listings are scanned. The **listing cache** (a saved copy of every home for sale) is built after that, and only when it fits in the site's memory (about 3,500 homes). With more homes than that it is skipped, which is not an error: home search reads the live MLS feed.
 - **Assumable for Review** opens with the **New** and **Posted** listings. **Rejected** and **Off market** listings (most of the list) load when you click those buttons, type a search, or click **Load them now**; their counts always show. This keeps every admin page and every save faster.
 - **Which listings the site has:** every Residential listing in the MLS feed that is Active, Coming Soon, Active Under Contract or Pending, in every city and area (since Dec 25, 2026; before, only Las Vegas, Henderson, North Las Vegas and Boulder City). Price Changes and the off-market checks cover every area too. To match the site's count in Matrix, tick Active, Coming Soon, Under Contract – Show, Contingent On Sale and **Under Contract – No Show**. The rest of the difference is listings changed since the last pull, and listings whose sellers turned off internet display (the feed never sends those).
-- **Column filters:** the row under the headings filters each column. Date columns have a drop-down (last 7, 30 or 90 days, this year, more than 90 days ago, blank); columns with a short list of repeated values (status, type, yes/no) have a drop-down of those values; other columns take typed text (blank, not blank, >100, 100-200, >2026-01-01).
+- **Column filters:** the row under the headings filters each column. Date columns have a drop-down (has a date, last 7, 30 or 90 days, this year, more than 90 days ago, no date; columns with future dates such as Lease end offer next 30 / 90 days, next 6 months, more than 6 months away, already passed); number columns with some empty cells, such as Monthly rent on Turnkey rentals, have a drop-down (has an amount, no amount and a few price ranges); columns with a short list of repeated values (status, type, yes/no) have a drop-down of those values; other columns take typed text (blank, not blank, >100, 100-200, >2026-01-01).
 - In any home cell (photo, name, MLS #, address), clicking the **name**, the **address** or the **MLS #** opens that listing.
 - **Listing date** is the date the home was listed in the MLS (its listing contract date, or the on-market date when that is missing). **Date added** is when this site first found the listing. Click either heading to sort. Listings found before Dec 25, 2026 get their listing date filled in automatically, about 400 every 15 minutes; until then they show **…**, and **—** means the MLS has no date for that home.
 - The **Remarks** column shows where the match was found: **Agent**, **Public** or **Both**. Agent remarks appear only in the admin area, never on the website.
@@ -595,11 +595,29 @@ flowchart LR
 
 ### Assumable properties: LTV and Best deals (admins only)
 
-Signed in as an admin, the **Assumable properties** page has an **LTV %** column (remaining loan balance ÷ list price; click the heading to sort) and a **Best deals** panel with three lists:
+Signed in as an admin, the **Assumable properties** page has an **LTV %** column (remaining loan balance ÷ list price; click the heading to sort) and a **Best deals** panel with ten lists (top 3 in each):
 
 - **Lowest rate:** the lowest assumable interest rates.
 - **Highest LTV:** the balance closest to the price, so the buyer needs the least cash for the equity gap.
 - **Best of both:** each home ranked on rate and on LTV, and the two ranks added (lowest total first).
+- **Biggest monthly savings:** the assumed payment vs a new loan at today's comparison rate on the same price (the same figure as the "vs new loan" column).
+- **Least cash to close:** the smallest price-minus-balance gap in dollars.
+- **Most interest saved:** interest saved over the first 5 years vs the new loan.
+- **Best for investors:** homes with no rental restriction on file. Where the MLS has the gross income, ranked by monthly cash flow (income − assumed payment − HOA); otherwise by the lowest payment per sq ft.
+- **Open to non-VA buyers:** loans marked "Yes" for non-VA buyers, lowest rate first.
+- **Longest at the low rate:** the most time left on a rate below today's comparison rate.
+- **New this week:** on the market 7 days or less.
+
+```mermaid
+flowchart LR
+  A[Posted assumable homes] --> B[Same comparison as the vs new loan column]
+  B --> C[Rate / LTV / both]
+  B --> D[Savings / cash / 5-yr interest]
+  B --> E[Investors / non-VA / term / new]
+  C --> F[Top 3 per list]
+  D --> F
+  E --> F
+```
 
 Visitors and signed investors don't see the LTV column or the panel. **Listings and Loans** also shows the LTV next to each assumable loan's balance.
 

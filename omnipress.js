@@ -676,10 +676,34 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   /* Admin "Best deals" on Assumable properties (Dec 27, 2026): lowest rate, highest LTV, and the best of both (ranked on both). */
   function asBest(all){const ok=all.filter(h=>Number(h.assumableRate)>0),byRate=[...ok].sort((a,b)=>a.assumableRate-b.assumableRate),withL=ok.filter(h=>asLtv(h)!=null),byLtv=[...withL].sort((a,b)=>asLtv(b)-asLtv(a));
     const rR=new Map(byRate.map((h,i)=>[h.id,i])),rL=new Map(byLtv.map((h,i)=>[h.id,i])),both=[...withL].sort((a,b)=>(rR.get(a.id)+rL.get(a.id))-(rR.get(b.id)+rL.get(b.id))||a.assumableRate-b.assumableRate);
-    const item=h=>{const d=asDown(h),l=asLtv(h);return `<button type="button" class="asl-best-item" data-property="${h.id}"><b>${esc(h.address||h.name)}</b><span>${pct(h.assumableRate)} · LTV ${l!=null?(+l.toFixed(1))+'%':'—'} · ${d!=null?usd(d)+' down':'down —'}</span><small>${esc(h.city||'')} · ${usd(h.price)}${h.loanType?' · '+esc(h.loanType):''}</small></button>`;};
-    const card=(t,sub,list)=>`<div class="asl-best-card"><h4>${t}</h4><p>${sub}</p>${list.slice(0,3).map(item).join('')||'<p class="adm-muted">None yet.</p>'}</div>`;
+    // Seven more lists (Dec 27, 2026), using the same numbers as the "vs new loan" column.
+    const cmp=new Map(ok.map(h=>[h.id,asCompare({price:h.price,balance:h.loanBalance,rate:h.assumableRate,months:h.loanTermMonths,taxAnnual:h.taxAnnual,piti:h.monthlyPayment})]));
+    const withC=ok.filter(h=>cmp.get(h.id)),C=h=>cmp.get(h.id),newRate=cmpCfg().rate;
+    const bySave=withC.filter(h=>C(h).monthly>0).sort((a,b)=>C(b).monthly-C(a).monthly);
+    const byCash=ok.filter(h=>asDown(h)!=null).sort((a,b)=>asDown(a)-asDown(b)||a.assumableRate-b.assumableRate);
+    const by5=withC.filter(h=>C(h).int5Ben>0).sort((a,b)=>C(b).int5Ben-C(a).int5Ben);
+    const rentOk=h=>!/(yes|restrict|not allowed|no rentals?|prohibit|min(imum)?)/i.test(String(h.rentalRestrictions||''))||/^(no|none)\b/i.test(String(h.rentalRestrictions||''));
+    const rentOf=h=>Number(h.grossIncome)>0?Number(h.grossIncome)/12:null,payOf=h=>C(h)?C(h).a.payment+(Number(h.hoa)||0):null;
+    const inv=withC.filter(h=>rentOk(h)&&(rentOf(h)||Number(h.sqft)>0)).map(h=>({h,flow:rentOf(h)!=null?rentOf(h)-payOf(h):null,perSq:Number(h.sqft)>0?payOf(h)/Number(h.sqft):null}));
+    const byInv=inv.sort((a,b)=>(b.flow!=null)-(a.flow!=null)||(a.flow!=null?b.flow-a.flow:a.perSq-b.perSq));
+    const byNonVa=ok.filter(h=>/^yes/i.test(String(h.nonVaBuyers||''))).sort((a,b)=>a.assumableRate-b.assumableRate);
+    const byTerm=ok.filter(h=>Number(h.loanTermMonths)>0&&h.assumableRate<newRate).sort((a,b)=>b.loanTermMonths-a.loanTermMonths||a.assumableRate-b.assumableRate);
+    const byNew=ok.filter(h=>h.daysOnSite!=null?h.daysOnSite<=7:h.newListing).sort((a,b)=>(a.daysOnSite??99)-(b.daysOnSite??99));
+    const yrs=m=>{const y=Math.floor(m/12),mo=m%12;return (y?y+' yr':'')+(y&&mo?' ':'')+(mo?mo+' mo':'');};
+    const extra={save:h=>usd(C(h).monthly)+'/mo less',cash:h=>usd(asDown(h))+' to assume',five:h=>usd(C(h).int5Ben)+' less interest in 5 yrs',
+      inv:h=>{const x=inv.find(i=>i.h===h);return x.flow!=null?(x.flow>=0?usd(x.flow)+'/mo cash flow':usd(-x.flow)+'/mo short of rent'):'$'+x.perSq.toFixed(2)+'/sq ft payment';},
+      nonva:h=>'Non-VA buyers: '+esc(h.nonVaBuyers),term:h=>yrs(Number(h.loanTermMonths))+' left at '+pct(h.assumableRate),fresh:h=>h.daysOnSite!=null?(h.daysOnSite===0?'Listed today':h.daysOnSite+' day'+(h.daysOnSite===1?'':'s')+' on market'):'New listing'};
+    const item=(h,x)=>{const d=asDown(h),l=asLtv(h);return `<button type="button" class="asl-best-item" data-property="${h.id}"><b>${esc(h.address||h.name)}</b>${x?`<em>${x(h)}</em>`:''}<span>${pct(h.assumableRate)} · LTV ${l!=null?(+l.toFixed(1))+'%':'—'} · ${d!=null?usd(d)+' down':'down —'}</span><small>${esc(h.city||'')} · ${usd(h.price)}${h.loanType?' · '+esc(h.loanType):''}</small></button>`;};
+    const card=(t,sub,list,x)=>`<div class="asl-best-card"><h4>${t}</h4><p>${sub}</p>${list.slice(0,3).map(h=>item(h,x)).join('')||'<p class="adm-muted">None yet.</p>'}</div>`;
     return ok.length?`<section class="asl-best" aria-label="Best assumable deals"><header><h3>Best deals</h3><span>Admins only</span></header><div class="asl-best-grid">
-      ${card('Lowest rate','Lowest assumable interest rate.',byRate)}${card('Highest LTV','Balance closest to the price: the least cash to assume.',byLtv)}${card('Best of both','Ranked on rate and LTV together.',both)}</div></section>`:'';}
+      ${card('Lowest rate','Lowest assumable interest rate.',byRate)}${card('Highest LTV','Balance closest to the price: the least cash to assume.',byLtv)}${card('Best of both','Ranked on rate and LTV together.',both)}
+      ${card('Biggest monthly savings','Payment vs a new '+pct(newRate)+' loan on the same price.',bySave,extra.save)}
+      ${card('Least cash to close','Smallest gap between price and balance, in dollars.',byCash,extra.cash)}
+      ${card('Most interest saved','Interest saved over the first 5 years vs a new loan.',by5,extra.five)}
+      ${card('Best for investors','No rental restriction on file. Cash flow where the MLS has the income, otherwise the lowest payment per sq ft.',byInv.map(i=>i.h),extra.inv)}
+      ${card('Open to non-VA buyers','VA loans any buyer can assume, lowest rate first.',byNonVa,extra.nonva)}
+      ${card('Longest at the low rate','Most years left on a rate below today\u2019s.',byTerm,extra.term)}
+      ${card('New this week','On the market 7 days or less.',byNew,extra.fresh)}</div></section>`:'';}
   function assumableLoansView(){if(invLocked()||(isAdm()&&state.asPreview))return assumableTeaserView();
     const all=DataPorts.mode==='database'&&DataPorts.recordHomes?DataPorts.recordHomes([]).assumable:MockAPI.listings.filter(h=>h.assumable),key=state.asSort||'assumableRate',dir=state.asDir||1,prog=state.asProgram||'';
     const programs=[...new Set(all.map(h=>h.loanType||'Not set'))].sort();
@@ -4395,21 +4419,40 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   /* Drop-down filters (Dec 25, 2026): date columns get date ranges, columns with a short list of repeated values
      (status, type, yes/no…) get that list. Other columns keep the text box. */
   const TF_DATE=/^\d{4}-\d{2}-\d{2}/;
-  const tfKey=td=>{const el=td.firstElementChild;const t=(el&&!/^(INPUT|BUTTON|SELECT|IMG)$/.test(el.tagName)?el.innerText:td.innerText)||'';return t.replace(/\s+/g,' ').trim();};
+  const tfKey=td=>{const lead=td.firstChild;if(lead&&lead.nodeType===3&&lead.textContent.trim())return lead.textContent.replace(/\s+/g,' ').trim();const el=td.firstElementChild;const t=(el&&!/^(INPUT|BUTTON|SELECT|IMG)$/.test(el.tagName)?el.innerText:td.innerText)||'';return t.replace(/\s+/g,' ').trim();};
   const tfAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('en-CA');};
   function tfKind(table,ci){const n=table.tHead.rows[0].cells.length;const cells=[...table.tBodies[0].rows].filter(r=>r.cells.length===n&&!r.querySelector('.adm-empty')).map(r=>r.cells[ci]).filter(Boolean);
     if(cells.length<2)return null;const filled=cells.filter(c=>!tfIsBlank(c.innerText));
-    const dates=cells.filter(c=>TF_DATE.test(String(c.dataset.sort||''))).length;
-    if(dates&&dates>=filled.length*0.8)return {type:'date',blank:cells.length>dates};
+    const dates=cells.filter(c=>TF_DATE.test(String(c.dataset.sort||''))).length,sorted=cells.filter(c=>c.dataset.sort!=null&&c.dataset.sort!=='').length;
+    if(dates&&(dates>=filled.length*0.8||dates>=sorted*0.8)){const today=new Date().toLocaleDateString('en-CA');
+      return {type:'date',blank:cells.length>dates,future:cells.some(c=>String(c.dataset.sort||'').slice(0,10)>today)};}
+    /* Number columns with gaps (Turnkey rent, Dec 27, 2026): "Has an amount", "No amount" and a few ranges. */
+    const nums=cells.map(c=>c.dataset.sort!=null&&c.dataset.sort!==''&&!isNaN(Number(c.dataset.sort))?Number(c.dataset.sort):null);
+    const have=nums.filter(v=>v!=null);
+    if(have.length&&have.length<cells.length&&cells.every(c=>c.dataset.sort!=null)){const s=[...have].sort((a,b)=>a-b),q=p=>s[Math.min(s.length-1,Math.floor(s.length*p))];
+      const nice=v=>{const m=Math.pow(10,Math.max(0,Math.floor(Math.log10(Math.abs(v)||1))-1));return Math.round(v/m)*m;};
+      const cuts=[...new Set([q(.25),q(.5),q(.75)].map(nice))].filter(v=>v>s[0]&&v<=s[s.length-1]);
+      return {type:'num',cuts,money:cells.some(c=>/\$/.test(c.innerText))};}
     const vals=cells.map(tfKey),ne=vals.filter(v=>!tfIsBlank(v)),set=[...new Set(ne)];
     if(set.length&&set.length<=15&&set.length<ne.length&&set.every(v=>v.length<=40&&!/^[\s$\d,.%−–+-]+$/.test(v)))return {type:'pick',values:set.sort((a,b)=>a.localeCompare(b)),blank:ne.length<vals.length};
     return null;}
   function tfSelect(l,cur,k){const opt=(v,t)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`;
-    const list=k.type==='date'?[['@last7','Last 7 days'],['@last30','Last 30 days'],['@last90','Last 90 days'],['@thisyear','This year'],['@over90','More than 90 days ago']]:k.values.map(v=>['@is:'+v,v]);
-    if(k.blank)list.push(['blank','Blank']);if(cur&&!list.some(([v])=>v===cur))list.push([cur,cur.replace(/^@is:/,'')]);
+    const fmt=v=>k.money?usd(v):Number(v).toLocaleString('en-US');
+    const list=k.type==='num'?[['@has','Has an amount'],['@none','No amount'],...k.cuts.map((c,i)=>i===0?['@lt:'+c,'Under '+fmt(c)]:['@rng:'+k.cuts[i-1]+':'+c,fmt(k.cuts[i-1])+' – '+fmt(c)]),...(k.cuts.length?[['@ge:'+k.cuts[k.cuts.length-1],fmt(k.cuts[k.cuts.length-1])+' and up']]:[])]
+      :k.type==='date'?[['@has','Has a date'],...(k.future?[['@next30','Next 30 days'],['@next90','Next 90 days'],['@next180','Next 6 months'],['@later180','More than 6 months away'],['@past','Already passed']]:[]),['@last7','Last 7 days'],['@last30','Last 30 days'],['@last90','Last 90 days'],['@thisyear','This year'],['@over90','More than 90 days ago']]:k.values.map(v=>['@is:'+v,v]);
+    if(k.type==='date'&&k.future)list.splice(6,5);
+    if(k.blank)list.push(k.type==='date'?['@none','No date']:['blank','Blank']);if(cur&&!list.some(([v])=>v===cur))list.push([cur,cur.replace(/^@is:/,'')]);
     return `<select data-tf="${esc(l)}" aria-label="Filter ${esc(l)}" class="tf-pick">${opt('','Any')}${list.map(([v,t])=>opt(v,t)).join('')}</select>`;}
   function tfMatch(f,cell){f=String(f||'').trim();if(!f)return true;const text=cell.innerText.replace(/\s+/g,' ').trim();
     if(f.startsWith('@is:'))return tfKey(cell)===f.slice(4);
+    {const ds=String(cell.dataset.sort||''),isD=TF_DATE.test(ds),n=ds!==''&&!isNaN(Number(ds))?Number(ds):null;
+      if(f==='@has')return isD||n!=null;if(f==='@none')return !isD&&n==null;
+      let m=f.match(/^@(lt|ge):(-?[\d.]+)$/);if(m)return n!=null&&(m[1]==='lt'?n<+m[2]:n>=+m[2]);
+      m=f.match(/^@rng:(-?[\d.]+):(-?[\d.]+)$/);if(m)return n!=null&&n>=+m[1]&&n<+m[2];
+      const day=n2=>{const d=new Date();d.setDate(d.getDate()+n2);return d.toLocaleDateString('en-CA');},d10=ds.slice(0,10);
+      m=f.match(/^@next(\d+)$/);if(m)return isD&&d10>=day(0)&&d10<=day(+m[1]);
+      m=f.match(/^@later(\d+)$/);if(m)return isD&&d10>day(+m[1]);
+      if(f==='@past')return isD&&d10<day(0);}
     if(/^@(last\d+|over\d+|thisyear)$/.test(f)){const ds=String(cell.dataset.sort||'').slice(0,10);if(!TF_DATE.test(ds))return false;
       const m=f.match(/^@(last|over)(\d+)$/);if(m)return m[1]==='last'?ds>=tfAgo(+m[2]):ds<tfAgo(+m[2]);return ds>=new Date().getFullYear()+'-01-01';}
     if(TF_BLANK.test(f))return tfIsBlank(text);
