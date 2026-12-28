@@ -241,7 +241,7 @@ export function robotsTxt(url) {
 export function sitemapXml() {
   const u = (loc, pri) => `<url><loc>${esc(SITE.origin + loc)}</loc><lastmod>${SITE.updated}</lastmod><priority>${pri}</priority></url>`;
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-    + u('/', '1.0') + Object.entries(PAGES).map(([path, p]) => u(path, p.calc ? '0.6' : /assumable|homes-for-sale|new-construction/.test(path) ? '0.9' : '0.7')).join('')
+    + u('/', '1.0') + u('/rooms', '0.8') + Object.entries(PAGES).map(([path, p]) => u(path, p.calc ? '0.6' : /assumable|homes-for-sale|new-construction/.test(path) ? '0.9' : '0.7')).join('')
     + '</urlset>\n';
 }
 

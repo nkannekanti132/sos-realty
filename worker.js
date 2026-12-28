@@ -3,7 +3,8 @@
  * Serves the site through the ASSETS binding and stores our tables in D1.
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
-import { seoRoute, seoPaths } from './seo.js';
+import { seoRoute, seoPaths, isIndexable } from './seo.js';
+import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
   gmailConnectUrl, gmailCallback, backfillListingDates, listingHistory, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
@@ -111,6 +112,7 @@ const SCHEMA = [
   ...PAYMENTS_SCHEMA,
   ...LOAN_PAYMENTS_SCHEMA,
   ...RENTALS_SCHEMA,
+  ...ROOMS_SCHEMA,
   ...INVESTOR_SCHEMA
 ];
 
@@ -799,6 +801,7 @@ async function mutate(env, request, body) {
   if (action === 'user.delete') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     if (user.id === Number(payload.id)) return json({ ok: false, error: 'You cannot remove your own account.' }, 400);
+    await roomsForgetUser(env, Number(payload.id));
     await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(Number(payload.id)).run();
     await env.DB.prepare('DELETE FROM user_pages WHERE user_id = ?').bind(Number(payload.id)).run().catch(() => {});
     return json({ ok: true });
@@ -1030,7 +1033,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1119,6 +1122,8 @@ export default {
       const h = new Headers(r.headers); h.set('Cache-Control', 'private, no-store');
       return new Response(r.body, { status: r.status, headers: h });
     }
+    // Rooms & Roommates (rooms.js): its own page at /rooms.
+    if (url.pathname === '/rooms' || url.pathname === '/rooms/') { const r = roomsPage(url, isIndexable(url.hostname)); return brand ? brandResponse(r, brand) : r; }
     // SEO and AI search (Dec 27, 2026): robots.txt, sitemap.xml, llms.txt and the crawlable page addresses (seo.js).
     if (!url.pathname.startsWith('/api/') && request.method === 'GET') { const r = await seoRoute(env, request, url).catch(() => null); if (r) return brand ? brandResponse(r, brand) : r; }
     // Branding: replaced images and the configured names in pages, scripts and styles (brand.js).
@@ -1133,6 +1138,7 @@ export default {
         const headers = new Headers({ 'content-type': 'application/json; charset=utf-8', 'cache-control': body && body.cached ? 'public, max-age=60' : 'no-store' });
         return new Response(JSON.stringify(body), { status: 200, headers });
       }
+      if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return await roomsApi(env, request, url, await currentUser(env, request));
       if (url.pathname === '/api/session' && request.method === 'GET') {
         const user = await currentUser(env, request);
         const cookies = [...clientCookie];

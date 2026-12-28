@@ -774,6 +774,30 @@ flowchart LR
 
 ---
 
+## 14. Rooms & Roommates
+
+Sign in, open **/rooms**, then **Review**. New posts, changed posts and reports wait there. You also get an email (the address in Configuration → Website Messages) and a phone notification.
+
+```mermaid
+flowchart TD
+  A[Post or profile sent] --> B{Review}
+  B -->|Approve| C[Live, poster emailed]
+  B -->|Ask for a change| D[Poster emailed your reason]
+  C -->|Edited| B
+  C -->|60 days, not confirmed| E[Hidden until the poster confirms]
+  C -->|Take down| D
+  R[Report] --> S[Read it, take the post down, or block the person]
+```
+
+- **Check the wording** lists words that may describe a preferred tenant, contact details, short stays or scam wording. It is a prompt to look, not a legal decision.
+- **Approve** covers only the version you opened. If the poster changed it since, you are asked to reload.
+- **Block this person** hides their posts and stops their messages. Undo it under Blocked people.
+- You can read a conversation only after one of the two people reports it.
+- To add Rooms to the top menu: **Website menu** → add an item with an outside link to `https://cherishhomesrealty.com/rooms`.
+- Limits: Las Vegas Valley ZIP codes only, stays of 31 days or more, 10 homes per person, 12 rooms and 12 photos per home.
+- Photos are in the backup bucket under `room-photos/`. They are not part of the daily backup file.
+- Code: `rooms.js` (server), `rooms-ui.js` and `rooms.css` (page), `tests/rooms.test.mjs`.
+
 ## Keeping this guide current
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.

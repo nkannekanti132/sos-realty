@@ -59,13 +59,14 @@ export async function saveBackup(env, { kind = 'snapshots', label = 'Snapshot', 
   return { ok: true, key, rows, createdAt: b.createdAt };
 }
 
+/* Room photos (rooms.js) share this bucket. They are not backups: never listed here, so never cleared after 90 days. */
 export async function listBackups(env) {
   if (!env.BACKUPS) return [];
   const items = [];
   let cursor;
   do {
     const page = await env.BACKUPS.list({ cursor, include: ['customMetadata'] });
-    items.push(...page.objects.map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString(), label: (o.customMetadata || {}).label || '', by: (o.customMetadata || {}).by || '', rows: +((o.customMetadata || {}).rows || 0) })));
+    items.push(...page.objects.filter(o => !o.key.startsWith('room-photos/')).map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString(), label: (o.customMetadata || {}).label || '', by: (o.customMetadata || {}).by || '', rows: +((o.customMetadata || {}).rows || 0) })));
     cursor = page.truncated ? page.cursor : null;
   } while (cursor);
   return items.sort((a, b) => b.uploaded.localeCompare(a.uploaded));

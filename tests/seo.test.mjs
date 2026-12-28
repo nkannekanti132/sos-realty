@@ -19,7 +19,7 @@ x = await get('https://cherishhomesrealty.com/Buydown-Calculator/'); assert.equa
 assert.equal(await seoPage(env, new Request('https://cherishhomesrealty.com/nope'), new URL('https://cherishhomesrealty.com/nope')), null);
 assert.equal(robotsTxt(new URL('https://qa.cherishhomesrealty.com/robots.txt')), 'User-agent: *\nDisallow: /\n');
 assert.match(robotsTxt(new URL('https://cherishhomesrealty.com/robots.txt')), /User-agent: ClaudeBot\nAllow: \//);
-assert.equal((sitemapXml().match(/<url>/g) || []).length, Object.keys(PAGES).length + 1);
+assert.equal((sitemapXml().match(/<url>/g) || []).length, Object.keys(PAGES).length + 2);
 assert.match(llmsTxt(true), /What is an assumable mortgage\?/);
 for (const p of Object.keys(PAGES)) assert.ok(!p.slice(1).includes('/'), 'one-level address so relative asset paths work: ' + p);
 console.log('seo: all checks passed');
