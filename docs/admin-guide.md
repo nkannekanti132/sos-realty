@@ -798,6 +798,23 @@ flowchart TD
 - Photos are in the backup bucket under `room-photos/`. They are not part of the daily backup file.
 - Code: `rooms.js` (server), `rooms-ui.js` and `rooms.css` (page), `tests/rooms.test.mjs`.
 
+## 15. Pages that bring in search visitors
+
+```mermaid
+flowchart LR
+  A[Google or AI search] --> B[Tax cap checker, moving hub or homes by feature]
+  B --> C[Contact form] --> D[Lead in Contacts, and an email to you]
+  B --> E[Listing details page]
+```
+
+- Addresses: `/property-tax-cap`, `/moving-to-las-vegas`, `/homes` and `/homes/<feature>`. They are in the sitemap and `llms.txt`.
+- **Leads:** the lead's source is the page address, and the note says what the visitor worked out.
+- **Homes by feature** shows Active listings from the public (IDX) feed, with the listing brokerage. If the feed refuses a field, the page searches listing descriptions and says so.
+- **Every fall:** update the California tax figures (`CA` in `site-pages-ui.js`) from the Franchise Tax Board. Check the Assessor's tax cap page for changes too.
+- **Add a feature page:** add an entry to `FEATURES` in `site-pages.js`. Add one only if it has its own useful text, because thin copies hurt search ranking.
+- To add these to the top menu: **Website menu** → add an item with an outside link.
+- Code: `site-pages.js` (pages), `site-pages-ui.js` (tools), `featureCatalog` in `assumable-automation.js` (listings), `tests/site-pages.test.mjs`.
+
 ## Keeping this guide current
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.

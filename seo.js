@@ -6,6 +6,7 @@
    (GPTBot, ClaudeBot, PerplexityBot ...) can read it. A small script then opens the matching #studio route for people.
    Also: robots.txt, sitemap.xml and llms.txt. QA and workers.dev hosts are always "noindex".
    No MLS listing data and no assumable-loan data from the review tables is written here. */
+import { landingPaths, landingList } from './site-pages.js';
 
 export const SITE = {
   origin: 'https://cherishhomesrealty.com',
@@ -241,7 +242,7 @@ export function robotsTxt(url) {
 export function sitemapXml() {
   const u = (loc, pri) => `<url><loc>${esc(SITE.origin + loc)}</loc><lastmod>${SITE.updated}</lastmod><priority>${pri}</priority></url>`;
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-    + u('/', '1.0') + u('/rooms', '0.8') + Object.entries(PAGES).map(([path, p]) => u(path, p.calc ? '0.6' : /assumable|homes-for-sale|new-construction/.test(path) ? '0.9' : '0.7')).join('')
+    + u('/', '1.0') + u('/rooms', '0.8') + landingPaths().map(p => u(p, '0.8')).join('') + Object.entries(PAGES).map(([path, p]) => u(path, p.calc ? '0.6' : /assumable|homes-for-sale|new-construction/.test(path) ? '0.9' : '0.7')).join('')
     + '</urlset>\n';
 }
 
@@ -251,9 +252,11 @@ export function llmsTxt(full) {
   let t = `# ${SITE.name}: ${SITE.agent}, Las Vegas REALTOR\u00ae\n\n> ${SITE.agent} is a Nevada real estate agent (license ${SITE.license}) with ${SITE.brokerage} (brokerage license ${SITE.brokerLicense}), ${SITE.street}, ${SITE.city}, ${SITE.region} ${SITE.zip}. Phone ${SITE.phoneText}. The website lists every home for sale in the Las Vegas REALTORS\u00ae MLS and specializes in homes with assumable FHA and VA loans, new construction and investment properties in the Las Vegas Valley.\n\n`
     + `Areas served: ${SITE.areas.join(', ')}, Nevada.\n\nListing information comes from the Las Vegas REALTORS\u00ae MLS and is deemed reliable but not guaranteed. Calculator results are estimates, not loan offers. Equal Housing Opportunity.\n\n`;
   for (const [g, l] of Object.entries(groups)) t += `## ${g}\n\n` + l.map(([h, n]) => `- [${n}](${o}${h}): ${PAGES[h].desc}`).join('\n') + '\n\n';
+  t += '## Local guides and tools\n\n' + landingList().map(p => `- [${p.h1}](${o}${p.path}): ${p.desc}`).join('\n') + `\n- [Rooms for rent and roommates](${o}/rooms): Free room rentals and roommate search in the Las Vegas Valley.\n\n`;
   t += `## Contact\n\n- [Contact ${SITE.agent}](${o}/contact): call ${SITE.phoneText}\n- [Full text for AI assistants](${o}/llms-full.txt)\n`;
   if (full) {
     t += '\n---\n';
+    for (const p of landingList()) t += `\n## ${p.h1}\n\nURL: ${o}${p.path}\n\n${[p.desc, ...p.body].join('\n\n')}\n`;
     for (const [h, p] of Object.entries(PAGES)) {
       t += `\n## ${p.h1}\n\nURL: ${o}${h}\n\n${p.body.join('\n\n')}\n`;
       const faq = faqOf(p); if (faq.length) t += '\n' + faq.map(([q, a]) => `### ${q}\n\n${a}`).join('\n\n') + '\n';

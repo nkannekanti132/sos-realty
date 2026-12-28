@@ -4,6 +4,7 @@
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
 import { seoRoute, seoPaths, isIndexable } from './seo.js';
+import { sitePage, featureHomes } from './site-pages.js';
 import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
@@ -1124,6 +1125,8 @@ export default {
     }
     // Rooms & Roommates (rooms.js): its own page at /rooms.
     if (url.pathname === '/rooms' || url.pathname === '/rooms/') { const r = roomsPage(url, isIndexable(url.hostname)); return brand ? brandResponse(r, brand) : r; }
+    // Tax cap checker, moving hub and homes by feature (site-pages.js).
+    if (request.method === 'GET' && !url.pathname.startsWith('/api/')) { const r = sitePage(url, isIndexable(url.hostname)); if (r) return brand && r.status === 200 ? brandResponse(r, brand) : r; }
     // SEO and AI search (Dec 27, 2026): robots.txt, sitemap.xml, llms.txt and the crawlable page addresses (seo.js).
     if (!url.pathname.startsWith('/api/') && request.method === 'GET') { const r = await seoRoute(env, request, url).catch(() => null); if (r) return brand ? brandResponse(r, brand) : r; }
     // Branding: replaced images and the configured names in pages, scripts and styles (brand.js).
@@ -1139,6 +1142,7 @@ export default {
         return new Response(JSON.stringify(body), { status: 200, headers });
       }
       if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return await roomsApi(env, request, url, await currentUser(env, request));
+      if (url.pathname.startsWith('/api/homes/') && request.method === 'GET') return await featureHomes(env, url);
       if (url.pathname === '/api/session' && request.method === 'GET') {
         const user = await currentUser(env, request);
         const cookies = [...clientCookie];

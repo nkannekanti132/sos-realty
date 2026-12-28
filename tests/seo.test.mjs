@@ -7,6 +7,7 @@ globalThis.HTMLRewriter = class { constructor() { this.h = []; } on(s, h) { this
       append: x => { const tag = s === 'head' ? '</head>' : '</body>'; html = html.replace(tag, x + tag); } });
     return html; })();
     return new Response(new ReadableStream({ async start(c) { c.enqueue(new TextEncoder().encode(await p)); c.close(); } }), { headers: res.headers }); } };
+const { landingPaths } = await import('../site-pages.js');
 const { seoPage, robotsTxt, sitemapXml, llmsTxt, PAGES } = await import('../seo.js');
 const env = { ASSETS: { fetch: async () => new Response('<html><head><meta content="old" name="description"/><title>Old</title></head><body></body></html>', { headers: { 'Content-Type': 'text/html' } }) } };
 const get = async u => { const r = await seoPage(env, new Request(u), new URL(u)); return r && { r, t: r.status === 200 ? await r.text() : '' }; };
@@ -19,7 +20,7 @@ x = await get('https://cherishhomesrealty.com/Buydown-Calculator/'); assert.equa
 assert.equal(await seoPage(env, new Request('https://cherishhomesrealty.com/nope'), new URL('https://cherishhomesrealty.com/nope')), null);
 assert.equal(robotsTxt(new URL('https://qa.cherishhomesrealty.com/robots.txt')), 'User-agent: *\nDisallow: /\n');
 assert.match(robotsTxt(new URL('https://cherishhomesrealty.com/robots.txt')), /User-agent: ClaudeBot\nAllow: \//);
-assert.equal((sitemapXml().match(/<url>/g) || []).length, Object.keys(PAGES).length + 2);
+assert.equal((sitemapXml().match(/<url>/g) || []).length, Object.keys(PAGES).length + 2 + landingPaths().length);
 assert.match(llmsTxt(true), /What is an assumable mortgage\?/);
 for (const p of Object.keys(PAGES)) assert.ok(!p.slice(1).includes('/'), 'one-level address so relative asset paths work: ' + p);
 console.log('seo: all checks passed');

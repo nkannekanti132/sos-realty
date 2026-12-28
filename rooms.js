@@ -521,7 +521,7 @@ export function roomsPage(url, indexable) {
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:image" content="/assets/app/icon-512.png">
 <link rel="icon" href="/favicon.ico?v=1"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
-<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"><link href="/rooms.css?v=1" rel="stylesheet"></head>
+<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"><link href="/rooms.css?v=2" rel="stylesheet"></head>
 <body><header class="rm-top"><a class="rm-brand" href="/"><img src="/assets/sos-logo-white.webp" alt="SOS Realty Group" width="52" height="44"><span>Janardhan Vangala<small>SOS Realty Group LLC</small></span></a><nav id="rmNav" aria-label="Rooms menu"></nav></header>
 <main id="rm"><h1>Rooms for rent and roommates in the Las Vegas Valley</h1><p>${esc(desc)}</p><noscript>Turn on JavaScript to search rooms.</noscript></main>
 <footer class="rm-foot"><p><b>Stay safe.</b> See the home and sign a written agreement before you pay anything. We never collect rent or deposits.</p>

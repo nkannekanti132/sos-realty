@@ -2156,3 +2156,36 @@ export async function reviewArchive(env) {
   const rows = (await env.DB.prepare("SELECT * FROM assumable_review WHERE review_status IN ('Rejected', 'Off market') ORDER BY first_detected_at DESC").all()).results || [];
   return rows.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
 }
+
+/* Homes by feature (/homes/…, site-pages.js): the live home search plus one extra condition. clauses: ways to ask the feed for
+   the same thing, best first; if it refuses a field (400) the next one is tried, and the one that worked is remembered. */
+const featureCache = new Map(), featurePlan = new Map();
+export function clearFeatureCache() { featureCache.clear(); featurePlan.clear(); }
+export async function featureCatalog(env, id, clauses, params) {
+  if (!feedConfigured(env)) return { live: false, properties: [] };
+  const key = id + '?' + params.toString(), hit = featureCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return { live: false, properties: [] };
+  const top = 24, skip = Math.min(5000, Math.max(0, Math.floor(Number(params.get('skip')) || 0)));
+  const expand = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
+  for (let i = featurePlan.get(id) || 0; i < clauses.length; i++) {
+    const filter = catalogFilter(params) + (clauses[i].filter ? ' and ' + clauses[i].filter : '');
+    const res = await fetch(TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(catalogOrder(params.get('sort'), 'Active'))
+      + '&$top=' + top + (skip ? '&$skip=' + skip : '') + '&$count=true&$expand=' + encodeURIComponent(expand), { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (res.status === 400) continue;
+    if (!res.ok) return { live: false, properties: [] };
+    featurePlan.set(id, i);
+    const data = await res.json();
+    const properties = (data.value || []).map(row => {
+      const { property: p, media } = publicProperty(row);
+      return { id: p.ListingId, address: p.UnparsedAddress, city: p.City, price: p.ListPrice, beds: p.BedroomsTotal, baths: p.BathroomsTotalInteger, sqft: p.LivingArea, lot: p.LotSizeAcres, year: p.YearBuilt,
+        type: p.PropertySubType, status: p.StandardStatus, hoa: p.AssociationFee, days: p.DaysOnMarket, photo: media[0] ? media[0].MediaURL : '', office: row.ListOfficeName || '' };
+    });
+    const value = { live: true, matchedBy: clauses[i].by, total: Number(data['@odata.count']) || properties.length, skip, top, properties };
+    featureCache.set(key, { until: Date.now() + 10 * 60000, value });
+    if (featureCache.size > 150) featureCache.delete(featureCache.keys().next().value);
+    return value;
+  }
+  return { live: false, properties: [] };
+}

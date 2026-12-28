@@ -352,3 +352,21 @@ flowchart LR
 - **My posts:** edit, pause or delete a post, or mark a room rented. An edited post is reviewed again. A post is hidden after 60 days until you choose **Still available**.
 
 We only introduce people. We never collect rent or deposits. See the home and sign an agreement before you pay anything.
+
+## 12. Local guides and tools
+
+```mermaid
+flowchart LR
+  A[Property tax cap checker] --> D[Your answer, and who to call]
+  B[Moving to Las Vegas] --> E[Tax savings, areas that fit, checklist]
+  C[Homes by feature] --> F[Homes for sale now]
+  D --> G[Ask Janardhan]
+  E --> G
+  F --> G
+```
+
+- **Property tax cap checker** (`/property-tax-cap`): answer a few questions to see if your home should have the 3% cap, and how to correct it. Add your last two tax bills to see the difference.
+- **Moving to Las Vegas** (`/moving-to-las-vegas`): compare California and Nevada income tax, match areas to your commute and interests, and tick off a new-resident checklist. Your ticks stay in your browser.
+- **Homes by feature** (`/homes`): RV garage or parking, casita, pool, single-story, 55+, no HOA, and near Nellis AFB. Each page says how homes were found. Searches that read the listing description can miss homes or include a near match, so confirm the feature before you tour.
+
+Results are estimates and general information, not tax or legal advice.
