@@ -774,8 +774,150 @@ flowchart LR
 
 ---
 
+## 14. Rooms & Roommates
+
+Sign in, open **/rooms**, then **Review**. New posts, changed posts and reports wait there. You also get an email (the address in Configuration → Website Messages) and a phone notification.
+
+```mermaid
+flowchart TD
+  A[Post or profile sent] --> B{Review}
+  B -->|Approve| C[Live, poster emailed]
+  B -->|Ask for a change| D[Poster emailed your reason]
+  C -->|Edited| B
+  C -->|60 days, not confirmed| E[Hidden until the poster confirms]
+  C -->|Take down| D
+  R[Report] --> S[Read it, take the post down, or block the person]
+```
+
+- **Check the wording** lists words that may describe a preferred tenant, contact details, short stays or scam wording. It is a prompt to look, not a legal decision.
+- **Approve** covers only the version you opened. If the poster changed it since, you are asked to reload.
+- **Block this person** hides their posts and stops their messages. Undo it under Blocked people.
+- You can read a conversation only after one of the two people reports it.
+- To add Rooms to the top menu: **Website menu** → add an item with an outside link to `https://cherishhomesrealty.com/rooms`.
+- Limits: Las Vegas Valley ZIP codes only, stays of 31 days or more, 10 homes per person, 12 rooms and 12 photos per home.
+- Photos are in the backup bucket under `room-photos/`. They are not part of the daily backup file.
+- Code: `rooms.js` (server), `rooms-ui.js` and `rooms.css` (page), `tests/rooms.test.mjs`.
+
+## 15. Pages that bring in search visitors
+
+```mermaid
+flowchart LR
+  A[Google or AI search] --> B[Tax cap checker, moving hub or homes by feature]
+  B --> C[Contact form] --> D[Lead in Contacts, and an email to you]
+  B --> E[Listing details page]
+```
+
+- Addresses: `/property-tax-cap`, `/moving-to-las-vegas`, `/homes` and `/homes/<feature>`. They are in the sitemap and `llms.txt`.
+- **Leads:** the lead's source is the page address, and the note says what the visitor worked out.
+- **Homes by feature** shows Active listings from the public (IDX) feed, with the listing brokerage. If the feed refuses a field, the page searches listing descriptions and says so.
+- **Every fall:** update the California tax figures (`CA` in `site-pages-ui.js`) from the Franchise Tax Board. Check the Assessor's tax cap page for changes too.
+- **Add a feature page:** add an entry to `FEATURES` in `site-pages.js`. Add one only if it has its own useful text, because thin copies hurt search ranking.
+- To add these to the top menu: **Website menu** → add an item with an outside link.
+- Code: `site-pages.js` (pages), `site-pages-ui.js` (tools), `featureCatalog` in `assumable-automation.js` (listings), `tests/site-pages.test.mjs`.
+
 ## Keeping this guide current
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
 *Last updated: December 25, 2026 (Multi-Family Homes page).*
+
+### Showing instructions and mortgage records (admins only)
+
+On a home's details page, signed in as an admin, three cards come from the listing's **VOW** record (the same lookup as Agent remarks, cached 10 minutes):
+
+- **Showing instructions:** every showing field the MLS sends for the listing: directions, occupancy, resident or showing contact phone (tap to call), lockbox location and type, showing requirements and additional notes. The fields are found by name, so new showing fields the MLS adds appear automatically.
+- **Agent remarks:** as before.
+- **Mortgage records:** any mortgage, lender, deed or recording fields in the VOW record. Matrix's **Mortgage history** comes from **Realist® tax data**, a separate CoreLogic product, so this card usually says the feed has none. If you get a Realist / public-records API from CoreLogic, it can be added here.
+
+Visitors and buyers never see these cards; the server refuses the lookup for anyone but an admin.
+
+### SEO and AI search (Dec 27, 2026)
+
+The app's pages are "#" addresses, which search engines and AI assistants treat as one page. Each public page now also has a real address (for example `/assumable-homes`, `/buydown-calculator`, `/homes-for-sale`). The Worker (`seo.js`) serves the site with that page's title, description, canonical link, share tags, structured data (Schema.org RealEstateAgent, Person, WebPage / WebApplication, BreadcrumbList and FAQPage) and the page's text and FAQ written into the HTML, then opens the matching page of the app for people.
+
+| Address | What it is |
+|---|---|
+| `/robots.txt` | Lets search engines and AI crawlers (GPTBot, ClaudeBot, PerplexityBot, Google-Extended and others) read the public pages; keeps `/api/`, newsletter links and the admin app out |
+| `/sitemap.xml` | Every public address |
+| `/llms.txt`, `/llms-full.txt` | A plain-text summary of the business and pages for AI assistants |
+
+QA (`qa.cherishhomesrealty.com`) and workers.dev addresses always answer **noindex** and robots.txt blocks everything there, so test data never shows up in search.
+
+To add or change an SEO page, edit `PAGES` in `seo.js` (address, app route, title, description, text, FAQ), then add the address to `run_worker_first` in `wrangler.jsonc`. No MLS listing or assumable-loan data is written into these pages.
+
+After the first production deploy: add the site to **Google Search Console** and **Bing Webmaster Tools**, submit `https://cherishhomesrealty.com/sitemap.xml`, and keep the **Google Business Profile** name, address and phone exactly as on the site.
+
+```mermaid
+flowchart LR
+  C[Crawler or person opens /buydown-calculator] --> W[Worker seo.js]
+  W --> H[index.html + page title, description, canonical, JSON-LD, page text and FAQ]
+  H --> P{Runs JavaScript?}
+  P -- No: AI crawler --> R[Reads the text and FAQ in the HTML]
+  P -- Yes: person or Googlebot --> A[App opens #studio/buydown-calculator]
+```
+
+### ARM Records (Data menu, admins only)
+
+Adjustable-rate loan terms from recorded documents. In Nevada the **promissory note is not recorded**; the **Deed of Trust** is, and for an adjustable-rate loan it carries an **Adjustable Rate Rider** with the initial rate, index (for example 30-day Average SOFR), margin, first change date, how often the rate adjusts, and the first, periodic and lifetime caps.
+
+The Clark County Recorder's website shows only a summary of recorded documents (no images), so:
+
+1. Find the Deed of Trust in the Recorder's online records (by name, parcel or instrument number) and buy the copy.
+2. In **Data → ARM Records**, click **Upload document** and choose the PDF, or photos / screenshots of the pages (a scanned PDF with no text can't be read; use page photos instead).
+3. Workers AI reads the terms. Check every field against the document, fix anything wrong, and **Save**. Or use **Add by hand**.
+
+Rows whose first rate change is within 12 months are highlighted: those owners may want to refinance. The uploaded file is kept in R2 (**File** opens it); **Delete** removes the row and the file.
+
+**Weekly automatic pull:** not possible from the free website. Options: the Recorder's bulk subscriptions (official record images and index data, each a few hundred dollars a month, delivered by FTP), or a property-data vendor's mortgage records. Either can add rows to this same table (source "bulk").
+
+```mermaid
+flowchart LR
+  R[Clark County Recorder: buy Deed of Trust + ARM rider copy] --> U[ARM Records: Upload document]
+  U --> M[Workers AI: document to text]
+  M --> X[AI reads rate, index, margin, change date, caps]
+  X --> C[Admin checks and saves]
+  C --> T[ARM Records table; changes within 12 months highlighted]
+  B[Later: bulk feed or data vendor, weekly] -.-> T
+```
+
+### Branding (Settings menu, admins only)
+
+**Admin → Branding** sets the site up for any agent without code changes:
+
+- **Text:** agent name, first name, title, license, phone; own company / team name; brokerage legal name, short name, license, street and city line; tagline; website domain. Leave a box empty to keep the current text. A new phone number replaces every format of the old one, including call links.
+- **Colors:** the main (navy) and accent (gold) colors.
+- **Other text to replace:** one `old text => new text` per line, for anything else (for example a market name).
+- **Images:** hero image, light and color brokerage logos, **own company logo** (added next to the brokerage logo in the header and footer), agent portrait, site icon, the area photos, the sample home photos and the background pattern. Each upload is served at the original image's address, so every page uses it; **Use original** puts the original back.
+
+The site's files keep the original branding. The Worker (`brand.js`) swaps in the saved values as it serves every page, script, stylesheet, SEO file (robots.txt, sitemap, llms.txt, structured data) and the emails sent through the email binding and Resend. Changes show within about a minute. Settings are in D1 (`brand_settings`); images in R2 under `brand/`.
+
+Not covered by Branding (set these separately for a new agent): the MLS feed and market (Trestle keys, cities, map area), Cloudflare secrets (email sender, Twilio, Google sign-in), the Gmail connection for alerts, the newsletter sender (Newsletter settings), Featured listings agent name / MLS ID (Configurations), and the legal pages' wording beyond the names.
+
+```mermaid
+flowchart LR
+  A[Admin → Branding: names, phone, colors, images] --> D[(D1 brand_settings + R2 brand/)]
+  V[Visitor or crawler requests a page, script, style or image] --> W[Worker brand.js]
+  D --> W
+  W -->|text files| T[Defaults swapped for the saved values]
+  W -->|replaced image| I[Uploaded file at the original address]
+  W -->|emails| E[Subject, body and sender name branded]
+```
+
+
+### Tools, accounts and costs
+
+A separate admins-only guide lists every tool and account the site uses (GitHub, Cloudflare, D1, R2, Trestle, Google, Twilio, Resend and more), the secrets and where they're set, how changes are deployed, the backups, and the monthly costs: open `/docs/tools-guide.md` on the site while signed in as an admin.
+
+### UI standard (buttons, menus, scroll bars)
+
+Every screen uses the same controls (`ui.css`, loaded last):
+
+| Control | Look | Used for |
+|---|---|---|
+| **Primary button** | Navy, white text | The main action of a page or form: **+ Add …**, **Save**, **Upload document**. One per toolbar or form. |
+| **Secondary button** | White, thin border, gold on hover | Other actions: Export, Filter, Edit, Cancel-like actions |
+| **Danger** | Red text and border (red fill when primary) | Delete, Remove |
+| **Text link** | Gold text, underline on hover | Small actions inside a table row or a sentence |
+| **Expand all / Collapse all** | Two secondary buttons, always in that order, at the right end of the toolbar | Tasks (Group view), Configurations, Dropdowns |
+
+All buttons are the same height (36 px; 42 px on phones and tablets), the same corner radius, and show the same gold focus ring for keyboard users; disabled buttons are faded. Text boxes and drop-downs in the admin are the same height with the same gold focus ring. The admin side menu has one hover and one selected style. Scroll bars inside tables, menus and pop-ups are thin and grey; the page's own scroll bar is unchanged. Sideways filter bars show a thin scroll bar when you use a mouse.

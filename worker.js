@@ -3,6 +3,9 @@
  * Serves the site through the ASSETS binding and stores our tables in D1.
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
+import { seoRoute, seoPaths, isIndexable } from './seo.js';
+import { sitePage, featureHomes } from './site-pages.js';
+import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
   gmailConnectUrl, gmailCallback, backfillListingDates, listingHistory, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
@@ -26,6 +29,8 @@ import { LOAN_PAYMENTS_SCHEMA, LOAN_PAYMENTS_RESET_TABLES, loanPaymentsState, lo
 import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction } from './payments.js';
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
+import { loadBrand, brandAsset, brandResponse, brandEmailBinding, brandAction } from './brand.js';
+import { armAction, armMigrate, ARM_RESET_TABLES } from './arm-records.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
 import { QMI_SCHEMA, QMI_RESET_TABLES, qmiAction, runQmiTick } from './quick-moveins.js';
@@ -108,6 +113,7 @@ const SCHEMA = [
   ...PAYMENTS_SCHEMA,
   ...LOAN_PAYMENTS_SCHEMA,
   ...RENTALS_SCHEMA,
+  ...ROOMS_SCHEMA,
   ...INVESTOR_SCHEMA
 ];
 
@@ -229,6 +235,7 @@ async function migrate(env) {
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await lostLoansMigrate(env);
+  await armMigrate(env);
   await closedMigrate(env);
   await recordIdsMigrate(env);
   await authMigrate(env);
@@ -622,6 +629,12 @@ async function mutate(env, request, body) {
   if (loanResult) return loanResult;
   const lostResult = await lostLoansAction(env, { user, client, admin }, action, payload);
   if (lostResult) return lostResult;
+  // ARM records (Admin → Data → ARM Records), admins only.
+  const armResult = await armAction(env, { user, client, admin }, action, payload);
+  if (armResult) return armResult;
+  // Branding (Admin → Branding), admins only.
+  const brandResult = await brandAction(env, { user, client, admin }, action, payload);
+  if (brandResult) return brandResult;
   const refiResult = await refiAction(env, { user, client, admin }, action, payload);
   if (refiResult) return refiResult;
   // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).
@@ -789,6 +802,7 @@ async function mutate(env, request, body) {
   if (action === 'user.delete') {
     if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
     if (user.id === Number(payload.id)) return json({ ok: false, error: 'You cannot remove your own account.' }, 400);
+    await roomsForgetUser(env, Number(payload.id));
     await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(Number(payload.id)).run();
     await env.DB.prepare('DELETE FROM user_pages WHERE user_id = ?').bind(Number(payload.id)).run().catch(() => {});
     return json({ ok: true });
@@ -1020,7 +1034,7 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1052,11 +1066,19 @@ async function gmailRoute(env, request, url) {
   }
 }
 
+/* Branding (brand.js): emails sent through the email binding or Resend carry the configured names. */
+async function withBrand(env) {
+  const brand = await loadBrand(env).catch(() => null);
+  if (brand && brand.changed) { env.EMAIL = brandEmailBinding(env.EMAIL, brand); env.__brandJson = s => brand.json(s); }
+  env.__brand = brand;
+  return brand;
+}
 export default {
   async scheduled(event, rawEnv, ctx) {
     const env = withSecrets(rawEnv);
     ctx.waitUntil((async () => {
       await ensure(env);
+      await withBrand(env);
       // Every 15 minutes: phone notifications only (showing reminders, the 7 AM task summary).
       if (event.cron === '*/15 * * * *') {
         await runPushSchedule(env).catch(e => console.log('push schedule', e && e.message));
@@ -1076,6 +1098,7 @@ export default {
   async fetch(request, rawEnv) {
     const env = withSecrets(rawEnv);
     const url = new URL(request.url);
+    const brand = await withBrand(env);
     // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
     // Newsletter confirm / unsubscribe / change pages (links in the emails).
     if (url.pathname.startsWith('/nl/')) { await env.DB.batch(NEWSLETTER_SCHEMA.map(q => env.DB.prepare(q))).catch(() => {}); const r = await newsletterRoute(env, request, url); if (r) return r; }
@@ -1092,7 +1115,7 @@ export default {
       }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' } });
     }
     // The admin guide is for signed-in admins only (Help → Admin guide). Everything else outside /api/ is a plain file.
-    if (url.pathname === '/docs/admin-guide.md') {
+    if (url.pathname === '/docs/admin-guide.md' || url.pathname === '/docs/tools-guide.md') {
       await ensure(env);
       const user = await currentUser(env, request).catch(() => null);
       if (!user || user.role !== 'admin') return new Response('Admins only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -1100,6 +1123,14 @@ export default {
       const h = new Headers(r.headers); h.set('Cache-Control', 'private, no-store');
       return new Response(r.body, { status: r.status, headers: h });
     }
+    // Rooms & Roommates (rooms.js): its own page at /rooms.
+    if (url.pathname === '/rooms' || url.pathname === '/rooms/') { const r = roomsPage(url, isIndexable(url.hostname)); return brand ? brandResponse(r, brand) : r; }
+    // Tax cap checker, moving hub and homes by feature (site-pages.js).
+    if (request.method === 'GET' && !url.pathname.startsWith('/api/')) { const r = sitePage(url, isIndexable(url.hostname)); if (r) return brand && r.status === 200 ? brandResponse(r, brand) : r; }
+    // SEO and AI search (Dec 27, 2026): robots.txt, sitemap.xml, llms.txt and the crawlable page addresses (seo.js).
+    if (!url.pathname.startsWith('/api/') && request.method === 'GET') { const r = await seoRoute(env, request, url).catch(() => null); if (r) return brand ? brandResponse(r, brand) : r; }
+    // Branding: replaced images and the configured names in pages, scripts and styles (brand.js).
+    if (!url.pathname.startsWith('/api/') && brand) { const r = await brandAsset(env, request, url, brand).catch(e => { console.log('brand asset', e && e.message); return null; }); if (r) return r; }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       await ensure(env);
@@ -1110,6 +1141,8 @@ export default {
         const headers = new Headers({ 'content-type': 'application/json; charset=utf-8', 'cache-control': body && body.cached ? 'public, max-age=60' : 'no-store' });
         return new Response(JSON.stringify(body), { status: 200, headers });
       }
+      if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return await roomsApi(env, request, url, await currentUser(env, request));
+      if (url.pathname.startsWith('/api/homes/') && request.method === 'GET') return await featureHomes(env, url);
       if (url.pathname === '/api/session' && request.method === 'GET') {
         const user = await currentUser(env, request);
         const cookies = [...clientCookie];

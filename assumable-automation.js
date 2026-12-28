@@ -1235,6 +1235,36 @@ export function scanConfigured(env) { const c = scanCreds(env); return hasPair(c
 /** Admin → a home's details page: the listing's agent remarks (PrivateRemarks), read from the VOW feed for one
  *  listing. Agent-only: called only for admins and never sent to visitors or buyers. Dec 24, 2026. */
 const agentRemarksCache = new Map();
+/* Showing instructions (Dec 27, 2026): the VOW record's showing fields (directions, occupancy, lockbox, resident or
+   showing contact, showing requirements), as [label, value] pairs. Agent-only, like PrivateRemarks. */
+const SHOWING_ORDER = ['Directions', 'ShowingInstructions', 'ShowingRequirements', 'Occupan', 'Resident', 'LockBox', 'Lockbox', 'ShowingContact', 'Show', 'Appointment', 'Gate', 'Alarm', 'Pets'];
+/* Mortgage / public-record fields (Dec 27, 2026), if the VOW record carries any (Realist tax data is usually a separate
+   CoreLogic product, so this is often empty). Agent-only. */
+export function recordFields(row) {
+  const want = /(Mortgage|Lender|Lien|Loan(?!Term)|Deed|Recording|Borrower|Grantee|Grantor|LastSale|PriorSale|TaxSale|Assessed|Encumbrance|Owner(Name|Occupied))/i;
+  const skip = /(Timestamp|Key$|Url|ListAgent|BuyerAgent|CoListAgent)/i, out = [];
+  for (const [k, v] of Object.entries(row || {})) {
+    if (!want.test(k) || skip.test(k)) continue;
+    const val = Array.isArray(v) ? v.filter(x => x != null && String(x).trim()).join(', ') : v == null ? '' : String(v).trim();
+    if (val) out.push([words(k.replace(/^[A-Z]{2,8}_/, '')), val.slice(0, 500)]);
+  }
+  return out;
+}
+export function showingFields(row) {
+  const want = /^(Directions|Showing|Show[A-Z_]|Lock ?Box|LockBox|Lockbox|Occupan|Resident|Appointment|GateCode|Alarm|AccessCode|Pets?Showing|Tenant)/i;
+  const skip = /(Timestamp|Date$|Key$|MlsId$|Email$|Url|YN$|Count$|Days$)/i, seen = new Set(), out = [];
+  for (const [k, v] of Object.entries(row || {})) {
+    const base = k.replace(/^[A-Z]{2,8}_/, '');
+    if (!want.test(base) || skip.test(base)) continue;
+    const val = Array.isArray(v) ? v.filter(x => x != null && String(x).trim()).join(', ') : v == null ? '' : String(v).trim();
+    if (!val) continue;
+    const label = words(base).replace(/Lock Box/i, 'Lockbox').replace(/\bYN\b/, '').trim(), sig = label.toLowerCase() + '|' + val.toLowerCase();
+    if (seen.has(sig)) continue; seen.add(sig);
+    out.push({ field: k, label, value: val.slice(0, 2000) });
+  }
+  const rank = f => { const i = SHOWING_ORDER.findIndex(o => f.field.replace(/^[A-Z]{2,8}_/, '').startsWith(o)); return i < 0 ? 99 : i; };
+  return out.sort((a, b) => rank(a) - rank(b)).map(f => [f.label, f.value]);
+}
 export async function agentRemarks(env, key, mls) {
   const c = scanCreds(env);
   if (c.source !== 'vow' || !hasPair(c.clientId, c.clientSecret)) return { ok: false, reason: 'no-vow', error: 'Agent remarks need the VOW feed key (TRESTLE_VOW_CLIENT_ID and TRESTLE_VOW_CLIENT_SECRET).' };
@@ -1245,10 +1275,12 @@ export async function agentRemarks(env, key, mls) {
   const access = await trestleAccessToken(c.clientId, c.clientSecret);
   if (!access) return { ok: false, error: 'Could not sign in to the MLS feed.' };
   const filter = k ? "ListingKey eq '" + k.replace(/'/g, "''") + "'" : "ListingId eq '" + n + "'";
-  const res = await fetch(TRESTLE_PROPERTY + '?$select=ListingKey,ListingId,PrivateRemarks,ModificationTimestamp&$top=1&$filter=' + encodeURIComponent(filter), { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+  // No $select (Dec 27, 2026): the whole record, so every showing field the MLS sends is found by name. Naming a field
+  // the feed doesn't have would make Trestle refuse the request.
+  const res = await fetch(TRESTLE_PROPERTY + '?$top=1&$filter=' + encodeURIComponent(filter), { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
   if (!res.ok) return { ok: false, error: 'The MLS feed answered ' + res.status + '.' };
   const row = ((await res.json()).value || [])[0];
-  const value = row ? { ok: true, found: true, listingKey: row.ListingKey, mls: row.ListingId || '', remarks: String(row.PrivateRemarks || '').trim(), updatedAt: row.ModificationTimestamp || '' } : { ok: true, found: false };
+  const value = row ? { ok: true, found: true, listingKey: row.ListingKey, mls: row.ListingId || '', remarks: String(row.PrivateRemarks || '').trim(), updatedAt: row.ModificationTimestamp || '', showing: showingFields(row), mortgage: recordFields(row), fieldCount: Object.keys(row).length } : { ok: true, found: false };
   agentRemarksCache.set(id, { until: Date.now() + 10 * 60000, value });
   if (agentRemarksCache.size > 200) agentRemarksCache.delete(agentRemarksCache.keys().next().value);
   return value;
@@ -2123,4 +2155,37 @@ export const REVIEW_ARCHIVE = new Set(['Rejected', 'Off market']);
 export async function reviewArchive(env) {
   const rows = (await env.DB.prepare("SELECT * FROM assumable_review WHERE review_status IN ('Rejected', 'Off market') ORDER BY first_detected_at DESC").all()).results || [];
   return rows.map(r => ({ ...r, verified: !!r.verified, keyword_removed: !!r.keyword_removed }));
+}
+
+/* Homes by feature (/homes/…, site-pages.js): the live home search plus one extra condition. clauses: ways to ask the feed for
+   the same thing, best first; if it refuses a field (400) the next one is tried, and the one that worked is remembered. */
+const featureCache = new Map(), featurePlan = new Map();
+export function clearFeatureCache() { featureCache.clear(); featurePlan.clear(); }
+export async function featureCatalog(env, id, clauses, params) {
+  if (!feedConfigured(env)) return { live: false, properties: [] };
+  const key = id + '?' + params.toString(), hit = featureCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const access = await trestleAccessToken(env.TRESTLE_CLIENT_ID, env.TRESTLE_CLIENT_SECRET);
+  if (!access) return { live: false, properties: [] };
+  const top = 24, skip = Math.min(5000, Math.max(0, Math.floor(Number(params.get('skip')) || 0)));
+  const expand = 'Media($select=MediaURL,Order,ImageOf;$orderby=Order asc;$top=8)';
+  for (let i = featurePlan.get(id) || 0; i < clauses.length; i++) {
+    const filter = catalogFilter(params) + (clauses[i].filter ? ' and ' + clauses[i].filter : '');
+    const res = await fetch(TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(PUBLIC_FIELDS) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(catalogOrder(params.get('sort'), 'Active'))
+      + '&$top=' + top + (skip ? '&$skip=' + skip : '') + '&$count=true&$expand=' + encodeURIComponent(expand), { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (res.status === 400) continue;
+    if (!res.ok) return { live: false, properties: [] };
+    featurePlan.set(id, i);
+    const data = await res.json();
+    const properties = (data.value || []).map(row => {
+      const { property: p, media } = publicProperty(row);
+      return { id: p.ListingId, address: p.UnparsedAddress, city: p.City, price: p.ListPrice, beds: p.BedroomsTotal, baths: p.BathroomsTotalInteger, sqft: p.LivingArea, lot: p.LotSizeAcres, year: p.YearBuilt,
+        type: p.PropertySubType, status: p.StandardStatus, hoa: p.AssociationFee, days: p.DaysOnMarket, photo: media[0] ? media[0].MediaURL : '', office: row.ListOfficeName || '' };
+    });
+    const value = { live: true, matchedBy: clauses[i].by, total: Number(data['@odata.count']) || properties.length, skip, top, properties };
+    featureCache.set(key, { until: Date.now() + 10 * 60000, value });
+    if (featureCache.size > 150) featureCache.delete(featureCache.keys().next().value);
+    return value;
+  }
+  return { live: false, properties: [] };
 }

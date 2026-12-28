@@ -328,6 +328,10 @@
     qmiAction(action,payload){if(!remote.on)return offline;return mutate('qmi.'+action,payload||{});},
     nlAction(action,payload){if(!remote.on)return offline;return mutate('nl.'+action,payload||{});},
     agentRemarks(payload){if(!remote.on)return offline;return mutate('listing.agentRemarks',payload||{});},
+    // ARM records (Dec 27, 2026): arm.list / arm.extract / arm.save / arm.delete / arm.file, admins only.
+    arm(action,payload){if(!remote.on)return offline;return mutate('arm.'+action,payload||{});},
+    // Branding (Dec 27, 2026): brand.get / brand.save / brand.upload / brand.reset, admins only.
+    brand(action,payload){if(!remote.on)return offline;return mutate('brand.'+action,payload||{});},
     listingHistory(payload){if(!remote.on)return offline;return mutate('listing.history',payload||{});},
     /* Page access for buyers (Admin → Users → Pages): a buyer's own pages, and an admin's view of every buyer's. */
     myPages(){return remote.on?remote.myPages||[]:[];},

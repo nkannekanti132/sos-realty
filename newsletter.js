@@ -58,7 +58,7 @@ export const resendReady = env => !!env.RESEND_API_KEY;
 
 /* ---------- Sending ---------- */
 async function resend(env, path, body) {
-  const res = await fetch('https://api.resend.com' + path, { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch('https://api.resend.com' + path, { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' }, body: env.__brandJson ? env.__brandJson(JSON.stringify(body)) : JSON.stringify(body) });
   const text = await res.text();
   let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
   if (!res.ok) throw new Error('Resend answered ' + res.status + ': ' + t((j && (j.message || j.error)) || text, 300));

@@ -331,3 +331,42 @@ Your information is used only to help you buy, sell or finance a home. See the *
 ---
 
 *This guide is updated as new features are added to the site.*
+
+## 11. Rooms and roommates
+
+Rent a room, rent out a room, or find a roommate in the Las Vegas Valley at **/rooms**. It is free. Use the same account as the rest of the site.
+
+```mermaid
+flowchart LR
+  A[Post a room or a roommate profile] --> B[We review it]
+  B -->|Approved| C[Live]
+  B -->|Needs a change| D[Email with the reason] --> A
+  C --> E[People message you on the site]
+  E --> F[Meet, see the home, sign your own agreement]
+```
+
+- **Find a room:** filter by city, area, rent, move-in date and bathroom, as a list or on a map. Map pins show the general area only.
+- **Post a room:** owners can post, and so can tenants whose lease or landlord allows it. Add each room with its own rent, deposit and date. Stays must be 31 days or more.
+- **Roommates:** create a profile to see how well each person fits you by area, budget, dates and habits. Only signed-in people see profiles.
+- **Messages:** your email, phone number and street address stay private unless you share them. You can report or block anyone.
+- **My posts:** edit, pause or delete a post, or mark a room rented. An edited post is reviewed again. A post is hidden after 60 days until you choose **Still available**.
+
+We only introduce people. We never collect rent or deposits. See the home and sign an agreement before you pay anything.
+
+## 12. Local guides and tools
+
+```mermaid
+flowchart LR
+  A[Property tax cap checker] --> D[Your answer, and who to call]
+  B[Moving to Las Vegas] --> E[Tax savings, areas that fit, checklist]
+  C[Homes by feature] --> F[Homes for sale now]
+  D --> G[Ask Janardhan]
+  E --> G
+  F --> G
+```
+
+- **Property tax cap checker** (`/property-tax-cap`): answer a few questions to see if your home should have the 3% cap, and how to correct it. Add your last two tax bills to see the difference.
+- **Moving to Las Vegas** (`/moving-to-las-vegas`): compare California and Nevada income tax, match areas to your commute and interests, and tick off a new-resident checklist. Your ticks stay in your browser.
+- **Homes by feature** (`/homes`): RV garage or parking, casita, pool, single-story, 55+, no HOA, and near Nellis AFB. Each page says how homes were found. Searches that read the listing description can miss homes or include a near match, so confirm the feature before you tour.
+
+Results are estimates and general information, not tax or legal advice.
