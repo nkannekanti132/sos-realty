@@ -13,6 +13,7 @@
  *    mail only. Confirmation emails may use Cloudflare Email Service when Resend is not set up.
  *  - Send to subscribers = No (the default) is test mode: editions go only to the test addresses, both versions.
  */
+import { labelMessage } from './email-label.js';
 import { readFlags, audit, catalogIndex, DEFAULT_AGREEMENT } from './assumable-automation.js';
 import { newsletterDeals, agreementVersion } from './investor.js';
 import { sendCloudflareOtpEmail } from './auth.js';
@@ -58,6 +59,7 @@ export const resendReady = env => !!env.RESEND_API_KEY;
 
 /* ---------- Sending ---------- */
 async function resend(env, path, body) {
+  body = Array.isArray(body) ? body.map(m => labelMessage(env, m)) : labelMessage(env, body);
   const res = await fetch('https://api.resend.com' + path, { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' }, body: env.__brandJson ? env.__brandJson(JSON.stringify(body)) : JSON.stringify(body) });
   const text = await res.text();
   let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }

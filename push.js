@@ -1,3 +1,4 @@
+import { labelTitle } from './email-label.js';
 /**
  * Phone notifications for admins (Dec 22, 2026), sent with the Web Push standard to the installed admin app.
  *
@@ -83,6 +84,7 @@ export async function encryptPayload(p256dh, authSecret, plaintext, testKeys) {
 
 /* Send one message to one phone. Gone subscriptions (404/410) are removed. */
 async function sendOne(env, sub, msg, fetchImpl) {
+  msg = { ...msg, title: labelTitle(env, msg.title) };
   const body = await encryptPayload(sub.p256dh, sub.auth, JSON.stringify(msg));
   const res = await (fetchImpl || fetch)(sub.endpoint, {
     method: 'POST',

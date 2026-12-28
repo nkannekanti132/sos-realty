@@ -11,6 +11,7 @@
  */
 
 /* ---------- Tables ---------- */
+import { labelTitle, labelName, labelText, labelHtml } from './email-label.js';
 import { addColumn } from './db-columns.js';
 export const AUTOMATION_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS settings (
@@ -1107,8 +1108,8 @@ export async function deliver(env, flags, { to, subject, body, html, draft, bcc 
   // Send as: a "Send mail as" address set up in that Gmail account. Gmail uses it as the From address only if
   // it is verified there; otherwise Gmail quietly sends from the Gmail address.
   const sendAs = String(flags.send_as_email || '').trim();
-  const from = sendAs ? (flags.sender_name ? `"${String(flags.sender_name).replace(/["\r\n]/g, '')}" <${sendAs}>` : sendAs) : email;
-  const raw = buildMime({ from, to, subject, body, html, bcc });
+  const from = sendAs ? (flags.sender_name ? `"${labelName(env, String(flags.sender_name)).replace(/["\r\n]/g, '')}" <${sendAs}>` : sendAs) : email;
+  const raw = buildMime({ from, to, subject: labelTitle(env, subject), body: labelText(env, body), html: labelHtml(env, html), bcc });
   const res = await fetch(GMAIL_API + (draft ? 'drafts' : 'messages/send'), {
     method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(draft ? { message: { raw } } : { raw })

@@ -816,6 +816,12 @@ flowchart LR
 - To add these to the top menu: **Website menu** → add an item with an outside link.
 - Code: `site-pages.js` (pages), `site-pages-ui.js` (tools), `featureCatalog` in `assumable-automation.js` (listings), `tests/site-pages.test.mjs`.
 
+## 16. Which site sent this email?
+
+- **QA test site:** the subject starts with **[QA]**, the sender's name ends with **QA**, and an orange bar at the top says it is a test. Phone alerts start with **[QA]** too.
+- **Live site:** no label, because buyers, clients and agents read those emails.
+- This covers every sender: sign-in codes, inquiries, Rooms, the newsletter and Gmail outreach. It follows `SITE_URL` in `wrangler.jsonc`. Code: `email-label.js`.
+
 ## Keeping this guide current
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
