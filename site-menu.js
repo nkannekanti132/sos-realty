@@ -39,6 +39,22 @@ function cleanLink(raw, where) {
   return { error: where + ': choose where it goes.' };
 }
 
+/* The Rooms & Roommates menu (Dec 28, 2026): /rooms is its own page, so its items are web addresses. */
+export const ROOMS_MENU = {
+  id: 'm-rooms', label: 'Rooms', kicker: 'FREE ROOM RENTALS & ROOMMATES', link: { type: 'url', url: 'https://cherishhomesrealty.com/rooms' }, hidden: false,
+  items: [['find', 'Find a room'], ['mates', 'Find a roommate'], ['post', 'Post a room (free)'], ['mine', 'My posts'], ['messages', 'My messages']]
+    .map(([k, label]) => ({ id: 'i-rooms-' + k, label, link: { type: 'url', url: 'https://cherishhomesrealty.com/rooms#' + k }, hidden: false }))
+};
+/** Adds it, before About, to a menu that was saved without it and has no link to /rooms yet. */
+export function withRooms(menu) {
+  if (!menu || menu.rooms || !Array.isArray(menu.menus)) return menu;
+  const linked = x => x && x.link && x.link.type === 'url' && /\/rooms\b/.test(x.link.url || '');
+  if (menu.menus.some(m => linked(m) || (m.items || []).some(linked))) return menu;
+  const at = menu.menus.findIndex(m => /^about/i.test(m.label || '')), menus = menu.menus.slice();
+  menus.splice(at < 0 ? menus.length : at, 0, ROOMS_MENU);
+  return { ...menu, menus };
+}
+
 /** Checks a whole menu sent by the admin. Returns { menu } or { error }. */
 export function validateMenu(input) {
   const menus = input && Array.isArray(input.menus) ? input.menus : null;
@@ -75,7 +91,8 @@ export function validateMenu(input) {
   if (!out.some(m => !m.hidden)) return { error: 'Keep at least one menu visible.' };
   // Version 2 (Dec 25, 2026): saved after the Multiple Dwellings menu was added, so the page no longer adds it by itself.
   // Version 4 (Dec 27, 2026): saved after the menus were tidied (Mortgage Calculator menu, Multi-Family under Investors), so the page leaves the saved menu as it is.
-  return { menu: { version: 4, menus: out } };
+  // rooms: saved after the Rooms menu was added (Dec 28, 2026), so readMenu no longer adds it. An admin can hide or delete it.
+  return { menu: { version: 4, rooms: true, menus: out } };
 }
 
 async function readMenu(env) {
@@ -86,13 +103,17 @@ async function readMenu(env) {
     // Dec 26, 2026: the page was renamed Multi-Family Homes; menus saved with the old name show the new one.
     const rename = x => x && /^multiple dwellings$/i.test(String(x.label || '').trim()) ? { ...x, label: 'Multi-Family Homes' } : x;
     if (Array.isArray(menu.menus)) menu.menus = menu.menus.map(m => ({ ...rename(m), items: Array.isArray(m.items) ? m.items.map(rename) : m.items }));
-    return { ...menu, updatedBy: row.updated_by || null, updatedAt: row.updated_at || null };
+    return { ...withRooms(menu), updatedBy: row.updated_by || null, updatedAt: row.updated_at || null };
   } catch { return null; }
 }
 
 /** Sent to every visitor: the saved menu, or null for the default menu in index.html. */
-export async function menuState(env) {
-  return { siteMenu: await readMenu(env) };
+export async function menuState(env, origin) {
+  const menu = await readMenu(env);
+  // The Rooms links stay on the site being viewed (QA, or another agent's copy).
+  const here = l => l && l.type === 'url' && origin ? { ...l, url: l.url.replace(/^https:\/\/(?:qa\.)?cherishhomesrealty\.com(?=\/rooms\b)/, origin) } : l;
+  if (menu && Array.isArray(menu.menus)) menu.menus = menu.menus.map(m => ({ ...m, link: here(m.link), items: (m.items || []).map(i => ({ ...i, link: here(i.link) })) }));
+  return { siteMenu: menu };
 }
 
 async function audit(env, actor, action, oldValue, newValue) {

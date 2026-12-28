@@ -5,7 +5,7 @@
  */
 import { seoRoute, seoPaths, isIndexable } from './seo.js';
 import { sitePage, featureHomes } from './site-pages.js';
-import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
+import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsColumns, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
 import { addColumn } from './db-columns.js';
 import { AUTOMATION_SCHEMA, AUTOMATION_RESET_TABLES, scanListings, reviewAction, saveFlag, resetFlag, automationState,
   gmailConnectUrl, gmailCallback, backfillListingDates, listingHistory, priceChanges, gmailDisconnect, sendTestAlert, recordErrors, runScheduled, feedConfigured, scanConfigured, agentRemarks, reviewArchive, publicCatalog, refreshCatalogCache, onFeedScan, runFeedScanners, automationMigrate } from './assumable-automation.js';
@@ -217,6 +217,7 @@ function publicUser(row) {
 const migratedDbs = new WeakSet();
 async function migrate(env) {
   if (migratedDbs.has(env.DB)) return;
+  await roomsColumns(env, addColumn);
   const cols = await env.DB.prepare('PRAGMA table_info(tasks)').all();
   if (!cols.results.some(c => c.name === 'sub_owner')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN sub_owner TEXT');
   if (!cols.results.some(c => c.name === 'description')) await addColumn(env, 'ALTER TABLE tasks ADD COLUMN description TEXT');
@@ -327,7 +328,7 @@ async function readState(env, request) {
   const closedPayments = await paymentsState(env, isAdmin);
   const loanPayments = await loanPaymentsState(env, isAdmin);
   const rentals = await rentalsState(env, isAdmin);
-  const menu = await menuState(env);
+  const menu = await menuState(env, new URL(request.url).origin);
   const num = v => v == null ? null : Number(v);
   // Investor access: without a signed agreement, nothing that ties an assumable or rental deal to a listing is sent.
   const investor = await investorAccess(env, user, isAdmin);

@@ -3,6 +3,9 @@
  *
  *  - Owners, and tenants with a spare room, post a home and its rooms (room_homes RH-0001…, room_units).
  *  - People looking for a roommate post a profile (room_seekers). Only signed-in people can see profiles.
+ *  - Accounts are optional. Anyone can search. To post or send a message without an account, a visitor gives a name and
+ *    email and types the 6-digit code we email them. That makes a "guest": a row in room_guests, used here as user id
+ *    minus its own id, remembered by the rooms_key cookie. A guest is never signed in to the rest of the site or an admin.
  *  - Messages stay on the site (room_threads, room_messages). Emails, phone numbers and street addresses are never
  *    sent to another user; people share them themselves in a message.
  *  - Every new or edited post waits for an admin (Pending → Live). Admins also see reports and can block a user.
@@ -49,9 +52,20 @@ export const ROOMS_SCHEMA = [
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref_id TEXT NOT NULL, user_id INTEGER NOT NULL, reason TEXT NOT NULL, details TEXT,
     status TEXT NOT NULL DEFAULT 'Open', closed_by TEXT, closed_at TEXT, created_at TEXT NOT NULL)`,
   // by_user 0 = blocked from Rooms by an admin; otherwise one person blocked another.
+  'CREATE TABLE IF NOT EXISTS room_guests (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, created_at TEXT NOT NULL)',
+  // uid: a site account's id, or minus the guest's id.
+  'CREATE TABLE IF NOT EXISTS room_keys (hash TEXT PRIMARY KEY, uid INTEGER NOT NULL, created_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS room_codes (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, code_hash TEXT NOT NULL, ip_hash TEXT, tries INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)',
   `CREATE TABLE IF NOT EXISTS room_blocks (by_user INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (by_user, user_id))`
 ];
-export const ROOMS_RESET_TABLES = ['room_homes', 'room_units', 'room_photos', 'room_seekers', 'room_threads', 'room_messages', 'room_reports', 'room_blocks'];
+export const ROOMS_RESET_TABLES = ['room_homes', 'room_units', 'room_photos', 'room_seekers', 'room_threads', 'room_messages', 'room_reports', 'room_blocks', 'room_guests', 'room_keys', 'room_codes'];
+/** Columns added after the first release. */
+export async function roomsColumns(env, addColumn) {
+  const cols = (await env.DB.prepare('PRAGMA table_info(room_units)').all()).results || [];
+  if (cols.length && !cols.some(c => c.name === 'period')) await addColumn(env, "ALTER TABLE room_units ADD COLUMN period TEXT NOT NULL DEFAULT 'month'");
+}
+/* Everyone who can post or write here: site accounts and guests. */
+const PEOPLE = '(SELECT id, name, email, phone FROM users UNION ALL SELECT -id AS id, name, email, phone FROM room_guests)';
 
 export const PHOTO_PREFIX = 'room-photos/';
 const MAX = { homes: 10, rooms: 12, photos: 12, photoBytes: 1500000 };
@@ -113,13 +127,13 @@ export function wordingFlags(...parts) {
   const t = parts.join(' \n '), out = [];
   for (const [re, label] of WORDING) { const m = re.exec(t); if (m) out.push(`“${m[0]}” (${label})`); }
   if (CONTACT.test(t)) out.push('phone number or email in the text');
-  if (/\b(?:nightly|per night|weekly rate|by the week|short[- ]term|airbnb|vrbo)\b/i.test(t)) out.push('may be a short-term stay');
+  if (/\b(?:nightly|per night|short[- ]term|airbnb|vrbo)\b/i.test(t)) out.push('may be a short-term stay');
   if (/\b(?:western union|moneygram|gift cards?|wire (?:me|the)|bitcoin|crypto)\b/i.test(t)) out.push('possible scam wording');
   return out;
 }
 
 /* ---------- What each person may see ---------- */
-const unitOut = u => ({ id: u.id, name: u.name, rent: u.rent, deposit: u.deposit, available: u.available || '', bath: u.bath || '', furnished: !!u.furnished, size: u.size || '', status: u.status });
+const unitOut = u => ({ id: u.id, name: u.name, rent: u.rent, period: u.period === 'week' ? 'week' : 'month', deposit: u.deposit, available: u.available || '', bath: u.bath || '', furnished: !!u.furnished, size: u.size || '', status: u.status });
 function homeOut(h, units, photos, full) {
   const o = {
     id: h.id, poster: h.poster, posterName: first(h.user_name), title: h.title, city: h.city, area: h.area || '', zip: h.zip,
@@ -142,7 +156,7 @@ async function withParts(env, homes, full) {
   }
   return homes.map(h => homeOut(h, units.filter(u => u.home_id === h.id), photos.filter(p => p.home_id === h.id), full));
 }
-const LIVE_HOMES = `SELECT h.*, u.name AS user_name FROM room_homes h JOIN users u ON u.id = h.user_id
+const LIVE_HOMES = `SELECT h.*, u.name AS user_name FROM room_homes h JOIN ${PEOPLE} u ON u.id = h.user_id
   WHERE h.status = 'Live' AND h.confirmed_at >= ? AND ${NOT_BANNED}h.user_id)`;
 const seekerOut = (s, full) => {
   const o = { id: s.id, name: s.name, budget: s.budget, areas: list(s.areas), moveIn: s.move_in || '', months: s.months, sleep: s.sleep || '', tidy: s.tidy || '', guests: s.guests || '',
@@ -204,7 +218,8 @@ export async function roomsForgetUser(env, userId) {
     env.DB.prepare('DELETE FROM room_threads WHERE from_user = ? OR to_user = ?').bind(userId, userId),
     env.DB.prepare('DELETE FROM room_seekers WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM room_reports WHERE user_id = ?').bind(userId),
-    env.DB.prepare('DELETE FROM room_blocks WHERE by_user = ? OR user_id = ?').bind(userId, userId)
+    env.DB.prepare('DELETE FROM room_blocks WHERE by_user = ? OR user_id = ?').bind(userId, userId),
+    env.DB.prepare('DELETE FROM room_keys WHERE uid = ?').bind(userId)
   ]);
 }
 
@@ -234,11 +249,11 @@ function cleanHome(p) {
   if (rooms.length > MAX.rooms) return { error: 'Add at most ' + MAX.rooms + ' rooms.' };
   h.rooms = [];
   for (const [i, r] of rooms.entries()) {
-    const name = line(r && r.name, 60) || 'Room ' + (i + 1), rent = int(r && r.rent, 100, 10000), deposit = int(r && r.deposit, 0, 20000), available = line(r && r.available, 10);
-    if (!rent) return { error: name + ': enter the monthly rent, like 850.' };
+    const name = line(r && r.name, 60) || 'Room ' + (i + 1), period = r && r.period === 'week' ? 'week' : 'month', rent = int(r && r.rent, period === 'week' ? 25 : 100, period === 'week' ? 2500 : 10000), deposit = int(r && r.deposit, 0, 20000), available = line(r && r.available, 10);
+    if (!rent) return { error: name + ': enter the rent, like ' + (period === 'week' ? '200 a week.' : '850 a month.') };
     if (Number.isNaN(deposit)) return { error: name + ': check the deposit.' };
     if (available && !isDay(available)) return { error: name + ': enter a real move-in date.' };
-    h.rooms.push({ id: /^RU-[0-9a-f-]{36}$/.test(String(r.id || '')) ? r.id : '', name, rent, deposit, available, bath: pick('bath', r.bath), furnished: r.furnished === true ? 1 : 0, size: pick('size', r.size), status: r.status === 'Rented' ? 'Rented' : 'Available' });
+    h.rooms.push({ id: /^RU-[0-9a-f-]{36}$/.test(String(r.id || '')) ? r.id : '', name, rent, period, deposit, available, bath: pick('bath', r.bath), furnished: r.furnished === true ? 1 : 0, size: pick('size', r.size), status: r.status === 'Rented' ? 'Rented' : 'Available' });
   }
   return { home: h };
 }
@@ -255,7 +270,7 @@ async function act(env, ctx, action, p) {
       if (!['approve', 'reject'].includes(p.op)) return bad('Unknown review action.');
       const note = text(p.note, 500);
       if (!ok && !note) return bad('Write a short reason. The poster sees it.');
-      const row = await one(env, `SELECT t.*, u.email FROM ${table} t JOIN users u ON u.id = t.user_id WHERE t.id = ?`, id);
+      const row = await one(env, `SELECT t.*, u.email FROM ${table} t JOIN ${PEOPLE} u ON u.id = t.user_id WHERE t.id = ?`, id);
       if (!row) return bad('That post no longer exists.', 404);
       // The poster may have edited it after this page loaded: only what the admin saw is approved.
       if (p.seen && p.seen !== row.updated_at) return bad('This post was changed after you opened it. Reload and check it again.', 409);
@@ -299,8 +314,8 @@ async function act(env, ctx, action, p) {
       ? env.DB.prepare(`UPDATE room_homes SET poster=?, title=?, address=?, city=?, area=?, zip=?, lat=?, lng=?, home_type=?, bedrooms=?, people=?, utilities=?, features=?, smoking=?, pets=?, min_months=?, description=?, rules=?, flags=?, confirmed_at=?, updated_at=?, status='Pending', review_note=NULL WHERE id = ?`).bind(...v, id)
       : env.DB.prepare(`INSERT INTO room_homes (poster, title, address, city, area, zip, lat, lng, home_type, bedrooms, people, utilities, features, smoking, pets, min_months, description, rules, flags, confirmed_at, updated_at, status, id, user_id, created_at) VALUES (${v.map(() => '?').join(', ')}, 'Pending', ?, ?, ?)`).bind(...v, id, user.id, now),
     env.DB.prepare('DELETE FROM room_units WHERE home_id = ?').bind(id)];
-    h.rooms.forEach((r, i) => st.push(env.DB.prepare('INSERT INTO room_units (id, home_id, name, rent, deposit, available, bath, furnished, size, status, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(old.some(o => o.id === r.id) ? r.id : 'RU-' + crypto.randomUUID(), id, r.name, r.rent, r.deposit, r.available || null, r.bath, r.furnished, r.size, r.status, i)));
+    h.rooms.forEach((r, i) => st.push(env.DB.prepare('INSERT INTO room_units (id, home_id, name, rent, period, deposit, available, bath, furnished, size, status, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(old.some(o => o.id === r.id) ? r.id : 'RU-' + crypto.randomUUID(), id, r.name, r.rent, r.period, r.deposit, r.available || null, r.bath, r.furnished, r.size, r.status, i)));
     await env.DB.batch(st);
     // One notice per post waiting, not one per edit.
     if (!cur || cur.status !== 'Pending') await tellAdmins(env, origin, cur ? 'Room post changed: please review' : 'New room post to review', `${h.title} · ${h.city} ${h.zip} · ${h.rooms.length} room${h.rooms.length === 1 ? '' : 's'}`);
@@ -384,7 +399,7 @@ async function act(env, ctx, action, p) {
     else st.push(env.DB.prepare('UPDATE room_threads SET last_at = ? WHERE id = ?').bind(now, t.id));
     st.push(env.DB.prepare('INSERT INTO room_messages (id, thread_id, sender, body, created_at) VALUES (?, ?, ?, ?, ?)').bind('RX-' + crypto.randomUUID(), t.id, user.id, body, now));
     await env.DB.batch(st);
-    if (!waiting) { const o = await one(env, 'SELECT email FROM users WHERE id = ?', other); if (o) await email(env, o.email, 'New message about ' + t.about, [`${first(user.name)} sent you a message about “${t.about}”.`, 'Read it and reply on the website. Never send money before you have seen the home and signed an agreement.'], origin + '/rooms#messages', 'Read the message'); }
+    if (!waiting) { const o = await one(env, `SELECT email FROM ${PEOPLE} WHERE id = ?`, other); if (o) await email(env, o.email, 'New message about ' + t.about, [`${first(user.name)} sent you a message about “${t.about}”.`, 'Read it and reply on the website. Never send money before you have seen the home and signed an agreement.'], origin + '/rooms#messages', 'Read the message'); }
     return json({ ok: true, thread: t.id });
   }
   if (action === 'message.block') {
@@ -443,17 +458,17 @@ async function reads(env, user, admin, path, url) {
     const homes = await withParts(env, await all(env, LIVE_HOMES + ' ORDER BY h.confirmed_at DESC LIMIT 500', freshCut()));
     const unread = user ? (await one(env, 'SELECT COUNT(*) AS n FROM room_messages m JOIN room_threads t ON t.id = m.thread_id WHERE (t.from_user = ? OR t.to_user = ?) AND m.sender != ? AND m.read_at IS NULL', user.id, user.id, user.id)).n : 0;
     const waiting = admin ? (await one(env, "SELECT (SELECT COUNT(*) FROM room_homes WHERE status = 'Pending') + (SELECT COUNT(*) FROM room_seekers WHERE status = 'Pending') + (SELECT COUNT(*) FROM room_reports WHERE status = 'Open') AS n")).n : 0;
-    return json({ ok: true, user: user ? { name: first(user.name), verified: !!user.email_verified, admin } : null, choices: CHOICES, homes: homes.filter(h => h.rooms.some(r => r.status === 'Available')), unread, waiting, photos: !!env.BACKUPS });
+    return json({ ok: true, user: user ? { name: first(user.name), verified: !!user.email_verified, admin, guest: user.role === 'guest' } : null, choices: CHOICES, homes: homes.filter(h => h.rooms.some(r => r.status === 'Available')), unread, waiting, photos: !!env.BACKUPS });
   }
-  if (!user) return bad('Sign in first.', 401);
+  if (!user) return bad('Confirm your email first.', 401);
   if (path === '/mine') {
-    const homes = await withParts(env, await all(env, 'SELECT h.*, u.name AS user_name FROM room_homes h JOIN users u ON u.id = h.user_id WHERE h.user_id = ? ORDER BY h.created_at DESC', user.id), true);
+    const homes = await withParts(env, await all(env, `SELECT h.*, u.name AS user_name FROM room_homes h JOIN ${PEOPLE} u ON u.id = h.user_id WHERE h.user_id = ? ORDER BY h.created_at DESC`, user.id), true);
     const me = await one(env, 'SELECT * FROM room_seekers WHERE user_id = ?', user.id);
     return json({ ok: true, homes, profile: me ? seekerOut(me, true) : null });
   }
   if (path === '/mates') {
     const me = await one(env, 'SELECT * FROM room_seekers WHERE user_id = ?', user.id), mine = me ? seekerOut(me, true) : null;
-    const rows = await all(env, `SELECT s.* FROM room_seekers s JOIN users u ON u.id = s.user_id WHERE s.status = 'Live' AND s.confirmed_at >= ? AND s.user_id != ? AND ${NOT_BANNED}s.user_id)
+    const rows = await all(env, `SELECT s.* FROM room_seekers s JOIN ${PEOPLE} u ON u.id = s.user_id WHERE s.status = 'Live' AND s.confirmed_at >= ? AND s.user_id != ? AND ${NOT_BANNED}s.user_id)
       AND NOT EXISTS (SELECT 1 FROM room_blocks x WHERE (x.by_user = ? AND x.user_id = s.user_id) OR (x.by_user = s.user_id AND x.user_id = ?)) ORDER BY s.confirmed_at DESC LIMIT 500`, freshCut(), user.id, user.id, user.id);
     const mates = rows.map(r => { const s = seekerOut(r); return mine ? { ...s, match: matchScore(mine, s) } : s; });
     if (mine) mates.sort((a, b) => b.match.score - a.match.score);
@@ -463,13 +478,13 @@ async function reads(env, user, admin, path, url) {
     const rows = await all(env, `SELECT t.*, a.name AS from_name, b.name AS to_name,
         (SELECT body FROM room_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS last,
         (SELECT COUNT(*) FROM room_messages m WHERE m.thread_id = t.id AND m.sender != ? AND m.read_at IS NULL) AS unread
-      FROM room_threads t JOIN users a ON a.id = t.from_user JOIN users b ON b.id = t.to_user
+      FROM room_threads t JOIN ${PEOPLE} a ON a.id = t.from_user JOIN ${PEOPLE} b ON b.id = t.to_user
       WHERE (t.from_user = ? OR t.to_user = ?) AND NOT EXISTS (SELECT 1 FROM room_blocks x WHERE x.by_user = ? AND x.user_id = CASE WHEN t.from_user = ? THEN t.to_user ELSE t.from_user END)
       ORDER BY t.last_at DESC LIMIT 200`, user.id, user.id, user.id, user.id, user.id);
     return json({ ok: true, threads: rows.map(t => ({ id: t.id, about: t.about, name: first(t.from_user === user.id ? t.to_name : t.from_name), last: String(t.last || '').slice(0, 120), lastAt: t.last_at, unread: t.unread })) });
   }
   if (path === '/thread') {
-    const t = await one(env, `SELECT t.*, a.name AS from_name, b.name AS to_name FROM room_threads t JOIN users a ON a.id = t.from_user JOIN users b ON b.id = t.to_user WHERE t.id = ?`, url.searchParams.get('id') || '');
+    const t = await one(env, `SELECT t.*, a.name AS from_name, b.name AS to_name FROM room_threads t JOIN ${PEOPLE} a ON a.id = t.from_user JOIN ${PEOPLE} b ON b.id = t.to_user WHERE t.id = ?`, url.searchParams.get('id') || '');
     const mine = t && (t.from_user === user.id || t.to_user === user.id);
     // An admin can read a conversation only after one of the two people reported it.
     const reported = t && !mine && admin && await one(env, "SELECT 1 AS x FROM room_reports WHERE kind = 'thread' AND ref_id = ?", t.id);
@@ -481,32 +496,96 @@ async function reads(env, user, admin, path, url) {
   }
   if (path === '/admin') {
     if (!admin) return bad('Admins only.', 403);
-    const rows = await all(env, "SELECT h.*, u.name AS user_name, u.email, u.phone FROM room_homes h JOIN users u ON u.id = h.user_id ORDER BY (h.status = 'Pending') DESC, h.updated_at DESC LIMIT 500");
+    const rows = await all(env, `SELECT h.*, u.name AS user_name, u.email, u.phone FROM room_homes h JOIN ${PEOPLE} u ON u.id = h.user_id ORDER BY (h.status = 'Pending') DESC, h.updated_at DESC LIMIT 500`);
     const homes = (await withParts(env, rows, true)).map((h, i) => ({ ...h, seen: rows[i].updated_at, flags: list(rows[i].flags), user: { id: rows[i].user_id, name: rows[i].user_name, email: rows[i].email, phone: rows[i].phone || '' } }));
-    const mates = (await all(env, "SELECT s.*, u.name AS user_name, u.email FROM room_seekers s JOIN users u ON u.id = s.user_id ORDER BY (s.status = 'Pending') DESC, s.updated_at DESC LIMIT 500"))
+    const mates = (await all(env, `SELECT s.*, u.name AS user_name, u.email FROM room_seekers s JOIN ${PEOPLE} u ON u.id = s.user_id ORDER BY (s.status = 'Pending') DESC, s.updated_at DESC LIMIT 500`))
       .map(s => ({ ...seekerOut(s, true), seen: s.updated_at, flags: list(s.flags), user: { id: s.user_id, name: s.user_name, email: s.email } }));
-    const reports = await all(env, `SELECT r.id, r.kind, r.ref_id AS ref, r.reason, r.details, r.created_at AS at, u.name AS byName FROM room_reports r LEFT JOIN users u ON u.id = r.user_id WHERE r.status = 'Open' ORDER BY r.created_at DESC`);
-    const banned = await all(env, 'SELECT b.user_id AS id, u.name, u.email FROM room_blocks b JOIN users u ON u.id = b.user_id WHERE b.by_user = 0');
+    const reports = await all(env, `SELECT r.id, r.kind, r.ref_id AS ref, r.reason, r.details, r.created_at AS at, u.name AS byName FROM room_reports r LEFT JOIN ${PEOPLE} u ON u.id = r.user_id WHERE r.status = 'Open' ORDER BY r.created_at DESC`);
+    const banned = await all(env, `SELECT b.user_id AS id, u.name, u.email FROM room_blocks b JOIN ${PEOPLE} u ON u.id = b.user_id WHERE b.by_user = 0`);
     return json({ ok: true, homes, mates, reports, banned });
   }
   return bad('Not found.', 404);
 }
 
+/* ---------- Using Rooms without an account ---------- */
+const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const KEY_DAYS = 180, KEY_RE = /(?:^|;\s*)rooms_key=([0-9a-f]{64})/;
+const keyCookie = (url, value, age) => `rooms_key=${value}; Path=/api/rooms; HttpOnly; SameSite=Lax; Max-Age=${age}${url.protocol === 'https:' ? '; Secure' : ''}`;
+/** The person behind the rooms_key cookie. Always role "guest", even when the email has a site account: the key opens Rooms only. */
+async function guestOf(env, request) {
+  const m = KEY_RE.exec(request.headers.get('cookie') || '');
+  if (!m) return null;
+  const p = await one(env, `SELECT p.id, p.name, p.email FROM room_keys k JOIN ${PEOPLE} p ON p.id = k.uid WHERE k.hash = ? AND k.created_at >= ?`, await sha(m[1]), new Date(Date.now() - KEY_DAYS * 864e5).toISOString());
+  return p ? { ...p, role: 'guest', email_verified: 1 } : null;
+}
+/** Someone who used Rooms as a guest and later has a site account with that verified email keeps their posts and messages (and any block). */
+async function adoptGuest(env, uid, mail) {
+  const g = await one(env, 'SELECT id FROM room_guests WHERE email = ?', String(mail || '').toLowerCase());
+  if (!g) return;
+  const move = (t, c) => env.DB.prepare(`UPDATE OR IGNORE ${t} SET ${c} = ? WHERE ${c} = ?`).bind(uid, -g.id);
+  await env.DB.batch([move('room_homes', 'user_id'), move('room_photos', 'user_id'), move('room_seekers', 'user_id'), move('room_threads', 'from_user'), move('room_threads', 'to_user'), move('room_messages', 'sender'),
+    move('room_reports', 'user_id'), move('room_blocks', 'by_user'), move('room_blocks', 'user_id'), move('room_keys', 'uid')]);
+  await roomsForgetUser(env, -g.id);   // only what could not move, such as a second roommate profile
+  await run(env, 'DELETE FROM room_guests WHERE id = ?', g.id);
+}
+async function guestAction(env, request, url, action, p) {
+  const now = new Date().toISOString(), ago = m => new Date(Date.now() - m * 60000).toISOString();
+  if (action === 'guest.leave') {
+    const m = KEY_RE.exec(request.headers.get('cookie') || '');
+    if (m) await run(env, 'DELETE FROM room_keys WHERE hash = ?', await sha(m[1]));
+    const r = json({ ok: true }); r.headers.append('set-cookie', keyCookie(url, '', 0)); return r;
+  }
+  if (action === 'guest.code') {
+    const name = line(p.name, 80), to = line(p.email, 200).toLowerCase();
+    if (!name) return bad('Enter your first name.');
+    if (!EMAIL_RE.test(to)) return bad('Enter a real email address.');
+    await run(env, 'DELETE FROM room_codes WHERE created_at < ?', ago(1440));
+    const ip = await sha('rooms ' + (request.headers.get('cf-connecting-ip') || '')), hour = ago(60);
+    const n = await one(env, 'SELECT SUM(email = ?) AS e, SUM(ip_hash = ?) AS i, COUNT(*) AS t FROM room_codes WHERE created_at >= ?', to, ip, hour);
+    if (n && (n.e >= 4 || n.i >= 10 || n.t >= 200)) return bad('Too many codes were sent. Please try again in an hour.', 429);
+    const id = crypto.randomUUID(), code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
+    await run(env, 'INSERT INTO room_codes (id, email, name, code_hash, ip_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, to, name, await sha(id + code), ip, now);
+    try {
+      await sendCloudflareOtpEmail(env, await readFlags(env), { to, subject: code + ' is your Rooms & Roommates code', text: `Your code is ${code}\n\nType it on the page you came from. It works for 15 minutes. If you did not ask for it, ignore this email.\n\nCherish Homes Realty · Rooms & Roommates`,
+        html: `<div style="font:15px/1.6 Arial,sans-serif;color:#0a1830;max-width:560px"><p>Your code is</p><p style="font-size:30px;font-weight:bold;letter-spacing:4px;margin:8px 0">${code}</p><p>Type it on the page you came from. It works for 15 minutes. If you did not ask for it, ignore this email.</p><p style="color:#6b7280;font-size:13px">Cherish Homes Realty · Rooms & Roommates</p></div>` });
+    } catch (e) { console.log('rooms code', e && e.message); await run(env, 'DELETE FROM room_codes WHERE id = ?', id); return bad('We could not send the email. Check the address and try again.', 502); }
+    return json({ ok: true, id });
+  }
+  // guest.confirm. The try is counted before the check, so guesses sent together cannot share one.
+  const id = line(p.id, 40), hit = await env.DB.prepare('UPDATE room_codes SET tries = tries + 1 WHERE id = ? AND tries < 5 AND created_at >= ?').bind(id, ago(15)).run();
+  if (!hit.meta.changes) return bad('That code has expired. Ask for a new one.');
+  const c = await one(env, 'SELECT * FROM room_codes WHERE id = ?', id);
+  if (!c || await sha(id + String(p.code || '').replace(/\D/g, '')) !== c.code_hash) return bad('That code is not right. Check the email and try again.');
+  if (!(await run(env, 'DELETE FROM room_codes WHERE id = ?', id)).meta.changes) return bad('That code was already used.');
+  const account = await one(env, 'SELECT id FROM users WHERE lower(email) = ?', c.email);
+  if (!account) await run(env, 'INSERT INTO room_guests (name, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET name = excluded.name', c.name, c.email, now);
+  if (account) await adoptGuest(env, account.id, c.email);
+  const uid = account ? account.id : -(await one(env, 'SELECT id FROM room_guests WHERE email = ?', c.email)).id;
+  const key = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  await run(env, 'INSERT INTO room_keys (hash, uid, created_at) VALUES (?, ?, ?)', await sha(key), uid, now);
+  const r = json({ ok: true }); r.headers.append('set-cookie', keyCookie(url, key, KEY_DAYS * 86400)); return r;
+}
+
 /** /api/rooms… : the one entry point the Worker calls. */
 export async function roomsApi(env, request, url, user) {
+  if (!user) user = await guestOf(env, request);
+  else if (user.email_verified) await adoptGuest(env, user.id, user.email);
   const path = url.pathname.slice('/api/rooms'.length), admin = !!user && user.role === 'admin';
   if (request.method === 'GET') {
     if (path.startsWith('/photo/')) return photo(env, user, path.slice(7));
     return reads(env, user, admin, path, url);
   }
   if (request.method !== 'POST') return bad('Not allowed.', 405);
-  if (!user) return bad('Sign in first.', 401);
+  if (path === '/photo' && !user) return bad('Confirm your email first.', 401);
   if (path === '/photo') return addPhoto(env, user, request, url.searchParams.get('home') || '');
   // Only JSON sent by our own page: another website cannot send this content type without permission.
   if (path !== '' || !/^application\/json/.test(request.headers.get('content-type') || '')) return bad('Not found.', 404);
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return bad('The request was not sent correctly.');
-  return act(env, { user, admin, origin: url.origin }, String(body.action || ''), body.payload && typeof body.payload === 'object' ? body.payload : {});
+  const action = String(body.action || ''), payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+  if (['guest.code', 'guest.confirm', 'guest.leave'].includes(action)) return guestAction(env, request, url, action, payload);
+  if (!user) return bad('Confirm your email first.', 401);
+  return act(env, { user, admin, origin: url.origin }, action, payload);
 }
 
 /** The page itself (/rooms). rooms-ui.js draws everything inside it. */
@@ -521,13 +600,13 @@ export function roomsPage(url, indexable) {
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:image" content="/assets/app/icon-512.png">
 <link rel="icon" href="/favicon.ico?v=1"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
-<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"><link href="/rooms.css?v=2" rel="stylesheet"></head>
+<link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet"><link href="/rooms.css?v=3" rel="stylesheet"></head>
 <body><header class="rm-top"><a class="rm-brand" href="/"><img src="/assets/sos-logo-white.webp" alt="SOS Realty Group" width="52" height="44"><span>Janardhan Vangala<small>SOS Realty Group LLC</small></span></a><nav id="rmNav" aria-label="Rooms menu"></nav></header>
 <main id="rm"><h1>Rooms for rent and roommates in the Las Vegas Valley</h1><p>${esc(desc)}</p><noscript>Turn on JavaScript to search rooms.</noscript></main>
 <footer class="rm-foot"><p><b>Stay safe.</b> See the home and sign a written agreement before you pay anything. We never collect rent or deposits.</p>
 <p>Posts are written by their owners and tenants. SOS Realty Group LLC does not represent them and does not guarantee what they say. Equal Housing Opportunity.</p>
 <p><a href="/">Homes for sale</a> · <a href="/contact">Contact</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a></p></footer>
 ${qa ? '<div class="rm-qa" role="note">QA test site · not the live website</div>' : ''}
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="/rooms-ui.js?v=1" defer></script></body></html>`;
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script><script src="/rooms-ui.js?v=2" defer></script></body></html>`;
   return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...(indexable ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }) } });
 }

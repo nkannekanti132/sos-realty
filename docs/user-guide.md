@@ -334,21 +334,22 @@ Your information is used only to help you buy, sell or finance a home. See the *
 
 ## 11. Rooms and roommates
 
-Rent a room, rent out a room, or find a roommate in the Las Vegas Valley at **/rooms**. It is free. Use the same account as the rest of the site.
+Rent a room, rent out a room, or find a roommate in the Las Vegas Valley at **/rooms**. It is free and needs no account: open **Rooms** in the top menu. To post or send a message, give your first name and email, then type the 6-digit code we email you. If you have a site account, you can sign in instead.
 
 ```mermaid
 flowchart LR
-  A[Post a room or a roommate profile] --> B[We review it]
+  A[Post a room or a roommate profile] --> V[Type the code we email you] --> B[We review it]
   B -->|Approved| C[Live]
   B -->|Needs a change| D[Email with the reason] --> A
   C --> E[People message you on the site]
   E --> F[Meet, see the home, sign your own agreement]
 ```
 
-- **Find a room:** filter by city, area, rent, move-in date and bathroom, as a list or on a map. Map pins show the general area only.
-- **Post a room:** owners can post, and so can tenants whose lease or landlord allows it. Add each room with its own rent, deposit and date. Stays must be 31 days or more.
-- **Roommates:** create a profile to see how well each person fits you by area, budget, dates and habits. Only signed-in people see profiles.
+- **Find a room:** filter by city, area, rent, move-in date, bathroom, utilities included and no deposit, as a list or on a map. Map pins show the general area only.
+- **Post a room:** owners can post, and so can tenants whose lease or landlord allows it. Add each room with its own weekly or monthly rent, deposit and date. Everything under **More details** is optional. Stays must be 31 days or more.
+- **Roommates:** create a profile to see how well each person fits you by area, budget, dates and habits. Only people who confirmed their email see profiles.
 - **Messages:** your email, phone number and street address stay private unless you share them. You can report or block anyone.
+- **On another device:** open My posts, and confirm the same email to see your posts and messages.
 - **My posts:** edit, pause or delete a post, or mark a room rented. An edited post is reviewed again. A post is hidden after 60 days until you choose **Still available**.
 
 We only introduce people. We never collect rent or deposits. See the home and sign an agreement before you pay anything.

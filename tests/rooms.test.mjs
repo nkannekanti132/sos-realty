@@ -111,3 +111,60 @@ test('the page is served at /rooms and QA is not indexed', async () => {
   assert.match(await (await get('cherishhomesrealty.com')).text(), /index, follow/);
   assert.equal((await get('qa.cherishhomesrealty.com')).headers.get('X-Robots-Tag'), 'noindex, nofollow');
 });
+
+/* A visitor with no account: remembers the rooms_key cookie like a browser does. */
+function visitor(env, mail, ip) {
+  let jar = '';
+  const call = async (path, action, payload) => {
+    const r = await worker.fetch(new Request('https://site.test/api/rooms' + path, { method: action ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie: jar, 'cf-connecting-ip': ip || '1.1.1.1' }, body: action ? JSON.stringify({ action, payload }) : undefined }), env);
+    const c = r.headers.get('set-cookie'); if (c) jar = c.split(';')[0];
+    return { status: r.status, cookie: c || '', ...(await r.json()) };
+  };
+  const join = async (name, email) => { const { id } = await call('', 'guest.code', { name, email }); const code = mail.at(-1).subject.slice(0, 6); return call('', 'guest.confirm', { id, code }); };
+  return { call, join, get jar() { return jar; } };
+}
+
+test('no account needed: a guest posts, another writes, and both keep it in their browser', async () => {
+  const { env, mail, call } = await site(), a = visitor(env, mail), b = visitor(env, mail);
+  assert.equal((await a.call('', 'home.save', HOME)).status, 401);
+  const j = await a.join('Ana Lopez', 'Ana@Example.com'); assert.ok(j.ok); assert.match(j.cookie, /HttpOnly; SameSite=Lax/); assert.match(j.cookie, /Secure/);
+  const { id } = await a.call('', 'home.save', { ...HOME, rooms: [{ name: 'Front', rent: 200, period: 'week', deposit: 0 }] }); assert.ok(id);
+  const adm = (await call(1, '/admin')).homes[0]; assert.equal(adm.user.email, 'ana@example.com'); assert.equal(adm.rooms[0].period, 'week');
+  await call(1, '', 'admin.review', { id, op: 'approve' });
+  assert.equal((await call(0, '')).homes[0].posterName, 'Ana'); assert.ok(!/example\.com/.test(JSON.stringify((await call(0, '')).homes)));
+  await b.join('Ben', 'ben@example.com');
+  const { thread } = await b.call('', 'message.start', { kind: 'home', ref: id, body: 'Still open?' }); assert.ok(thread); assert.equal(mail.at(-1).to, 'ana@example.com');
+  assert.ok((await a.call('', 'message.send', { id: thread, body: 'Yes' })).ok); assert.equal((await b.call('/thread?id=' + thread)).messages.length, 2);
+  assert.equal((await b.call('', 'home.delete', { id })).status, 404);
+  await call(1, '', 'admin.ban', { userId: adm.user.id, on: true }); assert.equal((await call(0, '')).homes.length, 0); assert.equal((await a.call('', 'home.save', HOME)).status, 403);
+  await b.call('', 'guest.leave', {}); assert.equal((await b.call('/threads')).status, 401);
+});
+
+test('codes: limited guesses, used once, limited sends; a guest is never an admin', async () => {
+  const { env, mail } = await site(), v = visitor(env, mail);
+  const { id } = await v.call('', 'guest.code', { name: 'V', email: 'v@example.com' }), code = mail.at(-1).subject.slice(0, 6), wrong = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) assert.equal((await v.call('', 'guest.confirm', { id, code: wrong })).ok, false);
+  assert.equal((await v.call('', 'guest.confirm', { id, code })).ok, false, 'locked after five wrong guesses');
+  for (let i = 0; i < 3; i++) await v.call('', 'guest.code', { name: 'V', email: 'v@example.com' });
+  assert.equal((await v.call('', 'guest.code', { name: 'V', email: 'v@example.com' })).status, 429);
+  const w = visitor(env, mail, '2.2.2.2'), adminEmail = (await env.DB.prepare('SELECT email FROM users WHERE id = 1').first()).email;
+  assert.ok((await w.join('Boss', adminEmail)).ok); assert.equal((await w.call('/admin')).status, 403); assert.equal((await w.call('')).user.admin, false);
+  const st = await (await worker.fetch(new Request('https://site.test/api/state', { headers: { cookie: w.jar } }), env)).json(); assert.ok(!st.user && !(st.session && st.session.user), 'the key opens Rooms only');
+});
+
+test('a guest who later has a site account keeps their posts', async () => {
+  const { env, mail, call } = await site(), g = visitor(env, mail), email = 'later@example.com';
+  await g.join('Lee', email); const { id } = await g.call('', 'home.save', HOME);
+  await env.DB.prepare('UPDATE users SET email = ?, email_verified = 1 WHERE id = 3').bind(email).run();
+  assert.equal((await call(3, '/mine')).homes[0].id, id); assert.equal((await g.call('/mine')).homes.length, 1);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM room_guests').first()).n, 0);
+});
+
+test('Rooms is added to a saved top menu once, and an admin can remove it', async () => {
+  const { validateMenu, withRooms, menuState } = await import('../site-menu.js');
+  const m = (id, label) => ({ id, label, link: { type: 'page', page: 'search' }, items: [] }), old = { version: 4, menus: [m('a', 'Buy'), m('b', 'About')] };
+  const got = withRooms(old); assert.deepEqual(got.menus.map(x => x.label), ['Buy', 'Rooms', 'About']);
+  const saved = validateMenu(got).menu; assert.equal(saved.menus.length, 3); assert.equal(withRooms({ ...saved, menus: [m('a', 'Buy')] }).menus.length, 1);
+  const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ value: JSON.stringify(old) }) }) }) } };
+  assert.equal((await menuState(env, 'https://qa.cherishhomesrealty.com')).siteMenu.menus[1].items[0].link.url, 'https://qa.cherishhomesrealty.com/rooms#find');
+});
