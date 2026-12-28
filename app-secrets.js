@@ -9,7 +9,7 @@
 export const APP_SECRETS = {
   // Google OAuth client for "Connect Gmail" (Google Cloud Console → Clients → Web application).
   // The client id is public and is also set in wrangler.jsonc. The client secret stays a Cloudflare secret.
-  GOOGLE_CLIENT_ID: '405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com',
+  GOOGLE_CLIENT_ID: '153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: '',
   // Facebook app for "Continue with Facebook" (developers.facebook.com → your app → App settings → Basic).
   // The app id is public. The app secret stays a Cloudflare secret (FACEBOOK_APP_SECRET).
