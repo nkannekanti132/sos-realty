@@ -20,7 +20,7 @@
   "vars": {
     "GOOGLE_CLIENT_ID": "153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com",
     "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
-    "OTP_FROM_NAME": "SOS Realty",
+    "OTP_FROM_NAME": "Cherish Homes",
     "SITE_URL": "https://cherishhomesrealty.com"
   },
   // Cloudflare Email Service: sends sign-up email verification OTP codes (see auth.js).
@@ -51,7 +51,7 @@
     "vars": {
       "GOOGLE_CLIENT_ID": "153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com",
       "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
-      "OTP_FROM_NAME": "SOS Realty",
+      "OTP_FROM_NAME": "Cherish Homes",
       "SITE_URL": "https://cherishhomesrealty.com"
     },
     "send_email": [
@@ -81,7 +81,7 @@
       "vars": {
         "GOOGLE_CLIENT_ID": "153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com",
         "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
-        "OTP_FROM_NAME": "SOS Realty",
+        "OTP_FROM_NAME": "Cherish Homes",
         "SITE_URL": "https://qa.cherishhomesrealty.com"
       },
       "send_email": [
