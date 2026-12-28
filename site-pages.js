@@ -12,7 +12,7 @@ import { featureCatalog } from './assumable-automation.js';
 
 const has = (...w) => '(' + w.map(x => `contains(tolower(PublicRemarks),'${x}')`).join(' or ') + ')';
 const TEXT = 'the listing description', FIELD = 'the MLS fields';
-const NELLIS = 'Latitude ge 36.12 and Latitude le 36.36 and Longitude ge -115.18 and Longitude le -114.89';
+const NELLIS = 'Latitude ge 36.155 and Latitude le 36.32 and Longitude ge -115.14 and Longitude le -114.94';
 
 /* params: conditions the normal home search already knows. clauses: extra conditions for the feed, best first. */
 export const FEATURES = {
@@ -47,8 +47,8 @@ export const FEATURES = {
     faq: [['How do I confirm a home has no HOA?', 'The preliminary title report lists recorded community rules (CC&Rs). Ask your agent to check it during your due diligence period.']],
     params: { hoa: 'no', type: 'House' }, clauses: [{ filter: '', by: FIELD }] },
   'near-nellis-afb': { nav: 'Near Nellis AFB', h1: 'Homes for sale near Nellis Air Force Base', title: 'Homes for Sale near Nellis AFB, Las Vegas',
-    desc: 'Homes for sale within about eight miles of Nellis Air Force Base, for service members, veterans and civilians. Live from the MLS.',
-    body: ['This search covers homes within about eight miles of the base, in northeast Las Vegas and North Las Vegas. Drive the route at your commute time, and check for aircraft noise in person.', 'Buying with a VA loan? You may be able to buy with no down payment, and some sellers have a low-rate VA loan you could take over.'],
+    desc: 'Homes for sale within about six miles of Nellis Air Force Base, for service members, veterans and civilians. Live from the MLS.',
+    body: ['This search covers homes within about six miles of the base, in northeast Las Vegas and North Las Vegas. Drive the route at your commute time, and check for aircraft noise in person.', 'Buying with a VA loan? You may be able to buy with no down payment, and some sellers have a low-rate VA loan you could take over.'],
     faq: [['Can a VA loan be assumed?', 'Yes, with the loan servicer’s approval, and the buyer does not have to be a veteran. The seller’s entitlement can stay tied up unless an eligible veteran substitutes their own.'], ['Do I need a down payment with a VA loan?', 'Often not, if you qualify and have full entitlement. Your lender confirms this with your Certificate of Eligibility.']],
     clauses: [{ filter: NELLIS, by: 'the map location' }], links: [['/assumable-homes', 'Homes with assumable VA and FHA loans'], ['/fha-va-calculator', 'VA loan calculator']] }
 };
