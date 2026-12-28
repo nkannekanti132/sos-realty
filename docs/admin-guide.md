@@ -793,7 +793,8 @@ flowchart TD
 - **Approve** covers only the version you opened. If the poster changed it since, you are asked to reload.
 - **Block this person** hides their posts and stops their messages. Undo it under Blocked people.
 - You can read a conversation only after one of the two people reports it.
-- To add Rooms to the top menu: **Website menu** → add an item with an outside link to `https://cherishhomesrealty.com/rooms`.
+- **Rooms** is in the top menu automatically. Rename, move, hide or delete it in **Website menu**.
+- **No account needed:** people confirm an email with a 6-digit code (15 minutes, 5 tries, 4 codes an hour per email). They show in Review with their name and email, and can be blocked like anyone else. This opens Rooms only, never the rest of the site or admin.
 - Limits: Las Vegas Valley ZIP codes only, stays of 31 days or more, 10 homes per person, 12 rooms and 12 photos per home.
 - Photos are in the backup bucket under `room-photos/`. They are not part of the daily backup file.
 - Code: `rooms.js` (server), `rooms-ui.js` and `rooms.css` (page), `tests/rooms.test.mjs`.
@@ -814,6 +815,12 @@ flowchart LR
 - **Add a feature page:** add an entry to `FEATURES` in `site-pages.js`. Add one only if it has its own useful text, because thin copies hurt search ranking.
 - To add these to the top menu: **Website menu** → add an item with an outside link.
 - Code: `site-pages.js` (pages), `site-pages-ui.js` (tools), `featureCatalog` in `assumable-automation.js` (listings), `tests/site-pages.test.mjs`.
+
+## 16. Which site sent this email?
+
+- **QA test site:** the subject starts with **[QA]**, the sender's name ends with **QA**, and an orange bar at the top says it is a test. Phone alerts start with **[QA]** too.
+- **Live site:** no label, because buyers, clients and agents read those emails.
+- This covers every sender: sign-in codes, inquiries, Rooms, the newsletter and Gmail outreach. It follows `SITE_URL` in `wrangler.jsonc`. Code: `email-label.js`.
 
 ## Keeping this guide current
 

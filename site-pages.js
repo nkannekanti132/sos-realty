@@ -105,7 +105,7 @@ export function sitePage(url, indexable) {
 <meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(p.desc)}"><meta property="og:url" content="${esc(canon)}"><meta property="og:image" content="${origin}/assets/app/icon-512.png">
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
 <link rel="icon" href="/favicon.ico?v=1"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet"><link href="/rooms.css?v=2" rel="stylesheet"></head>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet"><link href="/rooms.css?v=3" rel="stylesheet"></head>
 <body><header class="rm-top"><a class="rm-brand" href="/"><img src="/assets/sos-logo-white.webp" alt="SOS Realty Group" width="52" height="44"><span>Janardhan Vangala<small>SOS Realty Group LLC</small></span></a><nav aria-label="Main menu">${NAV.map(([h, t]) => `<a href="${h}"${h === path || (h === '/homes' && p.feature) ? ' aria-current="page"' : ''}>${esc(t)}</a>`).join('')}</nav></header>
 <main id="sp" data-tool="${p.tool}"${p.feature ? ` data-feature="${p.feature}"` : ''} data-about="${esc(p.about)}" data-intent="${p.intent}">
 <nav class="sp-crumbs" aria-label="Breadcrumb">${crumbs.map(([t, h], i) => i === crumbs.length - 1 ? `<span aria-current="page">${esc(t)}</span>` : `<a href="${h}">${esc(t)}</a> › `).join('')}</nav>

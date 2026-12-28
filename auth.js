@@ -24,6 +24,7 @@
  * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
  * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
+import { labelTitle, labelName, labelText, labelHtml } from './email-label.js';
 import { addColumn } from './db-columns.js';
 import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
 import { makeTwoFA } from './twofa.js';
@@ -239,11 +240,11 @@ function assertCloudflareEmailConfigured(env, flags) {
 export async function sendCloudflareOtpEmail(env, flags, { to, subject, text, html }) {
   const { fromEmail, fromName } = assertCloudflareEmailConfigured(env, flags);
   const res = await env.EMAIL.send({
-    from: { email: fromEmail, name: fromName },
+    from: { email: fromEmail, name: labelName(env, fromName) },
     to,
-    subject,
-    text,
-    html
+    subject: labelTitle(env, subject),
+    text: labelText(env, text),
+    html: labelHtml(env, html)
   });
   return { messageId: res && res.messageId ? res.messageId : null };
 }
