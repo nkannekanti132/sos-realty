@@ -18,7 +18,7 @@
   // OTP_FROM_EMAIL must be on a custom domain onboarded to Cloudflare Email Service (Email Sending);
   // can also be overridden via "Verification sender email" in Admin → Configuration → Sign-in.
   "vars": {
-    "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
+    "GOOGLE_CLIENT_ID": "153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com",
     "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
     "OTP_FROM_NAME": "SOS Realty",
     "SITE_URL": "https://cherishhomesrealty.com"
@@ -49,7 +49,7 @@
   // Previews do not inherit top-level bindings or vars, so send_email and vars must be declared here too.
   "previews": {
     "vars": {
-      "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
+      "GOOGLE_CLIENT_ID": "153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com",
       "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
       "OTP_FROM_NAME": "SOS Realty",
       "SITE_URL": "https://cherishhomesrealty.com"
@@ -79,7 +79,7 @@
       "routes": [{ "pattern": "qa.cherishhomesrealty.com", "custom_domain": true }],
       "workers_dev": true,
       "vars": {
-        "GOOGLE_CLIENT_ID": "405623352227-9qbbq8nceo99dc5r7an4i564nl5rtds3.apps.googleusercontent.com",
+        "GOOGLE_CLIENT_ID": "153620477755-7nlgf4rcdfu739u194331oj05ttm6bs5.apps.googleusercontent.com",
         "OTP_FROM_EMAIL": "noreply@cherishhomesrealty.com",
         "OTP_FROM_NAME": "SOS Realty",
         "SITE_URL": "https://qa.cherishhomesrealty.com"
