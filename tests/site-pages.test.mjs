@@ -42,3 +42,10 @@ test('homes by feature: falls back when a field is refused, drops private fields
   const n = asked.length; await get('pool?minBeds=3'); assert.equal(asked.length, n + 1, 'the refused field is not asked for again');
   assert.equal((await get('nope')).live, false); assert.equal(Object.keys(FEATURES).length, 7);
 });
+test('robots.txt, sitemap.xml and llms.txt answer through the Worker', async () => {
+  const { default: worker } = await import('../worker.js'), empty = { bind: () => empty, first: async () => null, all: async () => ({ results: [] }), run: async () => ({}) };
+  const env = { DB: { prepare: () => empty, batch: async () => [] }, ASSETS: { fetch: async () => new Response('asset') } };
+  for (const [p, want] of [['robots.txt', /Sitemap:/], ['sitemap.xml', /property-tax-cap/], ['llms.txt', /homes\/rv-garage/], ['llms-full.txt', /tax cap/i]]) {
+    const r = await worker.fetch(new Request('https://cherishhomesrealty.com/' + p), env); assert.equal(r.status, 200, p); assert.match(await r.text(), want, p);
+  }
+});

@@ -265,7 +265,7 @@ export function llmsTxt(full) {
   return t;
 }
 
-export function seoRoute(env, request, url) {
+export async function seoRoute(env, request, url) {
   const txt = (body, type) => new Response(body, { headers: { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...(isIndexable(url.hostname) ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }) } });
   if (url.pathname === '/robots.txt') return txt(robotsTxt(url), 'text/plain');
   if (url.pathname === '/sitemap.xml') return txt(sitemapXml(), 'application/xml');
