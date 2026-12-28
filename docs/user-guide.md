@@ -371,3 +371,11 @@ flowchart LR
 - **Homes by feature** (`/homes`): RV garage or parking, casita, pool, single-story, 55+, no HOA, and near Nellis AFB. Each page says how homes were found. Searches that read the listing description can miss homes or include a near match, so confirm the feature before you tour.
 
 Results are estimates and general information, not tax or legal advice.
+
+### Saving homes, searches and alerts (updated Dec 28, 2026)
+
+- If you're not signed in, saved homes and searches are kept on this browser only. Sign in or create a free account to keep them on all your devices; what you saved moves to your account.
+- When you save a search while signed in, you're asked whether to also get a daily email of new homes that match. Saving a search alone doesn't send emails.
+- Alerts can be paused, resumed or **deleted** under Saved homes & searches.
+- Creating an account asks you to type your password twice and to agree to the Terms of use and Privacy policy. The newsletter box is off unless you tick it.
+- Every listing shows **Listed by**, the brokerage that listed the home.

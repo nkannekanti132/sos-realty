@@ -1022,3 +1022,6 @@ form.vw-on .rt-edit,form.vw-on .rt-edit *{user-select:text;-webkit-user-select:t
 .br-thumb{width:84px;height:64px;flex:0 0 84px;border-radius:8px;background:#0a1830 center/cover;display:grid;place-items:center;overflow:hidden;color:#cbd5e1;font-size:12px}
 .br-thumb img{width:100%;height:100%;object-fit:contain}.br-img b{display:block;font-size:13.5px}.br-img small{display:block}
 .br-img-act{display:flex;gap:12px;margin-top:6px}.br-img-act label{cursor:pointer}.br-note{margin-top:18px}
+/* Users → Saves (Dec 28, 2026) */
+.ua-row>td{background:#fbfaf6}.ua-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;padding:6px 2px}
+.ua-col h4{margin:0 0 6px;font-size:13px}.ua-col ul{margin:0;padding-left:18px;font-size:13px}.ua-col li{margin:4px 0}

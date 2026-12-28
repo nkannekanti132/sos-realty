@@ -419,7 +419,7 @@ export function leadOut(r, signal) {
     type: r.lead_type || typeFromIntent(r.intent), transactionType: r.transaction_type || '', tags: parse(r.tags, []), starred: !!r.starred, archived: !!r.archived,
     contactType: r.contact_type === 'Client' ? 'Client' : 'Lead', clientSince: r.client_since || '',
     assignedTo: r.assigned_to || '', nextFollowUp: r.next_follow_up || '', lastContactedAt: r.last_contacted_at || '',
-    updatedAt: r.updated_at || r.submitted_at, userId: r.user_id || null, registered: !!r.user_id, profile: parse(r.profile, {}),
+    updatedAt: r.updated_at || r.submitted_at, userId: r.user_id || null, registered: !!r.user_id, fromSite: !!(r.client_id || r.user_id), profile: parse(r.profile, {}),
     ...(signal || { score: 0, heat: 'Cold', views: 0, saves: 0, searches: 0, alerts: 0, inquiries: 1, notes: 0, lastActivity: r.submitted_at })
   };
 }
