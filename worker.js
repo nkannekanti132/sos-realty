@@ -1136,8 +1136,10 @@ export default {
     })());
   },
   async fetch(request, rawEnv) {
-    const env = withSecrets(rawEnv);
     const url = new URL(request.url);
+    // QA issue CHR-01 (Dec 28, 2026): www.cherishhomesrealty.com (any www. address) goes to the same page on the main address.
+    if (/^www\./i.test(url.hostname)) { url.hostname = url.hostname.replace(/^www\./i, ''); url.protocol = 'https:'; return Response.redirect(url.toString(), 301); }
+    const env = withSecrets(rawEnv);
     const brand = await withBrand(env);
     // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
     // Newsletter confirm / unsubscribe / change pages (links in the emails).
