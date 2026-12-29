@@ -171,7 +171,7 @@
     form: () => money('income', 'Household income', 120000, '/ yr', 'Before taxes.') + money('debts', 'Monthly debt payments', 500, '/ mo', 'Car, student loans, minimum card payments. Not rent.')
       + money('down', 'Down payment', 50000) + field('rate', 'Interest rate', 6.5, { post: '%' }) + termSelect(30)
       + pctField('tax', 'Property tax', 0.6, '% of the price each year.') + money('insurance', 'Home insurance', 1500, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo')
-      + `<div class="mc-pair">${pctField('front', 'Housing limit', 28)}${pctField('back', 'Total debt limit', 36)}</div><small class="mc-hint">Common limits are 28% / 36% of gross income (FHA often allows 31% / 43%, some loans more).</small>`,
+      + `<div class="mc-pair mc-pair-even">${pctField('front', 'Housing limit', 28)}${pctField('back', 'Total debt limit', 36)}</div><small class="mc-hint">Common limits are 28% / 36% of gross income (FHA often allows 31% / 43%, some loans more).</small>`,
     calc(f) {
       const inc = num(f, 'income') / 12, debts = num(f, 'debts'), D = num(f, 'down'), rate = num(f, 'rate'), n = num(f, 'years', 30) * 12;
       const t = num(f, 'tax') / 1200, c = num(f, 'insurance') / 12 + num(f, 'hoa'), k = pmt(1, rate, n), pmiR = 0.5 / 1200;

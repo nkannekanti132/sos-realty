@@ -105,3 +105,20 @@ label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;
   .adm-link{padding:8px 4px}
   .adm-side button{min-height:42px}
 }
+
+/* ---------- Phones: nothing wider than the screen (Dec 29, 2026) ----------
+   Pages inside the site's page view can't scroll sideways, so anything wider than the screen used to be cut off.
+   Boxes count their padding in their width, long words and addresses wrap, and wide tables scroll inside themselves. */
+.studio-overlay,.studio-overlay *{box-sizing:border-box}
+.studio-overlay img,.studio-overlay video,.studio-overlay iframe,.studio-overlay svg{max-width:100%}
+.studio-overlay :is(h1,h2,h3,h4,p,li,dd,dt,td,th,span,a,b,small,label){overflow-wrap:anywhere}
+.studio-overlay :is(.mc-form,.mc-out,form,section,article,aside,fieldset,.studio-wrap,.property-layout,.property-main,.property-aside){max-width:100%;min-width:0}
+@media (max-width:760px){
+  .studio-overlay table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .studio-overlay pre{max-width:100%;overflow-x:auto}
+  .studio-overlay input,.studio-overlay select,.studio-overlay textarea{max-width:100%;min-width:0}
+  .studio-overlay [style*="grid-template-columns"],.studio-overlay .mc-grid,.studio-overlay .mc-row{min-width:0}
+}
+.mc-pair>*{min-width:0}
+.mc-pair.mc-pair-even{grid-template-columns:1fr 1fr}
+.mc-field{min-width:0;grid-template-columns:minmax(0,1fr)}

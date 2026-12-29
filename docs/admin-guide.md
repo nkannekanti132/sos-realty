@@ -929,6 +929,13 @@ Every screen uses the same controls (`ui.css`, loaded last):
 
 All buttons are the same height (36 px; 42 px on phones and tablets), the same corner radius, and show the same gold focus ring for keyboard users; disabled buttons are faded. Text boxes and drop-downs in the admin are the same height with the same gold focus ring. The admin side menu has one hover and one selected style. Scroll bars inside tables, menus and pop-ups are thin and grey; the page's own scroll bar is unchanged. Sideways filter bars show a thin scroll bar when you use a mouse.
 
+**Phones: nothing wider than the screen (Dec 29, 2026).** Pages open inside the site's page view, which doesn't scroll sideways, so anything wider than the phone used to be cut off at the right edge. Now, on every public page:
+- boxes count their padding inside their width, and pictures, videos and maps never go past the screen;
+- long words, addresses, subdivision names and links wrap onto the next line;
+- wide tables scroll sideways inside their own box (swipe the table, not the page);
+- calculator fields side by side (for example *Housing limit* and *Total debt limit*) share the width evenly.
+The check is run with a headless Chrome at iPhone widths (375 px and 390 px) across the listing, search, assumable, rentals, new-construction, calculator and account pages.
+
 ### QA fixes, Dec 28, 2026
 
 - **Users → Saves:** click **View** on a user's row to see that buyer's saved homes, saved searches and listing alerts, and **Delete** any of them. (Database → favorites / savedSearches / alerts shows only your own.) Homes, searches and alerts a visitor saved before signing in move to their account when they sign in.
