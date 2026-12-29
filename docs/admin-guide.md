@@ -951,3 +951,33 @@ flowchart LR
   Q -->|Yes| AL[Daily alert created]
   Q -->|No| N[Saved search only]
 ```
+
+### Work Hours (Settings menu, admins only)
+
+Hours per day since development started (Dec 11, 2026), Pacific time:
+
+- **Janardhan active** and **Nikhil active**: time spent asking for changes, reading replies and testing.
+- **Claude building**: build time of Claude in this workspace (passive). **Other AI building**: other Claude sessions and Cursor.
+- **Changes**, **PRs merged**, and **Admin activity on the site** (sign-ins and recorded admin actions per admin).
+
+The development numbers come from the code history (`docs/work-log.json`, rebuilt with every change by `tools/work-log.mjs`). Build time is a lower bound: work that ended without a code change isn't counted. Active time is an estimate (15 minutes per work session plus 5 minutes per pull request; Nikhil 5 minutes per commit or merge plus 15 per Cursor session). Type real minutes into any box to replace an estimate; clear the box to go back. **Export CSV** downloads the table.
+
+### Accounts to review (Overview and Users)
+
+When someone creates a website account and they look like a contact you already have (same email, same phone, or same first and last name), the account is **not** linked automatically. It appears under **Accounts to review** on Overview and Users, side by side with the contact, and you get a phone notification:
+
+- **Link to this contact**: the account and the contact become one record (their saves, showings and notes together). Other look-alikes for that account are closed.
+- **Different person**: kept apart. When no look-alikes are left, a new contact is made for the account.
+
+With no look-alike, a new contact is made at once, as before.
+
+```mermaid
+flowchart LR
+  S[New website account] --> M{Same email, phone or name as a contact?}
+  M -- No --> N[New contact made]
+  M -- Yes --> R[Accounts to review + phone notification]
+  R -->|Link to this contact| L[Account linked to the contact]
+  R -->|Different person| D{Other look-alikes left?}
+  D -- No --> N
+  D -- Yes --> R
+```

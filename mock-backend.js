@@ -84,6 +84,10 @@
     getAlerts(){return remote.on?remote.alerts:[];},
     async subscribeAlerts(data){if(!remote.on)return offline;const v={...data,id:'A-'+Date.now(),active:true,createdAt:new Date().toISOString()};remote.alerts=[v,...remote.alerts];const {id,active,createdAt,...rest}=v;mutate('alert.save',{id,createdAt,data:rest});return v;},
     rebuildListings(){rebuild();},
+    // Work Hours (Dec 29, 2026): work.get / work.set, admins only.
+    // Accounts to review (Dec 29, 2026): no argument lists them; {id, decision:'link'|'different'} decides one.
+    accountMatches(decide){if(!remote.on)return offline;return decide?mutate('match.decide',decide):mutate('match.list',{});},
+    work(action,payload){if(!remote.on)return offline;return mutate('work.'+action,payload||{});},
     removeAlert(id){if(!remote.on)return [];remote.alerts=remote.alerts.filter(x=>String(x.id)!==String(id));mutate('alert.remove',{id});return remote.alerts;},
     // Admin: one user's saved homes, searches and alerts; kind favorite|search|alert to delete one (QA CHR-02).
     userActivity(userId,remove){if(!remote.on)return offline;return remove?mutate('user.activity.remove',{userId,...remove}):mutate('user.activity',{userId});},

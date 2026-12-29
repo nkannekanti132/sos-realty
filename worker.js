@@ -30,6 +30,7 @@ import { PAYMENTS_SCHEMA, PAYMENTS_RESET_TABLES, paymentsState, paymentsAction }
 import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsAction, runGreetings, sendTestEmail } from './greetings.js';
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { loadBrand, brandAsset, brandResponse, brandEmailBinding, brandAction } from './brand.js';
+import { workAction } from './work-hours.js';
 import { armAction, armMigrate, ARM_RESET_TABLES } from './arm-records.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
@@ -41,7 +42,7 @@ import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
 import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured } from './auth.js';
-import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp, syncClients } from './crm.js';
+import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp, syncClients, accountMatchAction } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
 function withSecrets(env) {
@@ -641,6 +642,12 @@ async function mutate(env, request, body) {
   // Branding (Admin → Branding), admins only.
   const brandResult = await brandAction(env, { user, client, admin }, action, payload);
   if (brandResult) return brandResult;
+  // Work Hours (Admin → Settings), admins only.
+  const workResult = await workAction(env, { user, client, admin }, action, payload);
+  if (workResult) return workResult;
+  // Accounts to review (new account looks like an existing contact), admins only.
+  const matchResult = await accountMatchAction(env, { user, client, admin }, action, payload);
+  if (matchResult) return matchResult;
   const refiResult = await refiAction(env, { user, client, admin }, action, payload);
   if (refiResult) return refiResult;
   // Price Changes: prices.pull and prices.review (admins), prices.public (everyone).
@@ -1157,7 +1164,7 @@ export default {
       }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' } });
     }
     // The admin guide is for signed-in admins only (Help → Admin guide). Everything else outside /api/ is a plain file.
-    if (url.pathname === '/docs/admin-guide.md' || url.pathname === '/docs/tools-guide.md') {
+    if (url.pathname === '/docs/admin-guide.md' || url.pathname === '/docs/tools-guide.md' || url.pathname === '/docs/work-log.json') {
       await ensure(env);
       const user = await currentUser(env, request).catch(() => null);
       if (!user || user.role !== 'admin') return new Response('Admins only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
