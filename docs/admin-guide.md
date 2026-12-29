@@ -201,6 +201,8 @@ flowchart LR
   R --> R3[Referred by / referred others]
 ```
 
+**Setting a spouse:** in Contact details, type part of the name in the Spouse search box, then **pick the person from the list** under it and press Save details. Both contacts are linked to each other. If you type a name but don't pick one, Save stops and asks you to pick, so the spouse is never silently left out (Dec 29, 2026). Pressing Enter in the search box picks the first match, so check the list shows the right person.
+
 - **Next follow-up** is a date on the contact, separate from task due dates. When it's in the past, the contact shows **Follow-up overdue**. Change or clear the date in Contact details.
 - **Spouse**: pick from contacts (searchable). Both contacts are linked to each other.
 - **Relationships**: link any two contacts. **Parent/Child**, **Grandparent/Grandchild** and **Employer/Employee** read the other way round from the other contact; other relationships read the same from both sides. You can edit the list under **Settings → Dropdowns → Contacts → Relationship**.

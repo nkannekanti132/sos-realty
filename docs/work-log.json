@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-29T11:36:53.020Z",
+ "generatedAt": "2026-12-29T21:29:21.670Z",
  "timezone": "Pacific",
  "method": {
   "passive": "AI commits grouped into sessions (gap under 45 min), each from 20 min before its first commit to its last. A lower bound.",
@@ -298,12 +298,12 @@
   },
   {
    "date": "2026-12-29",
-   "passiveMin": 21,
+   "passiveMin": 34,
    "passiveOtherMin": 0,
    "sessions": 1,
    "otherSessions": 0,
    "cursorSessions": 0,
-   "requests": 4,
+   "requests": 5,
    "otherAiCommits": 0,
    "janardhanMerges": 0,
    "nikhilCommits": 0,
@@ -311,7 +311,7 @@
    "janardhanActiveMin": 15,
    "nikhilActiveMin": 0,
    "firstAt": "2026-12-29T11:22:44.000Z",
-   "lastAt": "2026-12-29T11:23:37.000Z"
+   "lastAt": "2026-12-29T11:36:53.000Z"
   }
  ]
 }
