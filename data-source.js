@@ -791,7 +791,12 @@
         address: p.UnparsedAddress,
         price: status === 'Sold' ? (p.ClosePrice || p.ListPrice) : p.ListPrice,
         beds: Number(p.BedroomsTotal) || 0,
-        baths: Number(p.BathroomsTotalInteger) || 0,
+        // Full + half baths when the MLS gives them (3 full + 1 half = 3.5, matching the listing remarks); else the total.
+        baths: p.BathroomsFull != null && p.BathroomsFull !== '' ? (Number(p.BathroomsFull) || 0) + (Number(p.BathroomsHalf) || 0) * 0.5 : Number(p.BathroomsTotalInteger) || 0,
+        office: p.ListOfficeName || '',
+        state: p.StateOrProvince || '',
+        county: p.CountyOrParish || '',
+        zip: p.PostalCode || '',
         sqft: Number(p.LivingArea) || 0,
         category: face.category || ['family'],
         image: photos[0] || '',
@@ -889,6 +894,15 @@
         // Every city in the MLS data with its home count (Dec 25, 2026: the site is no longer limited to 4 cities).
         DataPorts.feedCities = Array.isArray(data.cities) ? data.cities : null;
         try { window.dispatchEvent(new CustomEvent('sos-cities')); } catch {}
+        // New construction (QA issue CHR-10, Dec 28, 2026): the page lists the homes the site has loaded, and at start-up that is
+        // only one. Load up to 60 MLS new-construction listings in the background, then tell the page.
+        fetch('/api/listings?browse=1&newbuild=1&top=60').then(r => r.json()).then(d => {
+          if (!d || !d.live) return;
+          const have = new Set(liveProperties.map(x => x.ListingKey));
+          (d.properties || []).forEach(x => { if (!have.has(x.ListingKey)) liveProperties.push(x); });
+          liveMedia.push(...(d.media || []));
+          try { window.MockAPI && MockAPI.rebuildListings && MockAPI.rebuildListings(); window.dispatchEvent(new CustomEvent('sos-newbuilds')); } catch {}
+        }).catch(() => {});
         return true;
       }
       return false;

@@ -42,7 +42,15 @@ async function salt(env) {
 }
 /* A deal number that cannot be turned back into the listing. */
 async function dealId(prefix, key, s) { return prefix + '-' + (await sha(s + ':' + key)).slice(0, 6).toUpperCase(); }
-const zipOf = address => { const m = String(address || '').match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/); return m ? m[1] : ''; };
+/* QA issue CHR-16 (Dec 28, 2026): the ZIP only after the state ("NV 89123") or at the very end after a comma or space,
+   and never the house number at the start ("11261 Some St" used to give ZIP 11261). */
+const zipOf = address => {
+  const a = String(address || '').trim();
+  const m = a.match(/\b(?:NV|Nevada|AZ|Arizona|UT|Utah|CA|California)\.?,?\s+(\d{5})(?:-\d{4})?\b/i) || a.match(/[,\s](\d{5})(?:-\d{4})?$/);
+  if (!m) return '';
+  if (a.indexOf(m[1]) === 0) return '';
+  return m[1];
+};
 const num = v => v == null || v === '' ? null : Number(v);
 /* Principal and interest on the remaining balance over the remaining term. */
 export function piPayment(balance, rate, months) {

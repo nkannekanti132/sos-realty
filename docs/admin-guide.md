@@ -928,3 +928,26 @@ Every screen uses the same controls (`ui.css`, loaded last):
 | **Expand all / Collapse all** | Two secondary buttons, always in that order, at the right end of the toolbar | Tasks (Group view), Configurations, Dropdowns |
 
 All buttons are the same height (36 px; 42 px on phones and tablets), the same corner radius, and show the same gold focus ring for keyboard users; disabled buttons are faded. Text boxes and drop-downs in the admin are the same height with the same gold focus ring. The admin side menu has one hover and one selected style. Scroll bars inside tables, menus and pop-ups are thin and grey; the page's own scroll bar is unchanged. Sideways filter bars show a thin scroll bar when you use a mouse.
+
+### QA fixes, Dec 28, 2026
+
+- **Users → Saves:** click **View** on a user's row to see that buyer's saved homes, saved searches and listing alerts, and **Delete** any of them. (Database → favorites / savedSearches / alerts shows only your own.) Homes, searches and alerts a visitor saved before signing in move to their account when they sign in.
+- **Reset database:** turned off on the live site (it erases users, contacts and saves). On QA it needs **RESET** typed and saves a backup first. To bring data back on the live site, use **Backups**.
+- **Admin addresses:** each section has its own address, for example `#studio/admin/users` or `#studio/admin/tasks`, so you can bookmark or share it.
+- **Lead conversion** counts only leads from the website's forms and sign-ups (not imported contacts, closed loans or lost clients), divided by visitors.
+- **Showings → Toured, last 30 days** counts homes marked Toured (or second showing, offer, under contract, closed) whose showing date was in the last 30 days. Watch list and Rejected homes are not counted.
+- **Listings:** every card and listing page shows **Listed by** (the listing brokerage) from the MLS. Baths are full + half (3 full and 1 half = 3.5). Missing facts are left out instead of showing "null" or "None". The Walk Score link opens the score for the address.
+- **City picker:** shows each city's real state (some MLS towns are in Utah or Arizona); counts are approximate ("about"), refreshed hourly. The map says how many homes have no map location.
+- **New construction:** lists the MLS's new-construction listings (up to 60), loaded in the background.
+- **Assumable ZIP codes:** read only after the state or at the end of the address, never the house number.
+- **Pages that don't exist** show a page with links to search, assumable homes, calculators and contact.
+
+```mermaid
+flowchart LR
+  V[Visitor saves a home or search, signed out] --> B[(Saved on this browser)]
+  B -->|signs in| U[(Moved to their account)]
+  U --> A[Admin → Users → Saves: view or delete]
+  S[Save search] --> Q{Also email new matches?}
+  Q -->|Yes| AL[Daily alert created]
+  Q -->|No| N[Saved search only]
+```

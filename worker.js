@@ -273,6 +273,11 @@ async function currentUser(env, request) {
 async function readState(env, request) {
   const user = await currentUser(env, request);
   const client = cookie(request, 'sos_client');
+  // QA issue CHR-02/15 (Dec 28, 2026): homes, searches and alerts saved on this browser before signing in move to the account.
+  if (user && client) {
+    await env.DB.batch(['favorites', 'saved_searches', 'alerts'].map(t => env.DB.prepare(`UPDATE ${t} SET user_id = ?, client_id = NULL WHERE client_id = ? AND user_id IS NULL`).bind(user.id, client))).catch(() => {});
+    await env.DB.prepare('DELETE FROM favorites WHERE user_id = ? AND id NOT IN (SELECT MIN(id) FROM favorites WHERE user_id = ? GROUP BY home_id)').bind(user.id, user.id).run().catch(() => {});
+  }
   const [assumable, categories, fields, values, users, leads, favorites, searches, alerts, events] = await Promise.all([
     env.DB.prepare('SELECT * FROM assumable_data').all(),
     env.DB.prepare('SELECT * FROM custom_categories').all(),
@@ -785,6 +790,27 @@ async function mutate(env, request, body) {
     await env.DB.prepare('INSERT INTO alerts (id, user_id, client_id, payload, active, created_at) VALUES (?, ?, ?, ?, 1, ?)').bind(payload.id, user ? user.id : null, user ? null : client, JSON.stringify(payload.data || {}), payload.createdAt).run();
     return json({ ok: true });
   }
+  // Delete an alert (the owner), and admin views of a user's saves (QA issue CHR-02, Dec 28, 2026).
+  if (action === 'alert.remove') {
+    await env.DB.prepare('DELETE FROM alerts WHERE id = ? AND (' + own.column + ' = ?)').bind(String(payload.id), own.value).run();
+    return json({ ok: true });
+  }
+  if (action === 'user.activity' || action === 'user.activity.remove') {
+    if (!admin) return json({ ok: false, error: 'Admins only.' }, 403);
+    const uid = Number(payload.userId);
+    if (action === 'user.activity.remove') {
+      const table = { favorite: 'favorites', search: 'saved_searches', alert: 'alerts' }[payload.kind];
+      if (!table) return json({ ok: false, error: 'Unknown item.' }, 400);
+      const col = payload.kind === 'favorite' ? 'home_id' : 'id';
+      await env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ? AND ${col} = ?`).bind(uid, payload.kind === 'favorite' ? Number(payload.id) : String(payload.id)).run();
+    }
+    const [f, se, al] = await Promise.all([
+      env.DB.prepare('SELECT home_id, created_at FROM favorites WHERE user_id = ? ORDER BY created_at DESC').bind(uid).all(),
+      env.DB.prepare('SELECT id, payload, created_at FROM saved_searches WHERE user_id = ? ORDER BY created_at DESC').bind(uid).all(),
+      env.DB.prepare('SELECT id, payload, active, created_at FROM alerts WHERE user_id = ? ORDER BY created_at DESC').bind(uid).all()]);
+    const parse = x => { try { return JSON.parse(x || '{}'); } catch (e) { return {}; } };
+    return json({ ok: true, favorites: f.results, searches: se.results.map(r => ({ id: r.id, createdAt: r.created_at, ...parse(r.payload) })), alerts: al.results.map(r => ({ id: r.id, active: !!r.active, createdAt: r.created_at, ...parse(r.payload) })) });
+  }
   if (action === 'alert.toggle') {
     await env.DB.prepare('UPDATE alerts SET active = CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id = ? AND (' + own.column + ' = ?)').bind(String(payload.id), own.value).run();
     return json({ ok: true });
@@ -1035,6 +1061,11 @@ async function mutate(env, request, body) {
 async function resetDatabase(env, request) {
   const user = await currentUser(env, request);
   if (!user || user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
+  // QA issue CHR-06 (Dec 28, 2026): never on the live site (it erases users, contacts and saves). QA only, with RESET typed.
+  if (isIndexable(new URL(request.url).hostname)) return json({ ok: false, error: 'Reset is turned off on the live site. To bring data back, use Admin → Backups.' }, 403);
+  const body = await request.json().catch(() => ({}));
+  if (body.confirm !== 'RESET') return json({ ok: false, error: 'Type RESET to confirm.' }, 400);
+  if (env.BACKUPS) await saveBackup(env, { label: 'Before database reset', by: user.name || 'admin' }).catch(() => {});
   await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
@@ -1067,6 +1098,14 @@ async function gmailRoute(env, request, url) {
   }
 }
 
+function notFoundPage(indexable) {
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found | Janardhan Vangala, SOS Realty Group</title>
+<style>body{margin:0;font:16px/1.6 'DM Sans',Arial,sans-serif;background:#0a1830;color:#fff;display:grid;place-items:center;min-height:100vh;padding:24px;box-sizing:border-box}main{max-width:560px;text-align:center}img{height:64px;margin-bottom:18px}h1{font:500 36px/1.2 Georgia,serif;margin:0 0 10px}p{color:#cbd5e1;margin:0 0 22px}nav{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}a{display:inline-block;padding:10px 16px;border-radius:8px;border:1px solid #c9a24e;color:#fff;text-decoration:none;font-weight:600}a.p{background:#c9a24e;color:#0a1830}small{display:block;margin-top:28px;color:#94a3b8}</style></head>
+<body><main><img src="/assets/sos-logo-white.webp" alt="SOS Realty Group"><h1>We couldn’t find that page.</h1><p>The link may be old or mistyped. These will get you where you were going:</p>
+<nav><a class="p" href="/homes-for-sale">Search homes</a><a href="/assumable-homes">Assumable homes</a><a href="/mortgage-calculator">Mortgage calculators</a><a href="/contact">Contact Janardhan</a><a href="/">Home page</a></nav>
+<small>Janardhan Vangala · SOS Realty Group LLC · (702) 215-1838</small></main></body></html>`;
+  return new Response(html, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...(indexable ? {} : { 'X-Robots-Tag': 'noindex' }) } });
+}
 /* Branding (brand.js): emails sent through the email binding or Resend carry the configured names. */
 async function withBrand(env) {
   const brand = await loadBrand(env).catch(() => null);
@@ -1097,8 +1136,10 @@ export default {
     })());
   },
   async fetch(request, rawEnv) {
-    const env = withSecrets(rawEnv);
     const url = new URL(request.url);
+    // QA issue CHR-01 (Dec 28, 2026): www.cherishhomesrealty.com (any www. address) goes to the same page on the main address.
+    if (/^www\./i.test(url.hostname)) { url.hostname = url.hostname.replace(/^www\./i, ''); url.protocol = 'https:'; return Response.redirect(url.toString(), 301); }
+    const env = withSecrets(rawEnv);
     const brand = await withBrand(env);
     // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
     // Newsletter confirm / unsubscribe / change pages (links in the emails).
@@ -1132,7 +1173,15 @@ export default {
     if (!url.pathname.startsWith('/api/') && request.method === 'GET') { const r = await seoRoute(env, request, url).catch(() => null); if (r) return brand ? brandResponse(r, brand) : r; }
     // Branding: replaced images and the configured names in pages, scripts and styles (brand.js).
     if (!url.pathname.startsWith('/api/') && brand) { const r = await brandAsset(env, request, url, brand).catch(e => { console.log('brand asset', e && e.message); return null; }); if (r) return r; }
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith('/api/')) {
+      const res = await env.ASSETS.fetch(request);
+      // QA issue CHR-20 (Dec 28, 2026): a page that doesn't exist gets a proper page with ways forward, not a bare "404".
+      if (res.status === 404 && request.method === 'GET' && /text\/html/.test(request.headers.get('Accept') || '')) {
+        const page = notFoundPage(isIndexable(url.hostname));
+        return brand ? brandResponse(page, brand) : page;
+      }
+      return res;
+    }
     try {
       await ensure(env);
       const client = cookie(request, 'sos_client') || crypto.randomUUID();

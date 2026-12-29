@@ -1378,6 +1378,9 @@ const HOME_CLASS = "(PropertyType eq 'Residential' and " + MULTI_SUBTYPES.map(t 
 const MULTI_CLASS = "(PropertyType eq 'ResidentialIncome' or (PropertyType eq 'Residential' and (" + MULTI_SUBTYPES.map(t => "PropertySubType eq '" + t + "'").join(' or ') + ')))';
 const ANY_CLASS = "(PropertyType eq 'Residential' or PropertyType eq 'ResidentialIncome')";
 const MULTI_FIELDS = PUBLIC_FIELDS + ',NumberOfUnitsTotal,StructureType,NetOperatingIncome,GrossScheduledIncome';
+/* Dec 28, 2026 (QA issues CHR-03/04/09/QA-24): state, ZIP, county and full / half baths. Asked for first; if the feed
+   refused them, the same request is repeated with PUBLIC_FIELDS (a 400 never takes the listings down). */
+const DETAIL_FIELDS = PUBLIC_FIELDS + ',StateOrProvince,PostalCode,CountyOrParish,BathroomsFull,BathroomsHalf';
 export const isMultiQuery = params => params.get('class') === 'multi';
 /* Map area (Dec 26, 2026): ?bbox=south,west,north,east keeps the list to the homes inside the map the visitor is looking at. */
 export function bboxOf(params) {
@@ -1415,6 +1418,9 @@ function publicProperty(row) {
       Latitude: row.Latitude, Longitude: row.Longitude, VirtualTourURLUnbranded: row.VirtualTourURLUnbranded || '', CloseDate: row.CloseDate,
       NewConstructionYN: !!row.NewConstructionYN, BuilderName: row.BuilderName, BuilderModel: row.BuilderModel, PropertyCondition: words(row.PropertyCondition),
       ModificationTimestamp: row.ModificationTimestamp || null,
+      // Listing brokerage (MLS attribution on every card and detail), state, ZIP, county, full / half baths.
+      ListOfficeName: row.ListOfficeName || '', StateOrProvince: row.StateOrProvince || '', PostalCode: row.PostalCode || '',
+      CountyOrParish: row.CountyOrParish || '', BathroomsFull: row.BathroomsFull ?? null, BathroomsHalf: row.BathroomsHalf ?? null,
       ...multiFacts(row)
     },
     media: media.map(item => ({ ResourceRecordKey: row.ListingKey, MediaURL: item.MediaURL, Order: item.Order || 0 }))
@@ -1470,6 +1476,8 @@ function catalogFilter(params, lookupClass = ANY_CLASS) {
   const box = bboxOf(params);
   const area = box ? `Latitude ge ${box.s} and Latitude le ${box.n} and Longitude ge ${box.w} and Longitude le ${box.e}` : '';
   const parts = [state, multi ? MULTI_CLASS : HOME_CLASS, where, area, mine].filter(Boolean);
+  // New construction page (QA issue CHR-10, Dec 28, 2026): only listings the MLS marks as new construction.
+  if (params.get('newbuild') === '1') parts.push('NewConstructionYN eq true');
   const minPrice = Number(params.get('minPrice')), maxPrice = Number(params.get('maxPrice'));
   const minBeds = Number(params.get('minBeds')), minBaths = Number(params.get('minBaths'));
   const days = Number(params.get('days'));
@@ -1611,6 +1619,7 @@ function addressMatches(address, tokens) {
   return tokens.every((tk, i) => i === 0 && /^\d+$/.test(tk) ? words[0] === tk || words.some(w => w === tk) : words.some(w => w.startsWith(tk)));
 }
 function catalogMatch(p, params) {
+  if (params.get('newbuild') === '1' && !p.NewConstructionYN) return false;
   const addr = addressTokens(params);
   if (addr.length) return addressMatches(p.UnparsedAddress, addr);
   const key = (params.get('key') || '').trim();
@@ -1783,7 +1792,7 @@ async function pullMulti(env) {
   const get = link => fetch(link, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
   // If the feed does not offer one of the extra fields, ask again without them; photos are the last thing to give up.
   let res = null;
-  for (const [fields, expand] of [[MULTI_FIELDS, media], [PUBLIC_FIELDS, media], [PUBLIC_FIELDS, '']]) {
+  for (const [fields, expand] of [[MULTI_FIELDS + ',StateOrProvince,PostalCode,CountyOrParish', media], [MULTI_FIELDS, media], [PUBLIC_FIELDS, media], [PUBLIC_FIELDS, '']]) {
     res = await get(start(fields, expand));
     if (res.status !== 400) break;
   }
@@ -1852,6 +1861,7 @@ async function publicCatalogLive(env, url) {
   async function pull(filter, order, top, skip = 0, withCount = false, options = {}) {
     let status = 0;
     const plans = (options.noMedia ? [''] : expands).map(expand => [options.fields || PUBLIC_FIELDS, expand]);
+    if (!options.fields) plans.unshift([DETAIL_FIELDS, options.noMedia ? '' : expands[0]]);
     if (options.extra) plans.unshift([MULTI_FIELDS, expands[0]]);
     for (const [fields, expand] of plans) {
       let query = TRESTLE_PROPERTY + '?$select=' + encodeURIComponent(fields) + '&$filter=' + encodeURIComponent(filter) + '&$orderby=' + encodeURIComponent(order) + '&$top=' + top;
@@ -1936,25 +1946,28 @@ async function publicCatalogLive(env, url) {
 
 /* Every city with homes for sale and how many, for the city menus, read from the feed (City only) when the saved home
    list is too big to keep (13,000+ homes since Dec 25, 2026). Kept 6 hours in storage and 30 minutes in memory. */
-const CITIES_KEY = 'reports/cities.json';
+const CITIES_KEY = 'reports/cities-v2.json';
 let citiesMem = null;
 async function liveCities(env, access) {
   if (citiesMem && Date.now() - citiesMem.at < 30 * 60000) return citiesMem.list;
   if (env.BACKUPS) {
     const obj = await env.BACKUPS.get(CITIES_KEY).catch(() => null);
     const saved = obj ? await obj.json().catch(() => null) : null;
-    if (saved && Array.isArray(saved.list) && Date.now() - Date.parse(saved.builtAt) < 6 * 3600000) { citiesMem = { at: Date.now(), list: saved.list }; return saved.list; }
+    if (saved && Array.isArray(saved.list) && Date.now() - Date.parse(saved.builtAt) < 1 * 3600000) { citiesMem = { at: Date.now(), list: saved.list }; return saved.list; }
   }
-  const n = {};
-  let url = TRESTLE_PROPERTY + '?$select=ListingKey,City&$filter=' + encodeURIComponent(FOR_SALE + ' and ' + HOME_CLASS) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=1000';
+  // Dec 28, 2026 (QA issue CHR-09): each city's state too (the MLS covers some Utah and Arizona towns), so labels aren't all "NV".
+  const n = {}, st = {};
+  const first = sel => TRESTLE_PROPERTY + '?$select=' + sel + '&$filter=' + encodeURIComponent(FOR_SALE + ' and ' + HOME_CLASS) + '&$orderby=' + encodeURIComponent('ListingKey asc') + '&$top=1000';
+  let url = first('ListingKey,City,StateOrProvince');
   for (let page = 0; url && page < 25; page++) {
-    const res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    let res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } });
+    if (res.status === 400 && page === 0) { url = first('ListingKey,City'); res = await fetch(url, { headers: { authorization: 'Bearer ' + access, accept: 'application/json' } }); }
     if (!res.ok) throw new Error('Trestle answered ' + res.status + ' for the city list.');
     const data = await res.json();
-    for (const r of data.value || []) { const c = String(r.City || '').trim(); if (c) n[c] = (n[c] || 0) + 1; }
+    for (const r of data.value || []) { const c = String(r.City || '').trim(); if (c) { n[c] = (n[c] || 0) + 1; if (r.StateOrProvince) st[c] = String(r.StateOrProvince).trim(); } }
     url = data['@odata.nextLink'] || null;
   }
-  const list = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([city, count]) => ({ city, count }));
+  const list = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([city, count]) => ({ city, count, state: st[city] || 'NV' }));
   if (!list.length) return undefined;
   citiesMem = { at: Date.now(), list };
   if (env.BACKUPS) await env.BACKUPS.put(CITIES_KEY, JSON.stringify({ builtAt: new Date().toISOString(), list })).catch(() => {});

@@ -292,3 +292,18 @@
 
   document.addEventListener('DOMContentLoaded',async()=>{initPage();initInteractions();renderListings();if(window.DataPorts?.feedReady)await DataPorts.feedReady;renderListings();if(window.DataPorts?.ready)await DataPorts.ready;renderListings();});
 })();
+
+/* QA issue CHR-19 (Dec 28, 2026): the footer and mobile-menu "Sign in / sign up" buttons say "My account" while signed in. */
+(function () {
+  const sync = () => {
+    const u = window.MockAPI && MockAPI.currentUser && MockAPI.currentUser();
+    document.querySelectorAll('button[data-studio="account"]:not(#headerAccount)').forEach(b => {
+      if (b.dataset.outLabel == null) b.dataset.outLabel = b.innerHTML;
+      const want = u ? 'My account' + (b.querySelector('span') ? ' <span>↗</span>' : '') : b.dataset.outLabel;
+      if (b.innerHTML !== want) b.innerHTML = want;
+    });
+  };
+  setInterval(sync, 1500);
+  document.addEventListener('click', () => setTimeout(sync, 400));
+  window.addEventListener('load', sync);
+})();

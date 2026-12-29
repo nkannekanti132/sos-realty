@@ -28,8 +28,12 @@
         } else if (child.nodeType === 1 && child.tagName !== 'BR') walk(child);
       });
     };
+    const full = el.textContent.replace(/\s+/g, ' ').trim();
     walk(el);
     el.classList.add('split-words');
+    // QA issue CHR-20 (Dec 28, 2026): read as normal words ("Las Vegas Valley homes"), not one run-together string.
+    if (full && !el.hasAttribute('aria-label')) el.setAttribute('aria-label', full);
+    el.querySelectorAll('.w').forEach(w => w.setAttribute('aria-hidden', 'true'));
   }
 
   function initReveals() {
