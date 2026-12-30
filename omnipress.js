@@ -6,10 +6,13 @@
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   /* Formatted text (task descriptions): bold, italic, underline, bullet and numbered lists (nested), line breaks.
      Stored as a small set of HTML tags; shown only after keeping those tags and dropping everything else. */
-  const isRich=s=>/<(ul|ol|li|b|strong|i|em|u|br|div|p)\b[^>]*>/i.test(String(s||''));
+  const isRich=s=>/<(ul|ol|li|b|strong|i|em|u|br|div|p|img)\b[^>]*>/i.test(String(s||''));
+  /* Dec 30, 2026: pasted screenshots. Only images stored on this site (/api/task-image/…) are kept. */
+  const RT_IMG=/^(?:https?:\/\/[^/]+)?(\/api\/task-image\/[A-Za-z0-9_-]{8,80})$/;
   function richClean(html){const tpl=document.createElement('template');tpl.innerHTML=String(html||'');
     const MAP={B:'b',STRONG:'b',I:'i',EM:'i',U:'u',UL:'ul',OL:'ol',LI:'li',BR:'br',DIV:'div',P:'div'},DROP=/^(SCRIPT|STYLE|TEMPLATE|IFRAME|OBJECT|EMBED|META|LINK|TITLE)$/;
     const walk=node=>{let out='';for(const n of node.childNodes){if(n.nodeType===3){out+=esc(n.nodeValue);continue;}if(n.nodeType!==1||DROP.test(n.tagName))continue;
+      if(n.tagName==='IMG'){const m=String(n.getAttribute('src')||'').match(RT_IMG);if(m&&(!/^https?:/.test(n.getAttribute('src'))||new URL(n.getAttribute('src')).origin===location.origin))out+=`<img src="${m[1]}" alt="Screenshot">`;continue;}
       const tag=MAP[n.tagName];let inner=walk(n);
       if(!tag){const st=n.getAttribute('style')||'';if(/font-weight:\s*(bold|[6-9]00)/i.test(st))inner=`<b>${inner}</b>`;if(/font-style:\s*italic/i.test(st))inner=`<i>${inner}</i>`;if(/text-decoration[^;]*underline/i.test(st))inner=`<u>${inner}</u>`;out+=inner;}
       else if(tag==='br')out+='<br>';else out+=`<${tag}>${inner}</${tag}>`;}return out;};
@@ -21,7 +24,7 @@
   function richText(s){if(!isRich(s))return String(s||'');const tpl=document.createElement('template');tpl.innerHTML=richClean(s);const lines=[];let cur='';
     const flush=()=>{if(cur.trim())lines.push(cur.replace(/\s+$/,''));cur='';};
     const walk=(node,depth)=>{for(const n of node.childNodes){if(n.nodeType===3){cur+=n.nodeValue;continue;}const t=n.tagName;
-      if(t==='BR'){flush();continue;}if(t==='DIV'){flush();walk(n,depth);flush();continue;}
+      if(t==='BR'){flush();continue;}if(t==='IMG'){cur+='[screenshot]';continue;}if(t==='DIV'){flush();walk(n,depth);flush();continue;}
       if(t==='UL'||t==='OL'){flush();let i=0;for(const li of n.children){if(li.tagName==='UL'||li.tagName==='OL'){walk({childNodes:[li]},depth+1);continue;}if(li.tagName!=='LI')continue;i++;cur='  '.repeat(depth)+(t==='OL'?rtNum(i,depth)+'. ':['• ','◦ ','▪ '][depth%3]);walk(li,depth+1);flush();}continue;}
       walk(n,depth);}};walk(tpl.content,0);flush();return lines.join('\n');}
   const usd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(Number(n)||0);
@@ -3451,7 +3454,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   /* ---------- Formatted text editor behaviour ---------- */
   const rtSync=ed=>{const h=ed.closest('.rt-wrap')?.querySelector('input[type=hidden]');if(!h)return;const c=richClean(ed.innerHTML);
     // No formatting used: keep it as plain text (line breaks), like descriptions written before.
-    h.value=/<(ul|ol|b|i|u)>/.test(c)?c:richText(c);ed.classList.toggle('empty',!ed.textContent.trim()&&!ed.querySelector('li'));};
+    h.value=/<(ul|ol|b|i|u)>|<img /.test(c)?c:richText(c);ed.classList.toggle('empty',!ed.textContent.trim()&&!ed.querySelector('li,img'));};
   const rtInList=()=>{const s=getSelection();let n=s&&s.anchorNode;while(n&&n.nodeType!==1)n=n.parentNode;return !!(n&&n.closest&&n.closest('.rt-edit li'));};
   const rtState=()=>{const ed=document.activeElement;if(!ed||!ed.classList||!ed.classList.contains('rt-edit'))return;ed.closest('.rt-wrap').querySelectorAll('[data-rt]').forEach(b=>{let on=false;try{on=['bold','italic','underline','insertUnorderedList','insertOrderedList'].includes(b.dataset.rt)&&document.queryCommandState(b.dataset.rt);}catch{}b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});};
   function rtCmd(ed,cmd){ed.focus();try{document.execCommand('styleWithCSS',false,false);}catch{}
@@ -3474,7 +3477,22 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
     if(e.key===' '&&!rtInList()){const s=getSelection();if(s.rangeCount&&s.isCollapsed&&s.anchorNode.nodeType===3){const before=s.anchorNode.nodeValue.slice(0,s.anchorOffset);
       const lineStart=!s.anchorNode.previousSibling||s.anchorNode.previousSibling.nodeName==='BR';
       if(lineStart&&/^(-|\*|1\.)$/.test(before.trim())&&before.trim()===before){e.preventDefault();const r=document.createRange();r.setStart(s.anchorNode,0);r.setEnd(s.anchorNode,s.anchorOffset);s.removeAllRanges();s.addRange(r);document.execCommand('delete');rtCmd(ed,before==='1.'?'insertOrderedList':'insertUnorderedList');}}}});
-  document.addEventListener('paste',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(!ed)return;e.preventDefault();const d=e.clipboardData;const html=d.getData('text/html');
+  /* Screenshots pasted or dropped into a description (Dec 30, 2026): uploaded to the site's storage, then shown in place. */
+  async function rtAddImages(ed,files){const imgs=[...files].filter(f=>/^image\/(png|jpe?g|gif|webp)$/i.test(f.type));if(!imgs.length)return false;
+    for(const file of imgs){if(file.size>8*1024*1024){feedback('That picture is larger than 8 MB.');continue;}
+      const ph=document.createElement('span');ph.className='rt-uploading';ph.textContent='Adding screenshot…';const s=getSelection();
+      if(s&&s.rangeCount&&ed.contains(s.anchorNode)){const r=s.getRangeAt(0);r.deleteContents();r.insertNode(ph);r.setStartAfter(ph);r.collapse(true);s.removeAllRanges();s.addRange(r);}else ed.appendChild(ph);
+      try{const res=await fetch('/api/task-image',{method:'POST',credentials:'include',headers:{'content-type':file.type},body:file});const j=await res.json().catch(()=>({}));
+        if(!res.ok||!j.url)throw new Error(j.error||'The screenshot could not be saved.');
+        const img=document.createElement('img');img.src=j.url;img.alt='Screenshot';ph.replaceWith(img);}
+      catch(err){ph.remove();feedback(err.message||'The screenshot could not be saved.');}
+      rtSync(ed);}
+    return true;}
+  document.addEventListener('click',e=>{const img=e.target.closest&&e.target.closest('img[src^="/api/task-image/"]');if(img&&!img.closest('[contenteditable="true"]'))window.open(img.src,'_blank','noopener');});
+  document.addEventListener('drop',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(!ed||!e.dataTransfer||![...e.dataTransfer.files].some(f=>/^image\//.test(f.type)))return;e.preventDefault();ed.focus();rtAddImages(ed,e.dataTransfer.files);});
+  document.addEventListener('paste',e=>{const ed=e.target.closest&&e.target.closest('.rt-edit');if(!ed)return;e.preventDefault();const d=e.clipboardData;
+    if(d&&[...d.files].some(f=>/^image\//.test(f.type))){rtAddImages(ed,d.files);return;}
+    const html=d.getData('text/html');
     if(html)document.execCommand('insertHTML',false,richClean(html.replace(/<!--[\s\S]*?-->/g,'')));else document.execCommand('insertText',false,d.getData('text/plain'));rtSync(ed);});
   document.addEventListener('selectionchange',rtState);
   /* Highlight the line the text cursor is on, so the typing position is easy to find. */

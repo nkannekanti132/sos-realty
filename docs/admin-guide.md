@@ -560,6 +560,16 @@ flowchart LR
   D --> E[Same ID, new contact<br/>notes on both contacts<br/>Client status updated]
 ```
 
+**Screenshots in task descriptions (Dec 30, 2026).** In a task's **Description**, paste a screenshot (Ctrl+V / ⌘V) or drag a picture file in. It shows "Adding screenshot…", then the picture in place. PNG, JPEG, GIF and WebP up to 8 MB. Pictures are kept in the site's storage (R2, `task-images/`) and only signed-in admins can open them; click one in a saved task to open it full size. Spreadsheets and searches show it as "[screenshot]".
+
+```mermaid
+flowchart LR
+  A[Paste or drop a picture<br/>in Description] --> B[/api/task-image<br/>admins only, checked as a real image/]
+  B --> C[(R2 task-images/)]
+  C --> D[Description keeps<br/>img src=/api/task-image/…]
+  D --> E[Shown in the task;<br/>click to open full size]
+```
+
 **Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.
 
 ```mermaid

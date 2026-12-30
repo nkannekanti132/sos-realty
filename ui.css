@@ -143,3 +143,9 @@ button.is-saved{background:#2f6b3f !important;border-color:#2f6b3f !important;co
 .crm-relink{display:grid;gap:8px;margin:10px 0;padding:12px;border:1px solid #e3dfd2;border-radius:10px;background:#fbfaf6}
 .crm-relink label{display:grid;gap:4px;font-size:13px;font-weight:600}.crm-relink-acts{display:flex;gap:12px;align-items:center}
 .crm-move{margin-left:6px;font-size:12px}
+
+/* Screenshots in task descriptions (Dec 30, 2026) */
+#studioOverlay img[src^="/api/task-image/"]{display:block;max-width:min(100%,560px);max-height:340px;height:auto;margin:6px 0;border:1px solid #dcd7c9;border-radius:6px;cursor:zoom-in}
+#studioOverlay [contenteditable="true"] img[src^="/api/task-image/"]{cursor:default}
+#studioOverlay td img[src^="/api/task-image/"]{max-height:90px;max-width:160px;display:inline-block}
+.rt-uploading{display:inline-block;padding:2px 8px;border-radius:6px;background:#f1ede2;color:#6b6457;font-size:12px}
