@@ -319,6 +319,19 @@ sequenceDiagram
 
 ---
 
+### Download a calculator as a PDF
+
+Every calculator has a **Download PDF** button under its title. The PDF has your numbers, the results (yearly tables, not every month), the date, and the agent and brokerage details. If the PDF can't be made, the button offers your browser's print dialog instead: choose **Save as PDF** there.
+
+```mermaid
+flowchart LR
+  A[Calculator page] -->|Download PDF| B[Your numbers and results<br/>sent as plain text]
+  B --> C[Site builds a branded page]
+  C --> D[Browser service prints it]
+  D --> E[PDF downloads]
+  B -.->|if it fails| F[Print dialog → Save as PDF]
+```
+
 ### Regular rate vs. temporary buydown
 
 ```mermaid
@@ -333,7 +346,7 @@ flowchart LR
   F --> G
 ```
 
-If you'll sell or refinance before the break-even point, the buydown loan usually costs less. After it, the regular rate does. If you pay for the buydown yourself, it's counted as an upfront cost. You'll usually still qualify at the full note rate.
+If you'll sell or refinance before the break-even point, the buydown loan usually costs less. After it, the regular rate does. **Who pays the buydown** can be the seller or builder, the **lender** (a lender credit, so you bring no funds for it), or you. If you pay for it yourself, it's counted as an upfront cost. You'll usually still qualify at the full note rate.
 
 ## 9. Mortgage calculator
 

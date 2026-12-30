@@ -126,3 +126,9 @@ label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;
 /* Dec 30, 2026: the message box (toast) was under the page view (z-index 1100), so admin messages and errors were hidden. */
 .toast{z-index:2147483000;max-width:min(92vw,560px);text-align:center;line-height:1.45;font-size:13px}
 .mc-table .mc-bad,.mc-kv .mc-bad{color:#a3402c}
+
+/* Calculator "Download PDF" button (Dec 30, 2026) */
+.mc-head{position:relative}
+.mc-pdf-btn{display:inline-flex;align-items:center;gap:8px;margin-top:12px;height:36px;padding:0 16px;border-radius:999px;border:1px solid #0a1830;background:#fff;color:#0a1830;font:600 13px 'DM Sans',sans-serif;cursor:pointer}
+.mc-pdf-btn:hover{background:#0a1830;color:#fff}.mc-pdf-btn svg{width:16px;height:16px}.mc-pdf-btn:disabled{opacity:.6;cursor:wait}
+@media print{body.mc-printing *{visibility:hidden}body.mc-printing .mc-page,body.mc-printing .mc-page *{visibility:visible}body.mc-printing .mc-page{position:absolute;inset:0 auto auto 0;width:100%}body.mc-printing .mc-tabs,body.mc-printing .mc-pdf-btn{display:none}body.mc-printing .studio-overlay{position:static;overflow:visible}}

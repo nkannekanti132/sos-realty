@@ -3,6 +3,7 @@
  * Serves the site through the ASSETS binding and stores our tables in D1.
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
+import { calcPdfRoute } from './calc-pdf.js';
 import { seoRoute, seoPaths, isIndexable } from './seo.js';
 import { sitePage, featureHomes } from './site-pages.js';
 import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsColumns, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
@@ -1229,6 +1230,7 @@ export default {
         return json({ ok: true }, 200, [setCookie('sos_session', '', 0, true, request)]);
       }
       if ((url.pathname === '/api/gmail/connect' || url.pathname === '/api/gmail/callback') && request.method === 'GET') return gmailRoute(env, request, url);
+      if (url.pathname === '/api/calc-pdf' && request.method === 'POST') return await calcPdfRoute(env, request);
       if (url.pathname === '/api/mutate' && request.method === 'POST') {
         const body = await request.json();
         try {

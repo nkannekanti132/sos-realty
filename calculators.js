@@ -339,7 +339,7 @@
       + `<div class="mc-pair mc-pair-even">${pctField('reg', 'Regular rate', 6.875, 'No buydown.')}${pctField('note', 'Buydown note rate', 7.125, 'The rate after the buydown ends.')}</div>`
       + field('buydown', 'Buydown', '1-0', { select: BD_OPTS })
       + field('customRates', 'Custom rates by year', '6.125, 6.625', { post: '%', hint: 'Used only with Custom. Year 1, year 2, … separated by commas.' })
-      + field('payer', 'Who pays the buydown', 'seller', { select: [['seller', 'Seller or builder (a concession)'], ['buyer', 'Me, the buyer, at closing']] })
+      + field('payer', 'Who pays the buydown', 'seller', { select: [['seller', 'Seller or builder (a concession)'], ['lender', 'Lender (a lender credit)'], ['buyer', 'Me, the buyer, at closing']] })
       + money('regCost', 'Points or costs on the regular loan', 0, '', 'Optional: discount points paid to get the regular rate, in dollars.')
       + field('keep', 'Compare over', 5, { select: [1, 2, 3, 4, 5, 7, 10, 15, 30].map(y => [y, y + (y === 1 ? ' year' : ' years')]) }),
     calc(f) {
@@ -370,7 +370,7 @@
         : best <= 0 ? 'The buydown loan never gets ahead of the regular loan.'
         : `The buydown loan is ahead by up to ${usd(best)}. After ${ym(even)} the regular loan has paid less in total — so the buydown pays off if you sell or refinance before then.`;
       const cmp = list([
-        row(`Buydown cost (${f.elements.payer.value === 'buyer' ? 'you pay at closing' : 'seller or builder pays'})`, usd(cost) + (loan ? ` · ${(+(cost / loan * 100).toFixed(2))}% of the loan` : '')),
+        row(`Buydown cost (${({ buyer: 'you pay at closing', lender: 'lender pays: you bring no funds for it', seller: 'seller or builder pays: you bring no funds for it' })[f.elements.payer.value] || ''})`, usd(cost) + (loan ? ` · ${(+(cost / loan * 100).toFixed(2))}% of the loan` : '')),
         row('Payment after the buydown ends', `${usd(notePay)}/mo vs. ${usd(regPay)}/mo regular · ${notePay >= regPay ? usd(notePay - regPay) + '/mo more' : usd(regPay - notePay) + '/mo less'}`, notePay > regPay ? 'mc-bad' : 'mc-good'),
         row(`Paid in ${kLabel} — regular`, usd(paidReg) + (regUp ? ` (incl. ${usd(regUp)} points)` : '')),
         row(`Paid in ${kLabel} — buydown`, usd(paidBd) + (buyerUp ? ` (incl. ${usd(buyerUp)} buydown)` : '')),
@@ -378,7 +378,7 @@
         row(`Cost of ${kLabel} (paid + balance left)`, `${winner === 'buydown' ? 'Buydown' : 'Regular'} is ${usd(Math.abs(netReg - netBd))} cheaper`, 'mc-good')]);
       return head + table + `<div class="mc-stats">${stat('Loan amount', usd(loan))}${stat('Buydown cost', usd(cost))}${stat('Break-even', notePay > regPay && best > 0 ? ym(even) || 'beyond the term' : '—', notePay > regPay && best > 0 ? 'regular loan comes out ahead after this' : '')}</div>`
         + `<p class="mc-note"><b>${esc(evenTxt)}</b></p>` + cmp
-        + `<p class="mc-note">Principal and interest only. "Balance left" matters because the higher note rate pays the loan down a little slower. Lenders usually qualify you at the full ${pct(note)} payment on the buydown loan, not the year 1 payment. Seller or builder credits are limited by the loan program (often 3–6% of the price for conventional, 6% for FHA, 4% for VA).</p>${note}`;
+        + `<p class="mc-note">Principal and interest only. "Balance left" matters because the higher note rate pays the loan down a little slower. Lenders usually qualify you at the full ${pct(note)} payment on the buydown loan, not the year 1 payment. Seller or builder credits are limited by the loan program (often 3–6% of the price for conventional, 6% for FHA, 4% for VA).${f.elements.payer.value === 'lender' ? ' A lender-paid buydown is funded by a lender credit, usually in exchange for pricing on the loan; it appears as a credit on your Loan Estimate and Closing Disclosure, so you bring no money for it.' : ''}</p>${note}`;
     }
   };
 
@@ -391,7 +391,7 @@
     if (!c) return '';
     return `<section class="mc-page" data-mc="${esc(route)}">
       <nav class="mc-tabs" aria-label="Mortgage calculators">${ORDER.map(k => `<button type="button" data-studio="${k}" class="${k === route ? 'on' : ''}" ${k === route ? 'aria-current="page"' : ''}>${esc(SHORT[k])}</button>`).join('')}</nav>
-      <div class="mc-head"><span class="mc-kicker">${esc(c.kicker)}</span><h1>${esc(c.title)}</h1><p>${esc(c.intro)}</p></div>
+      <div class="mc-head"><span class="mc-kicker">${esc(c.kicker)}</span><h1>${esc(c.title)}</h1><p>${esc(c.intro)}</p><button type="button" class="mc-pdf-btn" data-mc-pdf="${esc(route)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download PDF</button></div>
       <div class="mc-grid"><form class="mc-form" data-mc-form="${esc(route)}" onsubmit="return false">${c.form()}</form><div class="mc-out" aria-live="polite"></div></div></section>`;
   }
   function run(form) {
@@ -411,10 +411,56 @@
     t.closest('table').querySelectorAll(`tr[data-mc-of="${y}"]`).forEach(r => { r.hidden = !open; });
   });
   new MutationObserver(() => bind()).observe(document.documentElement, { childList: true, subtree: true });
+
+  /* Download PDF (Dec 30, 2026): the page's inputs and results go to /api/calc-pdf as plain text (no HTML),
+     and the server prints a branded PDF. If that fails, the browser's own print dialog opens (Save as PDF). */
+  const txt = el => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
+  function pdfData(page) {
+    const form = page.querySelector('form[data-mc-form]'), out = page.querySelector('.mc-out'), c = CALCS[form.dataset.mcForm];
+    const inputs = [];
+    form.querySelectorAll('label.mc-field').forEach(l => {
+      if (l.hidden || l.closest('[hidden]')) return;
+      const name = txt(l.querySelector(':scope > span')), sel = l.querySelector('select'), inp = l.querySelector('input');
+      const pre = txt(l.querySelector('.mc-input > i:first-child')), post = txt(l.querySelector('.mc-input > input ~ i'));
+      let v = sel ? txt(sel.options[sel.selectedIndex]) : inp ? (pre + inp.value + (post ? (post === '%' ? '%' : ' ' + post) : '')).trim() : '';
+      if (!name && inputs.length) { inputs[inputs.length - 1][1] += v === '$' ? ' (in dollars)' : v === '%' ? '%' : ' ' + v; return; }
+      if (name) inputs.push([name, v]);
+    });
+    const blocks = [];
+    [...out.children].forEach(el => {
+      if (el.matches('.mc-big')) blocks.push({ type: 'big', small: txt(el.querySelector('small')), b: txt(el.querySelector('b')), em: txt(el.querySelector('em')) });
+      else if (el.matches('.mc-stats')) blocks.push({ type: 'stats', items: [...el.querySelectorAll('.mc-stat')].map(s => [txt(s.querySelector('small')), txt(s.querySelector('b')), txt(s.querySelector('em'))]) });
+      else if (el.matches('ul.mc-parts')) blocks.push({ type: 'parts', items: [...el.querySelectorAll('li')].map(li => [txt(li).replace(txt(li.querySelector('b')), '').trim(), txt(li.querySelector('b'))]) });
+      else if (el.matches('.mc-table-wrap') || el.matches('table')) {
+        const t = el.matches('table') ? el : el.querySelector('table');
+        if (!t) return;
+        const head = [...t.querySelectorAll('thead th')].map(txt);
+        const rows = [...t.querySelectorAll('tbody tr')].filter(r => !r.classList.contains('mc-month')).map(r => [...r.children].map(td => ({ t: txt(td), c: td.classList.contains('mc-good') ? 'good' : td.classList.contains('mc-bad') ? 'bad' : '' })));
+        blocks.push({ type: 'table', head, rows });
+      } else if (el.matches('p') && !/Tap a year/.test(txt(el))) blocks.push({ type: 'note', t: txt(el), strong: !!el.querySelector('b') && txt(el.querySelector('b')) === txt(el) });
+    });
+    return { title: c ? c.title : txt(page.querySelector('h1')), intro: c ? c.intro : '', inputs, blocks };
+  }
+  async function downloadPdf(btn) {
+    const page = btn.closest('.mc-page');
+    if (!page || btn.disabled) return;
+    const label = btn.innerHTML, data = pdfData(page);
+    btn.disabled = true; btn.textContent = 'Making the PDF…';
+    try {
+      const r = await fetch('/api/calc-pdf', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+      if (!r.ok || !/pdf/.test(r.headers.get('content-type') || '')) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'The PDF could not be made.'); }
+      const blob = await r.blob(), url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = `${data.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      if (confirm((e && e.message ? e.message + '\n\n' : '') + 'Open the print dialog instead? Choose "Save as PDF" there.')) { document.body.classList.add('mc-printing'); setTimeout(() => { window.print(); document.body.classList.remove('mc-printing'); }, 50); }
+    } finally { btn.disabled = false; btn.innerHTML = label; }
+  }
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mc-pdf]'); if (b) { e.preventDefault(); downloadPdf(b); } });
   /* The Mortgage Calculator menu, in this order (omnipress adds it to menus saved before it existed). */
   const MENU = [['calculator', 'Mortgage payment calculator'], ['affordability-calculator', 'How much house can I afford?'], ['buydown-calculator', 'Temporary buydown calculator'], ['buydown-vs-regular', 'Regular rate vs. temporary buydown'],
     ['amortization', 'Amortization calculator'], ['amortization-buydown', 'Amortization with temporary buydown'], ['prepaid-interest', 'Pre-paid interest calculator'],
     ['cash-to-close', 'Cash to close calculator'], ['fha-va-calculator', 'FHA and VA loan calculator'], ['refinance-calculator', 'Refinance break-even calculator'],
     ['assumable-calculator', 'Assumable loan vs. new loan'], ['rent-vs-buy', 'Rent vs. buy calculator'], ['dscr-calculator', 'Investor DSCR and cash flow']];
-  window.SOSCalc = { views: CALCS, order: ORDER, names: SHORT, menu: MENU, view, bind };
+  window.SOSCalc = { views: CALCS, order: ORDER, names: SHORT, menu: MENU, view, bind, pdfData };
 })();
