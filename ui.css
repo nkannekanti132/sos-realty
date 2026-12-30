@@ -122,3 +122,6 @@ label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;
 .mc-pair>*{min-width:0}
 .mc-pair.mc-pair-even{grid-template-columns:1fr 1fr}
 .mc-field{min-width:0;grid-template-columns:minmax(0,1fr)}
+
+/* Dec 30, 2026: the message box (toast) was under the page view (z-index 1100), so admin messages and errors were hidden. */
+.toast{z-index:2147483000;max-width:min(92vw,560px);text-align:center;line-height:1.45;font-size:13px}

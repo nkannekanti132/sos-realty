@@ -938,6 +938,10 @@ All buttons are the same height (36 px; 42 px on phones and tablets), the same c
 - calculator fields side by side (for example *Housing limit* and *Total debt limit*) share the width evenly.
 The check is run with a headless Chrome at iPhone widths (375 px and 390 px) across the listing, search, assumable, rentals, new-construction, calculator and account pages.
 
+**Messages always on top (Dec 30, 2026).** The message box at the bottom of the screen (for example "Details saved." or an error like "This contact has 1 closed loan. Archive the contact instead…") used to sit underneath the admin pages, so a refused delete looked like nothing happened. It now shows above every page and dialog, and longer messages stay up longer (up to 9 seconds).
+
+A contact with closed homes or closed loans can't be deleted, because those records carry its name. Archive it, or merge it into the right contact (Possible duplicates), which moves the loans across and then removes it.
+
 ### QA fixes, Dec 28, 2026
 
 - **Users → Saves:** click **View** on a user's row to see that buyer's saved homes, saved searches and listing alerts, and **Delete** any of them. (Database → favorites / savedSearches / alerts shows only your own.) Homes, searches and alerts a visitor saved before signing in move to their account when they sign in.
