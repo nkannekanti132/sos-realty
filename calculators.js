@@ -1,7 +1,8 @@
 /* Mortgage calculators (Mortgage Calculator menu, Dec 26, 2026).
- * Four pages, each a form that recalculates as you type:
+ * Pages, each a form that recalculates as you type:
  *   calculator            Regular mortgage payment (PITI, PMI, HOA)
  *   buydown-calculator    Temporary buydown (3-2-1, 2-1, 1-0, 1-1): payments by year and what the buydown costs
+ *   buydown-vs-regular    Regular rate vs. a higher note rate with a temporary buydown (any buydown, or custom)
  *   amortization          Amortization schedule, with an optional extra monthly payment
  *   amortization-buydown  Amortization schedule with a temporary buydown
  * omnipress.js draws a page with SOSCalc.view(route) when SOSCalc.views has the route.
@@ -322,8 +323,67 @@
     }
   };
 
-  const ORDER = ['calculator', 'affordability-calculator', 'buydown-calculator', 'amortization', 'amortization-buydown', 'prepaid-interest', 'cash-to-close', 'fha-va-calculator', 'refinance-calculator', 'assumable-calculator', 'rent-vs-buy', 'dscr-calculator'];
-  const SHORT = { calculator: 'Mortgage payment', 'affordability-calculator': 'Affordability', 'buydown-calculator': 'Temporary buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest',
+  /* Regular rate vs. a temporary buydown at a higher note rate (Dec 30, 2026). Example: a regular loan at 6.875%,
+     or a 7.125% note with a 1-0 buydown (6.125% in year 1, then 7.125%). Works for every buydown, including a custom one. */
+  const BD_OPTS = [...Object.keys(BUYDOWNS).map(k => [k, BUYDOWN_LABEL[k]]), ['1.5-0.5', '1.5-0.5 (1.5% off year 1, 0.5% year 2)'], ['custom', 'Custom: type the rate for each year']];
+  const bdRates = (f, note) => {
+    const k = f.elements.buydown.value;
+    if (k === 'custom') return String(f.elements.customRates?.value || '').split(/[,;\s]+/).map(Number).filter(v => Number.isFinite(v) && v > 0).slice(0, 10);
+    const cuts = k === '1.5-0.5' ? [1.5, 0.5] : (BUYDOWNS[k] || []);
+    return cuts.map(c => Math.max(note - c, 0));
+  };
+  CALCS['buydown-vs-regular'] = {
+    title: 'Regular rate vs. temporary buydown', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'Compare a loan at a regular rate with a loan at a higher note rate plus a temporary buydown: the payment each year, when the buydown stops paying off, and the total over the years you expect to keep the loan.',
+    form: () => priceFields() + termSelect(30)
+      + `<div class="mc-pair mc-pair-even">${pctField('reg', 'Regular rate', 6.875, 'No buydown.')}${pctField('note', 'Buydown note rate', 7.125, 'The rate after the buydown ends.')}</div>`
+      + field('buydown', 'Buydown', '1-0', { select: BD_OPTS })
+      + field('customRates', 'Custom rates by year', '6.125, 6.625', { post: '%', hint: 'Used only with Custom. Year 1, year 2, … separated by commas.' })
+      + field('payer', 'Who pays the buydown', 'seller', { select: [['seller', 'Seller or builder (a concession)'], ['buyer', 'Me, the buyer, at closing']] })
+      + money('regCost', 'Points or costs on the regular loan', 0, '', 'Optional: discount points paid to get the regular rate, in dollars.')
+      + field('keep', 'Compare over', 5, { select: [1, 2, 3, 4, 5, 7, 10, 15, 30].map(y => [y, y + (y === 1 ? ' year' : ' years')]) }),
+    calc(f) {
+      const cr = f.elements.customRates?.closest('label'); if (cr) cr.hidden = f.elements.buydown.value !== 'custom';
+      const { loan } = loanFrom(f), months = num(f, 'years', 30) * 12, reg = num(f, 'reg'), note = num(f, 'note');
+      const rates = bdRates(f, note), n = rates.length, keep = Math.min(num(f, 'keep', 5) * 12, months);
+      const regPay = pmt(loan, reg, months), notePay = pmt(loan, note, months);
+      const bdPay = y => y < n ? Math.min(pmt(loan, rates[y], months), notePay) : notePay;        // what you pay in year y (0-based)
+      const cost = rates.reduce((a, r) => a + Math.max(notePay - pmt(loan, r, months), 0) * 12, 0);
+      const buyerUp = f.elements.payer.value === 'buyer' ? cost : 0, regUp = Math.max(num(f, 'regCost'), 0);
+      // Month by month: running difference (regular − buydown) in what you pay, including upfront costs.
+      let cum = buyerUp ? -buyerUp + regUp : regUp, best = cum, even = null, prev = cum;
+      for (let m = 0; m < months; m++) { cum += regPay - bdPay(Math.floor(m / 12)); if (cum > best) best = cum; if (even === null && prev > 0 && cum <= 0) even = m; prev = cum; }
+      const bal = (r, k) => { const i = r / 1200, p = pmt(loan, r, months); return i ? loan * Math.pow(1 + i, k) - p * (Math.pow(1 + i, k) - 1) / i : loan - p * k; };
+      let paidReg = regUp, paidBd = buyerUp;
+      for (let m = 0; m < keep; m++) { paidReg += regPay; paidBd += bdPay(Math.floor(m / 12)); }
+      const balReg = bal(reg, keep), balBd = bal(note, keep), netReg = paidReg + balReg, netBd = paidBd + balBd, winner = netBd < netReg ? 'buydown' : 'regular';
+      const show = Math.max(n + 2, 3), yrs = [];
+      let run = regUp - buyerUp;
+      for (let y = 0; y < Math.min(show, months / 12); y++) { const d = regPay - bdPay(y); run += d * 12; yrs.push({ y, r: y < n ? rates[y] : note, bp: bdPay(y), d, run }); }
+      const ym = m => m === null ? '' : `${Math.floor(m / 12)} yr ${m % 12} mo`;
+      const kY = keep / 12, kLabel = kY + (kY === 1 ? ' year' : ' years');
+      const head = `<div class="mc-big"><small>Year 1 payment</small><b>${usd(bdPay(0))}<i>/mo</i></b><em>with the buydown, vs. ${usd(regPay)}/mo at the regular rate · ${regPay - bdPay(0) >= 0 ? usd(regPay - bdPay(0)) + '/mo lower' : usd(bdPay(0) - regPay) + '/mo higher'}</em></div>`;
+      const table = `<div class="mc-table-wrap"><table class="mc-table"><thead><tr><th>Year</th><th>Regular ${pct(reg)}</th><th>Buydown rate</th><th>Buydown payment</th><th>Difference</th><th>Running total</th></tr></thead><tbody>
+        ${yrs.map(x => `<tr><td>${x.y + 1}${x.y === yrs.length - 1 && x.y >= n ? '+' : ''}</td><td>${usd(regPay)}/mo</td><td>${pct(x.r)}</td><td>${usd(x.bp)}/mo</td><td class="${x.d >= 0 ? 'mc-good' : 'mc-bad'}">${x.d >= 0 ? usd(x.d) + ' less' : usd(-x.d) + ' more'}/mo</td><td class="${x.run >= 0 ? 'mc-good' : 'mc-bad'}">${x.run >= 0 ? usd(x.run) + ' ahead' : usd(-x.run) + ' behind'}</td></tr>`).join('')}
+        </tbody></table></div><p class="mc-hint">Running total: how far ahead (or behind) the buydown loan is against the regular loan in what you pay${buyerUp || regUp ? ', counting upfront costs' : ''}.</p>`;
+      const evenTxt = notePay <= regPay ? 'The buydown loan never costs more per month, so it stays ahead.'
+        : best <= 0 ? 'The buydown loan never gets ahead of the regular loan.'
+        : `The buydown loan is ahead by up to ${usd(best)}. After ${ym(even)} the regular loan has paid less in total — so the buydown pays off if you sell or refinance before then.`;
+      const cmp = list([
+        row(`Buydown cost (${f.elements.payer.value === 'buyer' ? 'you pay at closing' : 'seller or builder pays'})`, usd(cost) + (loan ? ` · ${(+(cost / loan * 100).toFixed(2))}% of the loan` : '')),
+        row('Payment after the buydown ends', `${usd(notePay)}/mo vs. ${usd(regPay)}/mo regular · ${notePay >= regPay ? usd(notePay - regPay) + '/mo more' : usd(regPay - notePay) + '/mo less'}`, notePay > regPay ? 'mc-bad' : 'mc-good'),
+        row(`Paid in ${kLabel} — regular`, usd(paidReg) + (regUp ? ` (incl. ${usd(regUp)} points)` : '')),
+        row(`Paid in ${kLabel} — buydown`, usd(paidBd) + (buyerUp ? ` (incl. ${usd(buyerUp)} buydown)` : '')),
+        row(`Balance left after ${kLabel}`, `${usd(balReg)} regular · ${usd(balBd)} buydown`),
+        row(`Cost of ${kLabel} (paid + balance left)`, `${winner === 'buydown' ? 'Buydown' : 'Regular'} is ${usd(Math.abs(netReg - netBd))} cheaper`, 'mc-good')]);
+      return head + table + `<div class="mc-stats">${stat('Loan amount', usd(loan))}${stat('Buydown cost', usd(cost))}${stat('Break-even', notePay > regPay && best > 0 ? ym(even) || 'beyond the term' : '—', notePay > regPay && best > 0 ? 'regular loan comes out ahead after this' : '')}</div>`
+        + `<p class="mc-note"><b>${esc(evenTxt)}</b></p>` + cmp
+        + `<p class="mc-note">Principal and interest only. "Balance left" matters because the higher note rate pays the loan down a little slower. Lenders usually qualify you at the full ${pct(note)} payment on the buydown loan, not the year 1 payment. Seller or builder credits are limited by the loan program (often 3–6% of the price for conventional, 6% for FHA, 4% for VA).</p>${note}`;
+    }
+  };
+
+  const ORDER = ['calculator', 'affordability-calculator', 'buydown-calculator', 'buydown-vs-regular', 'amortization', 'amortization-buydown', 'prepaid-interest', 'cash-to-close', 'fha-va-calculator', 'refinance-calculator', 'assumable-calculator', 'rent-vs-buy', 'dscr-calculator'];
+  const SHORT = { calculator: 'Mortgage payment', 'affordability-calculator': 'Affordability', 'buydown-calculator': 'Temporary buydown', 'buydown-vs-regular': 'Regular vs. buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest',
     'cash-to-close': 'Cash to close', 'fha-va-calculator': 'FHA / VA', 'refinance-calculator': 'Refinance', 'assumable-calculator': 'Assumable vs. new', 'rent-vs-buy': 'Rent vs. buy', 'dscr-calculator': 'Investor DSCR' };
 
   function view(route) {
@@ -352,7 +412,7 @@
   });
   new MutationObserver(() => bind()).observe(document.documentElement, { childList: true, subtree: true });
   /* The Mortgage Calculator menu, in this order (omnipress adds it to menus saved before it existed). */
-  const MENU = [['calculator', 'Mortgage payment calculator'], ['affordability-calculator', 'How much house can I afford?'], ['buydown-calculator', 'Temporary buydown calculator'],
+  const MENU = [['calculator', 'Mortgage payment calculator'], ['affordability-calculator', 'How much house can I afford?'], ['buydown-calculator', 'Temporary buydown calculator'], ['buydown-vs-regular', 'Regular rate vs. temporary buydown'],
     ['amortization', 'Amortization calculator'], ['amortization-buydown', 'Amortization with temporary buydown'], ['prepaid-interest', 'Pre-paid interest calculator'],
     ['cash-to-close', 'Cash to close calculator'], ['fha-va-calculator', 'FHA and VA loan calculator'], ['refinance-calculator', 'Refinance break-even calculator'],
     ['assumable-calculator', 'Assumable loan vs. new loan'], ['rent-vs-buy', 'Rent vs. buy calculator'], ['dscr-calculator', 'Investor DSCR and cash flow']];

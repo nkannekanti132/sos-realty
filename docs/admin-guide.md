@@ -638,7 +638,7 @@ Menus saved before this were tidied automatically when shown (assumable and calc
 
 ### Mortgage Calculator menu
 
-The site menu has a **Mortgage Calculator** menu (after New Construction) with twelve calculators: payment, affordability, temporary buydown, amortization (with and without a buydown), pre-paid interest, cash to close, FHA / VA, refinance break-even, assumable vs. new loan, rent vs. buy, and investor DSCR. FHA premiums and VA funding fees are built in at the rates in effect in 2026; update calculators.js if HUD or the VA change them. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
+The site menu has a **Mortgage Calculator** menu (after New Construction) with thirteen calculators: payment, affordability, temporary buydown, regular rate vs. temporary buydown (added Dec 30, 2026), amortization (with and without a buydown), pre-paid interest, cash to close, FHA / VA, refinance break-even, assumable vs. new loan, rent vs. buy, and investor DSCR. FHA premiums and VA funding fees are built in at the rates in effect in 2026; update calculators.js if HUD or the VA change them. Menus saved before Dec 26, 2026 get it added automatically; a calculator added later (such as Regular vs. buydown) is always in the row of calculator tabs at the top of every calculator page, and you can add it to the menu in the menu editor; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
 
 ### Featured listings
 
