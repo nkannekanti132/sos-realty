@@ -3838,13 +3838,13 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   async function crmSubmitShown(f,submitter){
     const first=(submitter&&f.contains(submitter)?submitter:null)||f.querySelector('.crm-form-foot button:not([type="button"])')||f.querySelector('button[type="submit"],button:not([type])');
     const label=first?first.innerHTML:'',labelText=first?first.textContent.trim():'';
-    // After a redraw, the same button is the one with the same label (or the one this code already changed).
-    const pick=()=>{const g=document.getElementById(f.id)||f;if(first&&g.contains(first))return first;return [...g.querySelectorAll('button')].find(x=>{const t=x.textContent.trim();return t===labelText||t==='Saving…'||t==='✓ Saved';})||null;};
-    const b=pick();crmDone.last=null;
-    if(b){b.disabled=true;b.classList.add('is-busy');b.textContent='Saving…';}
+    // Every button with the same label (Contact details has one at the top and one at the bottom), found again after a redraw.
+    const pick=()=>{const g=document.getElementById(f.id)||f;return [...g.querySelectorAll('button:not([type="button"])')].filter(x=>{const t=x.textContent.trim();return t===labelText||t==='Saving…'||t==='✓ Saved';});};
+    crmDone.last=null;
+    pick().forEach(b=>{b.disabled=true;b.classList.add('is-busy');b.textContent='Saving…';});
     try{await crmSubmit(f);}finally{
       const ok=crmDone.last===true,until=Date.now()+2500;
-      const mark=()=>{const x=pick();if(!x)return;if(ok&&Date.now()<until){x.disabled=false;x.classList.remove('is-busy');x.classList.add('is-saved');x.textContent='✓ Saved';}else{x.disabled=false;x.classList.remove('is-busy','is-saved');if(/Saving…|✓ Saved/.test(x.textContent))x.innerHTML=label;}};
+      const mark=()=>pick().forEach(x=>{if(ok&&Date.now()<until){x.disabled=false;x.classList.remove('is-busy');x.classList.add('is-saved');x.textContent='✓ Saved';}else{x.disabled=false;x.classList.remove('is-busy','is-saved');if(/Saving…|✓ Saved/.test(x.textContent))x.innerHTML=label;}});
       mark();[150,500,1200].forEach(t=>setTimeout(mark,t));setTimeout(mark,2600);}
   }
 
