@@ -357,15 +357,20 @@
       let paidReg = regUp, paidBd = buyerUp;
       for (let m = 0; m < keep; m++) { paidReg += regPay; paidBd += bdPay(Math.floor(m / 12)); }
       const balReg = bal(reg, keep), balBd = bal(note, keep), netReg = paidReg + balReg, netBd = paidBd + balBd, winner = netBd < netReg ? 'buydown' : 'regular';
-      const show = Math.max(n + 2, 3), yrs = [];
+      // One row per year, until the running total turns red (the regular loan is ahead) after the buydown years (Dec 30, 2026).
+      // If it never turns red, stop two years after the buydown ends.
+      const yrs = [], termYears = months / 12, never = notePay <= regPay;
       let run = regUp - buyerUp;
-      for (let y = 0; y < Math.min(show, months / 12); y++) { const d = regPay - bdPay(y); run += d * 12; yrs.push({ y, r: y < n ? rates[y] : note, bp: bdPay(y), d, run }); }
+      for (let y = 0; y < termYears; y++) {
+        const d = regPay - bdPay(y); run += d * 12; yrs.push({ y, r: y < n ? rates[y] : note, bp: bdPay(y), d, run });
+        if (y >= n && (run < 0 || (never && y >= Math.max(n + 1, 2)))) break;
+      }
       const ym = m => m === null ? '' : `${Math.floor(m / 12)} yr ${m % 12} mo`;
       const kY = keep / 12, kLabel = kY + (kY === 1 ? ' year' : ' years');
       const head = `<div class="mc-big"><small>Year 1 payment</small><b>${usd(bdPay(0))}<i>/mo</i></b><em>with the buydown, vs. ${usd(regPay)}/mo at the regular rate · ${regPay - bdPay(0) >= 0 ? usd(regPay - bdPay(0)) + '/mo lower' : usd(bdPay(0) - regPay) + '/mo higher'}</em></div>`;
       const table = `<div class="mc-table-wrap"><table class="mc-table"><thead><tr><th>Year</th><th>Regular ${pct(reg)}</th><th>Buydown rate</th><th>Buydown payment</th><th>Difference</th><th>Running total</th></tr></thead><tbody>
-        ${yrs.map(x => `<tr><td>${x.y + 1}${x.y === yrs.length - 1 && x.y >= n ? '+' : ''}</td><td>${usd(regPay)}/mo</td><td>${pct(x.r)}</td><td>${usd(x.bp)}/mo</td><td class="${x.d >= 0 ? 'mc-good' : 'mc-bad'}">${x.d >= 0 ? usd(x.d) + ' less' : usd(-x.d) + ' more'}/mo</td><td class="${x.run >= 0 ? 'mc-good' : 'mc-bad'}">${x.run >= 0 ? usd(x.run) + ' ahead' : usd(-x.run) + ' behind'}</td></tr>`).join('')}
-        </tbody></table></div><p class="mc-hint">Running total: how far ahead (or behind) the buydown loan is against the regular loan in what you pay${buyerUp || regUp ? ', counting upfront costs' : ''}.</p>`;
+        ${yrs.map(x => `<tr><td>${x.y + 1}${never && x.y === yrs.length - 1 && x.y >= n ? '+' : ''}</td><td>${usd(regPay)}/mo</td><td>${pct(x.r)}</td><td>${usd(x.bp)}/mo</td><td class="${x.d >= 0 ? 'mc-good' : 'mc-bad'}">${x.d >= 0 ? usd(x.d) + ' less' : usd(-x.d) + ' more'}/mo</td><td class="${x.run >= 0 ? 'mc-good' : 'mc-bad'}">${x.run >= 0 ? usd(x.run) + ' ahead' : usd(-x.run) + ' behind'}</td></tr>`).join('')}
+        </tbody></table></div><p class="mc-hint">Running total: how far ahead (or behind) the buydown loan is against the regular loan in what you pay${buyerUp || regUp ? ', counting upfront costs' : ''}, shown year by year until the regular loan comes out ahead (red).</p>`;
       const evenTxt = notePay <= regPay ? 'The buydown loan never costs more per month, so it stays ahead.'
         : best <= 0 ? 'The buydown loan never gets ahead of the regular loan.'
         : `The buydown loan is ahead by up to ${usd(best)}. After ${ym(even)} the regular loan has paid less in total — so the buydown pays off if you sell or refinance before then.`;
