@@ -3836,8 +3836,11 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   /* Dec 30, 2026: the Save button itself shows it was clicked ("Saving…") and that it worked ("✓ Saved"), on every contact form.
      The form is often redrawn after saving, so the new button is found by the form's id and marked again for a moment. */
   async function crmSubmitShown(f,submitter){
-    const pick=()=>{const g=document.getElementById(f.id)||f;return (submitter&&g.contains(submitter)?submitter:null)||g.querySelector('button[type="submit"],button:not([type])');};
-    const b=pick(),label=b?b.innerHTML:'';crmDone.last=null;
+    const first=(submitter&&f.contains(submitter)?submitter:null)||f.querySelector('.crm-form-foot button:not([type="button"])')||f.querySelector('button[type="submit"],button:not([type])');
+    const label=first?first.innerHTML:'',labelText=first?first.textContent.trim():'';
+    // After a redraw, the same button is the one with the same label (or the one this code already changed).
+    const pick=()=>{const g=document.getElementById(f.id)||f;if(first&&g.contains(first))return first;return [...g.querySelectorAll('button')].find(x=>{const t=x.textContent.trim();return t===labelText||t==='Saving…'||t==='✓ Saved';})||null;};
+    const b=pick();crmDone.last=null;
     if(b){b.disabled=true;b.classList.add('is-busy');b.textContent='Saving…';}
     try{await crmSubmit(f);}finally{
       const ok=crmDone.last===true,until=Date.now()+2500;
