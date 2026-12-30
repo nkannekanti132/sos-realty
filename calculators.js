@@ -3,6 +3,7 @@
  *   calculator            Regular mortgage payment (PITI, PMI, HOA)
  *   buydown-calculator    Temporary buydown (3-2-1, 2-1, 1-0, 1-1): payments by year and what the buydown costs
  *   buydown-vs-regular    Regular rate vs. a higher note rate with a temporary buydown (any buydown, or custom)
+ *   fixed-vs-arm          Fixed rate vs. adjustable rate (3/6, 5/6, 7/6, 10/6, 5/1, 7/1, 10/1), with caps, floor and three rate scenarios
  *   amortization          Amortization schedule, with an optional extra monthly payment
  *   amortization-buydown  Amortization schedule with a temporary buydown
  * omnipress.js draws a page with SOSCalc.view(route) when SOSCalc.views has the route.
@@ -392,8 +393,82 @@
     }
   };
 
-  const ORDER = ['calculator', 'affordability-calculator', 'buydown-calculator', 'buydown-vs-regular', 'amortization', 'amortization-buydown', 'prepaid-interest', 'cash-to-close', 'fha-va-calculator', 'refinance-calculator', 'assumable-calculator', 'rent-vs-buy', 'dscr-calculator'];
-  const SHORT = { calculator: 'Mortgage payment', 'affordability-calculator': 'Affordability', 'buydown-calculator': 'Temporary buydown', 'buydown-vs-regular': 'Regular vs. buydown', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest',
+  /* Fixed rate vs. ARM (Dec 30, 2026). The ARM keeps its start rate for the fixed period, then adjusts every 6 or 12 months
+     toward index + margin (rounded to the nearest 1/8%), limited by the caps (first, each later, lifetime) and a floor (the margin
+     unless set). Scenarios: rates stay as today, rise as fast as the caps allow, or fall to the floor. The payment is recalculated
+     at each adjustment on the balance left over the months left. */
+  const ARM_TYPES = { '3/6': [3, 6, [2, 1, 5]], '5/6': [5, 6, [2, 1, 5]], '7/6': [7, 6, [5, 1, 5]], '10/6': [10, 6, [5, 1, 5]], '5/1': [5, 12, [2, 2, 5]], '7/1': [7, 12, [5, 2, 5]], '10/1': [10, 12, [5, 2, 5]] };
+  const ARM_LABEL = { '3/6': '3/6 ARM (fixed 3 years, then every 6 months)', '5/6': '5/6 ARM (fixed 5 years, then every 6 months)', '7/6': '7/6 ARM (fixed 7 years, then every 6 months)', '10/6': '10/6 ARM (fixed 10 years, then every 6 months)', '5/1': '5/1 ARM (fixed 5 years, then yearly)', '7/1': '7/1 ARM (fixed 7 years, then yearly)', '10/1': '10/1 ARM (fixed 10 years, then yearly)' };
+  const r8 = x => Math.round(x * 8) / 8;
+  function armRun(loan, months, o, scen) {
+    const ceil = o.start + o.life, floor = o.floor, target = scen === 'up' ? ceil : scen === 'down' ? floor : Math.min(Math.max(r8(o.index + o.margin), floor), ceil);
+    let bal = loan, rate = o.start, pay = pmt(loan, rate, months), adj = 0;
+    const rows = [];
+    for (let m = 0; m < months && bal > 0.005; m++) {
+      if (m >= o.fixed * 12 && (m - o.fixed * 12) % o.every === 0) {
+        const cap = adj === 0 ? o.first : o.per, want = Math.min(Math.max(target, floor), ceil);
+        rate = Math.min(Math.max(want, rate - cap), rate + cap); rate = Math.min(Math.max(rate, floor), ceil); adj++;
+        pay = pmt(bal, rate, months - m);
+      }
+      const int = bal * rate / 1200, prin = Math.min(pay - int, bal); bal -= prin;
+      rows.push({ m, rate, pay: prin + int, bal: Math.max(bal, 0) });
+    }
+    return rows;
+  }
+  CALCS['fixed-vs-arm'] = {
+    title: 'Fixed rate vs. adjustable rate (ARM)', kicker: 'MORTGAGE CALCULATOR',
+    intro: 'Compare a fixed-rate loan with an ARM: the payment each year, what happens when the ARM adjusts, the highest it can go, and which costs less over the years you expect to keep the loan.',
+    form: () => priceFields() + termSelect(30)
+      + `<div class="mc-pair mc-pair-even">${pctField('fixed', 'Fixed rate', 6.875)}${pctField('start', 'ARM start rate', 6.25, 'Can be the same as the fixed rate.')}</div>`
+      + field('armType', 'ARM type', '5/6', { select: Object.keys(ARM_TYPES).map(k => [k, ARM_LABEL[k]]) })
+      + `<div class="mc-pair mc-pair-even">${pctField('index', 'Index today', 4.0, 'For example 30-day average SOFR.')}${pctField('margin', 'Margin', 2.75, 'From the loan terms.')}</div>`
+      + `<div class="mc-trio">${pctField('capFirst', 'First cap', 2)}${pctField('capPer', 'Each later cap', 1)}${pctField('capLife', 'Lifetime cap', 5)}</div><small class="mc-hint">Caps limit how much the rate can change at the first adjustment, at each later one, and over the life of the loan (above the start rate). They fill in for the ARM type; change them to match the loan terms.</small>`
+      + pctField('floor', 'Floor (lowest rate)', 2.75, 'Usually the margin.')
+      + field('scen', 'After the fixed period', 'same', { select: [['same', 'The index stays where it is today'], ['up', 'Rates rise as fast as the caps allow (worst case)'], ['down', 'Rates fall to the floor (best case)']] })
+      + field('keep', 'Compare over', 7, { select: [3, 5, 7, 10, 15, 30].map(y => [y, y + ' years']) }),
+    calc(f) {
+      const { loan } = loanFrom(f), months = num(f, 'years', 30) * 12, fixed = num(f, 'fixed'), [fy, every] = ARM_TYPES[f.elements.armType.value] || ARM_TYPES['5/6'];
+      const o = { start: num(f, 'start'), fixed: Math.min(fy, months / 12), every, index: num(f, 'index'), margin: num(f, 'margin'), first: num(f, 'capFirst'), per: num(f, 'capPer'), life: num(f, 'capLife'), floor: num(f, 'floor') };
+      const scen = f.elements.scen.value, arm = armRun(loan, months, o, scen), worst = armRun(loan, months, o, 'up');
+      const fixPay = pmt(loan, fixed, months), keep = Math.min(num(f, 'keep', 7) * 12, months);
+      const fixBal = k => { const i = fixed / 1200; return i ? loan * Math.pow(1 + i, k) - fixPay * (Math.pow(1 + i, k) - 1) / i : loan - fixPay * k; };
+      // Year rows until the running total turns red after the fixed period (or 2 years past it if it never does).
+      const yrs = []; let run = 0;
+      for (let y = 0; y < months / 12; y++) {
+        const ms = arm.slice(y * 12, y * 12 + 12); if (!ms.length) break;
+        const ap = ms.reduce((a, x) => a + x.pay, 0), d = fixPay * 12 - ap; run += d;
+        const lo = Math.min(...ms.map(x => x.rate)), hi = Math.max(...ms.map(x => x.rate));
+        yrs.push({ y, rate: lo === hi ? pct(lo) : pct(lo) + '–' + pct(hi), ap: ap / ms.length, d: d / 12, run });
+        if (y + 1 >= o.fixed && (run < 0 || y + 1 >= o.fixed + 2 && run >= 0 && yrs.length >= Math.max(o.fixed + 2, keep / 12))) break;
+      }
+      let cum = 0, even = null, prev = 0;
+      for (const x of arm) { cum += fixPay - x.pay; if (even === null && prev > 0 && cum <= 0) even = x.m; prev = cum; }
+      const paidArm = arm.slice(0, keep).reduce((a, x) => a + x.pay, 0), paidFix = fixPay * keep, balArm = keep < arm.length ? arm[keep - 1].bal : 0, balFix = fixBal(keep);
+      const netF = paidFix + balFix, netA = paidArm + balArm;
+      const topRate = Math.max(...worst.map(x => x.rate)), wMax = worst.find(x => x.rate === topRate);   // the first month at the highest rate
+      const ym = m => `${Math.floor(m / 12)} yr ${m % 12} mo`, kY = keep / 12;
+      const indexed = Math.min(Math.max(r8(o.index + o.margin), o.floor), o.start + o.life);
+      const scenTxt = { same: `the index stays at ${pct(o.index)}, so the ARM moves toward ${pct(indexed)} (index + margin)`, up: `rates rise as fast as the caps allow, up to ${pct(o.start + o.life)}`, down: `rates fall to the floor of ${pct(o.floor)}` }[scen];
+      const head = `<div class="mc-big"><small>Year 1 payment</small><b>${usd(arm[0] ? arm[0].pay : 0)}<i>/mo</i></b><em>ARM at ${pct(o.start)}, vs. ${usd(fixPay)}/mo fixed at ${pct(fixed)} · ${Math.abs(fixPay - (arm[0] ? arm[0].pay : 0)) < 0.5 ? 'the same payment' : fixPay - arm[0].pay > 0 ? usd(fixPay - arm[0].pay) + '/mo lower' : usd(arm[0].pay - fixPay) + '/mo higher'}</em></div>`;
+      const table = `<div class="mc-table-wrap"><table class="mc-table"><thead><tr><th>Year</th><th>Fixed ${pct(fixed)}</th><th>ARM rate</th><th>ARM payment</th><th>Difference</th><th>Running total</th></tr></thead><tbody>
+        ${yrs.map(x => `<tr><td>${x.y + 1}</td><td>${usd(fixPay)}/mo</td><td>${x.rate}</td><td>${usd(x.ap)}/mo</td><td class="${x.d >= 0 ? 'mc-good' : 'mc-bad'}">${Math.abs(x.d) < 0.5 ? 'same' : x.d >= 0 ? usd(x.d) + ' less/mo' : usd(-x.d) + ' more/mo'}</td><td class="${x.run >= 0 ? 'mc-good' : 'mc-bad'}">${x.run >= 0 ? usd(x.run) + ' ahead' : usd(-x.run) + ' behind'}</td></tr>`).join('')}
+        </tbody></table></div><p class="mc-hint">Running total: how far ahead (or behind) the ARM is against the fixed loan in what you pay, year by year until the fixed loan comes out ahead (red). Scenario: ${esc(scenTxt)}.</p>`;
+      const evenTxt = even !== null ? `In this scenario the ARM is ahead until ${ym(even)}; after that the fixed loan has paid less in total.` : cum >= 0 ? 'In this scenario the ARM never costs more in total than the fixed loan.' : 'In this scenario the ARM never gets ahead of the fixed loan.';
+      const cmp = list([
+        row(`Fixed period of the ARM`, `${o.fixed} years at ${pct(o.start)}, then every ${every === 6 ? '6 months' : 'year'}`),
+        row('Savings during the fixed period', usd(Math.max(fixPay - pmt(loan, o.start, months), 0) * 12 * o.fixed) + (o.start >= fixed ? ' (start rate is not lower)' : ''), 'mc-good'),
+        row('Highest ARM payment (worst case)', `${usd(wMax ? wMax.pay : 0)}/mo at ${pct(wMax ? wMax.rate : 0)}, from year ${wMax ? Math.floor(wMax.m / 12) + 1 : '—'}`, 'mc-bad'),
+        row(`Paid in ${kY} years — fixed`, usd(paidFix)), row(`Paid in ${kY} years — ARM`, usd(paidArm)),
+        row(`Balance left after ${kY} years`, `${usd(balFix)} fixed · ${usd(balArm)} ARM`),
+        row(`Cost of ${kY} years (paid + balance left)`, `${netA < netF ? 'ARM' : 'Fixed'} is ${usd(Math.abs(netF - netA))} cheaper`, 'mc-good')]);
+      return head + table + `<div class="mc-stats">${stat('Loan amount', usd(loan))}${stat('Fully indexed rate', pct(indexed), 'index + margin, within the caps')}${stat('Break-even', even !== null ? ym(even) : '—', even !== null ? 'fixed comes out ahead after this' : '')}</div>`
+        + `<p class="mc-note"><b>${esc(evenTxt)}</b></p>` + cmp
+        + `<p class="mc-note">Principal and interest only. Nobody knows where rates will go: try all three scenarios. The worst case shows the most the payment can rise under the caps. Lenders often qualify ARMs at a rate above the start rate, and ARM terms (index, margin, caps, floor) are on your Loan Estimate.</p>${note}`;
+    }
+  };
+
+  const ORDER = ['calculator', 'affordability-calculator', 'buydown-calculator', 'buydown-vs-regular', 'fixed-vs-arm', 'amortization', 'amortization-buydown', 'prepaid-interest', 'cash-to-close', 'fha-va-calculator', 'refinance-calculator', 'assumable-calculator', 'rent-vs-buy', 'dscr-calculator'];
+  const SHORT = { calculator: 'Mortgage payment', 'affordability-calculator': 'Affordability', 'buydown-calculator': 'Temporary buydown', 'buydown-vs-regular': 'Regular vs. buydown', 'fixed-vs-arm': 'Fixed vs. ARM', amortization: 'Amortization', 'amortization-buydown': 'Amortization with buydown', 'prepaid-interest': 'Pre-paid interest',
     'cash-to-close': 'Cash to close', 'fha-va-calculator': 'FHA / VA', 'refinance-calculator': 'Refinance', 'assumable-calculator': 'Assumable vs. new', 'rent-vs-buy': 'Rent vs. buy', 'dscr-calculator': 'Investor DSCR' };
 
   function view(route) {
@@ -423,6 +498,7 @@
       f.elements.tax.value = to === '%' ? String(+out.toFixed(3)) : Math.round(out).toLocaleString('en-US');
     }
     if (e.target.name === 'taxUnit') e.target.dataset.was = e.target.value;
+    if (e.target.name === 'armType' && ARM_TYPES[e.target.value]) { const [, , c] = ARM_TYPES[e.target.value]; f.elements.capFirst.value = c[0]; f.elements.capPer.value = c[1]; f.elements.capLife.value = c[2]; }
     run(f);
   });
   document.addEventListener('click', e => {
@@ -480,7 +556,7 @@
   }
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mc-pdf]'); if (b) { e.preventDefault(); downloadPdf(b); } });
   /* The Mortgage Calculator menu, in this order (omnipress adds it to menus saved before it existed). */
-  const MENU = [['calculator', 'Mortgage payment calculator'], ['affordability-calculator', 'How much house can I afford?'], ['buydown-calculator', 'Temporary buydown calculator'], ['buydown-vs-regular', 'Regular rate vs. temporary buydown'],
+  const MENU = [['calculator', 'Mortgage payment calculator'], ['affordability-calculator', 'How much house can I afford?'], ['buydown-calculator', 'Temporary buydown calculator'], ['buydown-vs-regular', 'Regular rate vs. temporary buydown'], ['fixed-vs-arm', 'Fixed rate vs. ARM'],
     ['amortization', 'Amortization calculator'], ['amortization-buydown', 'Amortization with temporary buydown'], ['prepaid-interest', 'Pre-paid interest calculator'],
     ['cash-to-close', 'Cash to close calculator'], ['fha-va-calculator', 'FHA and VA loan calculator'], ['refinance-calculator', 'Refinance break-even calculator'],
     ['assumable-calculator', 'Assumable loan vs. new loan'], ['rent-vs-buy', 'Rent vs. buy calculator'], ['dscr-calculator', 'Investor DSCR and cash flow']];
