@@ -24,6 +24,10 @@ export const NOTE_KINDS = ['note', 'call', 'email', 'text', 'meeting'];
 const SYSTEM_KINDS = ['inquiry', 'status', 'task', 'created'];
 
 export const CRM_SCHEMA = [
+  /* Account review (Dec 29, 2026): a new website account that looks like an existing contact (same email, phone or
+     name) waits here until an admin links it to the contact or says it's someone else. */
+  `CREATE TABLE IF NOT EXISTS account_matches (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, lead_id TEXT NOT NULL,
+    match_on TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, decided_by TEXT, decided_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS lead_notes (
     id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT, outcome TEXT,
     created_by TEXT, created_at TEXT NOT NULL)`,
@@ -484,11 +488,12 @@ const vegasToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/L
    Repeat business: when that lead is resting (Closed, Past client or Lost), the inquiry reopens it at New,
    tags it (Repeat client, or Returning lead for a lead that never closed) and sets a follow-up for today.
    An archived client is restored the same way, so a client's whole history stays on one record. */
-export async function captureLead(env, payload, user, client) {
+/* separate: always make a new contact, even when another one has the same email (an admin said it is someone else). */
+export async function captureLead(env, payload, user, client, separate) {
   const now = new Date().toISOString();
   const email = text(payload.email, 200).toLowerCase();
-  let existing = email ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
-  if (!existing && email) existing = await env.DB.prepare("SELECT * FROM leads WHERE lower(email) = ? AND archived = 1 AND contact_type = 'Client' ORDER BY submitted_at DESC").bind(email).first();
+  let existing = email && !separate ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
+  if (!existing && email && !separate) existing = await env.DB.prepare("SELECT * FROM leads WHERE lower(email) = ? AND archived = 1 AND contact_type = 'Client' ORDER BY submitted_at DESC").bind(email).first();
   const body = [payload.home && payload.home !== '—' ? 'About: ' + text(payload.home, 200) : '', text(payload.message, 2000)].filter(Boolean).join('\n');
   if (existing) {
     const stmts = [
@@ -519,16 +524,56 @@ export async function captureLead(env, payload, user, client) {
   return { id, merged: false };
 }
 
-/* Someone made an account: link an existing lead with that email, or start a new one. */
+/* Someone made an account. Contacts that look like the same person (same email, phone or first + last name, not yet
+   linked to another account) are held for an admin to review (Overview → Accounts to review): link to the contact, or
+   it's someone else (then a new contact is made). With no look-alike, a new contact is made at once. */
+const phoneKey = p => { const d = String(p || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? d : ''; };
 export async function leadFromSignUp(env, user, client) {
-  const existing = await env.DB.prepare('SELECT id FROM leads WHERE lower(email) = ? ORDER BY submitted_at DESC').bind(String(user.email).toLowerCase()).first();
+  const email = String(user.email || '').toLowerCase(), ph = phoneKey(user.phone);
+  const np = nameParts({ name: user.name });
+  const rows = (await env.DB.prepare(`SELECT id, email, phone, first_name, last_name, name, user_id FROM leads
+      WHERE (lower(email) = ? OR (? <> '' AND replace(replace(replace(replace(replace(phone,'(',''),')',''),'-',''),' ',''),'.','') LIKE ?)
+        OR (? <> '' AND ? <> '' AND lower(first_name) = ? AND lower(last_name) = ?)) LIMIT 10`)
+    .bind(email, ph, ph ? '%' + ph : '__none__', np.first || '', np.last || '', String(np.first || '').toLowerCase(), String(np.last || '').toLowerCase()).all().catch(() => ({ results: [] }))).results || [];
   const now = new Date().toISOString();
-  if (existing) {
-    await env.DB.prepare('UPDATE leads SET user_id = ?, client_id = COALESCE(client_id, ?), updated_at = ? WHERE id = ?').bind(user.id, client || null, now, existing.id).run();
-    await addNote(env, existing.id, 'created', 'Created a website account.', '', 'Website', now);
+  const found = rows.filter(r => !r.user_id || r.user_id === user.id);
+  if (found.length) {
+    for (const r of found) {
+      const on = [String(r.email || '').toLowerCase() === email && email ? 'email' : '', ph && phoneKey(r.phone) === ph ? 'phone' : '',
+        np.first && np.last && String(r.first_name || '').toLowerCase() === String(np.first).toLowerCase() && String(r.last_name || '').toLowerCase() === String(np.last).toLowerCase() ? 'name' : ''].filter(Boolean).join(',');
+      await env.DB.prepare('INSERT INTO account_matches (id, user_id, lead_id, match_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind('AM-' + crypto.randomUUID(), user.id, r.id, on || 'name', 'pending', now).run();
+    }
+    await notifyAdmins(env, 'leads', { title: 'Account to review: ' + (user.name || user.email), body: `A new website account looks like ${found.length === 1 ? 'an existing contact' : found.length + ' existing contacts'}. Review it in Admin → Overview.` }).catch(() => {});
     return;
   }
   await captureLead(env, { name: user.name, email: user.email, phone: user.phone, intent: 'buy', source: 'sign-up', message: 'Created a website account.' }, user, client);
+}
+
+/* Admin: accounts to review, and the decision. */
+export async function accountMatchAction(env, ctx, action, payload) {
+  if (action !== 'match.list' && action !== 'match.decide') return null;
+  if (!ctx.admin) return json({ ok: false, error: 'Admins only.' }, 403);
+  const now = new Date().toISOString(), by = ctx.user ? ctx.user.name : 'Admin';
+  if (action === 'match.decide') {
+    const m = await env.DB.prepare("SELECT * FROM account_matches WHERE id = ? AND status = 'pending'").bind(String(payload.id)).first();
+    if (!m) return json({ ok: false, error: 'Already reviewed.' }, 404);
+    const user = await env.DB.prepare('SELECT id, name, email, phone FROM users WHERE id = ?').bind(m.user_id).first();
+    if (payload.decision === 'link') {
+      await env.DB.prepare('UPDATE leads SET user_id = ?, updated_at = ?, phone = CASE WHEN phone IS NULL OR phone = \'\' THEN ? ELSE phone END WHERE id = ?').bind(m.user_id, now, user ? user.phone || '' : '', m.lead_id).run();
+      await addNote(env, m.lead_id, 'created', `Website account linked to this contact (matched on ${m.match_on}); approved by ${by}.`, '', by, now);
+      // Every other look-alike for this account is settled too.
+      await env.DB.prepare("UPDATE account_matches SET status = CASE WHEN id = ? THEN 'linked' ELSE 'other' END, decided_by = ?, decided_at = ? WHERE user_id = ? AND status = 'pending'").bind(m.id, by, now, m.user_id).run();
+    } else {
+      await env.DB.prepare("UPDATE account_matches SET status = 'different', decided_by = ?, decided_at = ? WHERE id = ?").bind(by, now, m.id).run();
+      const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM account_matches WHERE user_id = ? AND status = 'pending'").bind(m.user_id).first();
+      const linked = await env.DB.prepare('SELECT id FROM leads WHERE user_id = ?').bind(m.user_id).first();
+      if (!left.n && !linked && user) await captureLead(env, { name: user.name, email: user.email, phone: user.phone, intent: 'buy', source: 'sign-up', message: 'Created a website account.' }, user, null, true);
+    }
+  }
+  const rows = (await env.DB.prepare(`SELECT m.id, m.match_on, m.created_at, u.id AS user_id, u.name AS user_name, u.email AS user_email, u.phone AS user_phone,
+      l.id AS lead_id, l.name AS lead_name, l.email AS lead_email, l.phone AS lead_phone, l.status AS lead_status, l.contact_type AS lead_type, l.submitted_at AS lead_since
+      FROM account_matches m JOIN users u ON u.id = m.user_id JOIN leads l ON l.id = m.lead_id WHERE m.status = 'pending' ORDER BY m.created_at DESC LIMIT 100`).all().catch(() => ({ results: [] }))).results || [];
+  return json({ ok: true, matches: rows });
 }
 
 async function addNote(env, leadId, kind, body, outcome, by, at) {
@@ -839,4 +884,4 @@ export async function crmAction(env, ctx, action, payload) {
   return json({ ok: false, error: 'Unknown action.' }, 400);
 }
 
-export const CRM_RESET_TABLES = ['lead_notes', 'lead_links'];
+export const CRM_RESET_TABLES = ['lead_notes', 'lead_links', 'account_matches'];

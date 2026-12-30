@@ -201,6 +201,8 @@ flowchart LR
   R --> R3[Referred by / referred others]
 ```
 
+**Setting a spouse:** in Contact details, type part of the name in the Spouse search box, then **pick the person from the list** under it and press Save details. Both contacts are linked to each other. If you type a name but don't pick one, Save stops and asks you to pick, so the spouse is never silently left out (Dec 29, 2026). Pressing Enter in the search box picks the first match, so check the list shows the right person.
+
 - **Next follow-up** is a date on the contact, separate from task due dates. When it's in the past, the contact shows **Follow-up overdue**. Change or clear the date in Contact details.
 - **Spouse**: pick from contacts (searchable). Both contacts are linked to each other.
 - **Relationships**: link any two contacts. **Parent/Child**, **Grandparent/Grandchild** and **Employer/Employee** read the other way round from the other contact; other relationships read the same from both sides. You can edit the list under **Settings → Dropdowns → Contacts → Relationship**.
@@ -929,6 +931,13 @@ Every screen uses the same controls (`ui.css`, loaded last):
 
 All buttons are the same height (36 px; 42 px on phones and tablets), the same corner radius, and show the same gold focus ring for keyboard users; disabled buttons are faded. Text boxes and drop-downs in the admin are the same height with the same gold focus ring. The admin side menu has one hover and one selected style. Scroll bars inside tables, menus and pop-ups are thin and grey; the page's own scroll bar is unchanged. Sideways filter bars show a thin scroll bar when you use a mouse.
 
+**Phones: nothing wider than the screen (Dec 29, 2026).** Pages open inside the site's page view, which doesn't scroll sideways, so anything wider than the phone used to be cut off at the right edge. Now, on every public page:
+- boxes count their padding inside their width, and pictures, videos and maps never go past the screen;
+- long words, addresses, subdivision names and links wrap onto the next line;
+- wide tables scroll sideways inside their own box (swipe the table, not the page);
+- calculator fields side by side (for example *Housing limit* and *Total debt limit*) share the width evenly.
+The check is run with a headless Chrome at iPhone widths (375 px and 390 px) across the listing, search, assumable, rentals, new-construction, calculator and account pages.
+
 ### QA fixes, Dec 28, 2026
 
 - **Users → Saves:** click **View** on a user's row to see that buyer's saved homes, saved searches and listing alerts, and **Delete** any of them. (Database → favorites / savedSearches / alerts shows only your own.) Homes, searches and alerts a visitor saved before signing in move to their account when they sign in.
@@ -950,4 +959,34 @@ flowchart LR
   S[Save search] --> Q{Also email new matches?}
   Q -->|Yes| AL[Daily alert created]
   Q -->|No| N[Saved search only]
+```
+
+### Work Hours (Settings menu, admins only)
+
+Hours per day since development started (Dec 11, 2026), Pacific time:
+
+- **Janardhan active** and **Nikhil active**: time spent asking for changes, reading replies and testing.
+- **Claude building**: build time of Claude in this workspace (passive). **Other AI building**: other Claude sessions and Cursor.
+- **Changes**, **PRs merged**, and **Admin activity on the site** (sign-ins and recorded admin actions per admin).
+
+The development numbers come from the code history (`docs/work-log.json`, rebuilt with every change by `tools/work-log.mjs`). Build time is a lower bound: work that ended without a code change isn't counted. Active time is an estimate (15 minutes per work session plus 5 minutes per pull request; Nikhil 5 minutes per commit or merge plus 15 per Cursor session). Type real minutes into any box to replace an estimate; clear the box to go back. **Export CSV** downloads the table.
+
+### Accounts to review (Overview and Users)
+
+When someone creates a website account and they look like a contact you already have (same email, same phone, or same first and last name), the account is **not** linked automatically. It appears under **Accounts to review** on Overview and Users, side by side with the contact, and you get a phone notification:
+
+- **Link to this contact**: the account and the contact become one record (their saves, showings and notes together). Other look-alikes for that account are closed.
+- **Different person**: kept apart. When no look-alikes are left, a new contact is made for the account, even when both have the same email address.
+
+With no look-alike, a new contact is made at once, as before.
+
+```mermaid
+flowchart LR
+  S[New website account] --> M{Same email, phone or name as a contact?}
+  M -- No --> N[New contact made]
+  M -- Yes --> R[Accounts to review + phone notification]
+  R -->|Link to this contact| L[Account linked to the contact]
+  R -->|Different person| D{Other look-alikes left?}
+  D -- No --> N
+  D -- Yes --> R
 ```
