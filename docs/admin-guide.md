@@ -976,7 +976,7 @@ The development numbers come from the code history (`docs/work-log.json`, rebuil
 When someone creates a website account and they look like a contact you already have (same email, same phone, or same first and last name), the account is **not** linked automatically. It appears under **Accounts to review** on Overview and Users, side by side with the contact, and you get a phone notification:
 
 - **Link to this contact**: the account and the contact become one record (their saves, showings and notes together). Other look-alikes for that account are closed.
-- **Different person**: kept apart. When no look-alikes are left, a new contact is made for the account.
+- **Different person**: kept apart. When no look-alikes are left, a new contact is made for the account, even when both have the same email address.
 
 With no look-alike, a new contact is made at once, as before.
 

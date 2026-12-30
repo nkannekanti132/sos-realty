@@ -488,11 +488,12 @@ const vegasToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/L
    Repeat business: when that lead is resting (Closed, Past client or Lost), the inquiry reopens it at New,
    tags it (Repeat client, or Returning lead for a lead that never closed) and sets a follow-up for today.
    An archived client is restored the same way, so a client's whole history stays on one record. */
-export async function captureLead(env, payload, user, client) {
+/* separate: always make a new contact, even when another one has the same email (an admin said it is someone else). */
+export async function captureLead(env, payload, user, client, separate) {
   const now = new Date().toISOString();
   const email = text(payload.email, 200).toLowerCase();
-  let existing = email ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
-  if (!existing && email) existing = await env.DB.prepare("SELECT * FROM leads WHERE lower(email) = ? AND archived = 1 AND contact_type = 'Client' ORDER BY submitted_at DESC").bind(email).first();
+  let existing = email && !separate ? await env.DB.prepare('SELECT * FROM leads WHERE lower(email) = ? AND archived = 0 ORDER BY submitted_at DESC').bind(email).first() : null;
+  if (!existing && email && !separate) existing = await env.DB.prepare("SELECT * FROM leads WHERE lower(email) = ? AND archived = 1 AND contact_type = 'Client' ORDER BY submitted_at DESC").bind(email).first();
   const body = [payload.home && payload.home !== '—' ? 'About: ' + text(payload.home, 200) : '', text(payload.message, 2000)].filter(Boolean).join('\n');
   if (existing) {
     const stmts = [
@@ -566,7 +567,7 @@ export async function accountMatchAction(env, ctx, action, payload) {
       await env.DB.prepare("UPDATE account_matches SET status = 'different', decided_by = ?, decided_at = ? WHERE id = ?").bind(by, now, m.id).run();
       const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM account_matches WHERE user_id = ? AND status = 'pending'").bind(m.user_id).first();
       const linked = await env.DB.prepare('SELECT id FROM leads WHERE user_id = ?').bind(m.user_id).first();
-      if (!left.n && !linked && user) await captureLead(env, { name: user.name, email: user.email, phone: user.phone, intent: 'buy', source: 'sign-up', message: 'Created a website account.' }, user, null);
+      if (!left.n && !linked && user) await captureLead(env, { name: user.name, email: user.email, phone: user.phone, intent: 'buy', source: 'sign-up', message: 'Created a website account.' }, user, null, true);
     }
   }
   const rows = (await env.DB.prepare(`SELECT m.id, m.match_on, m.created_at, u.id AS user_id, u.name AS user_name, u.email AS user_email, u.phone AS user_phone,
