@@ -132,6 +132,25 @@ export async function closedAction(env, ctx, action, payload) {
     await syncClients(env);
     return json({ ok: true });
   }
+  /* closed.relink { id, leadId } (Dec 30, 2026): move a closed home that was linked to the wrong contact.
+     Notes on both contacts record the move; the new contact becomes Closed / Client. */
+  if (action === 'closed.relink') {
+    const id = String(payload.id || '').slice(0, 40), to = String(payload.leadId || '').slice(0, 60);
+    const rec = await env.DB.prepare('SELECT id, lead_id FROM closed_homes WHERE id = ?').bind(id).first();
+    if (!rec) return json({ ok: false, error: 'That closed home no longer exists.' }, 404);
+    const lead = to ? await env.DB.prepare('SELECT id, status, first_name, last_name, name FROM leads WHERE id = ?').bind(to).first() : null;
+    if (!lead) return json({ ok: false, error: 'Pick the contact to link it to.' }, 400);
+    if (rec.lead_id === to) return json({ ok: false, error: 'It is already linked to that contact.' }, 400);
+    const nm = x => x ? ([x.first_name, x.last_name].filter(Boolean).join(' ') || x.name || x.id) : '';
+    const from = rec.lead_id ? await env.DB.prepare('SELECT id, first_name, last_name, name FROM leads WHERE id = ?').bind(rec.lead_id).first() : null;
+    const stmts = [env.DB.prepare('UPDATE closed_homes SET lead_id = ?, updated_at = ? WHERE id = ?').bind(to, now, id)];
+    if (lead.status !== 'Closed') stmts.push(env.DB.prepare("UPDATE leads SET status = 'Closed', updated_at = ? WHERE id = ?").bind(now, to), note(to, 'status', `Stage changed from ${lead.status} to Closed: closed home ${id} was linked to this contact.`, 'Closed'));
+    stmts.push(note(to, 'status', `Closed home ${id} linked to this contact${from ? ` (moved from ${nm(from)}, ${from.id})` : ''}.`, ''));
+    if (from) stmts.push(note(from.id, 'status', `Closed home ${id} moved to ${nm(lead)} (${to}).`, ''));
+    await env.DB.batch(stmts);
+    await syncClients(env);
+    return json({ ok: true, id, leadId: to, from: from ? from.id : '' });
+  }
   if (action !== 'closed.save') return json({ ok: false, error: 'Unknown action.' }, 400);
 
   const d = payload || {};

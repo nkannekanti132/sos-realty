@@ -138,3 +138,8 @@ label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;
 /* Save buttons show their state (Dec 30, 2026) */
 button.is-busy{opacity:.75;cursor:wait}
 button.is-saved{background:#2f6b3f !important;border-color:#2f6b3f !important;color:#fff !important;transition:background .2s}
+
+/* Link existing / Move a closed loan or home (Dec 30, 2026) */
+.crm-relink{display:grid;gap:8px;margin:10px 0;padding:12px;border:1px solid #e3dfd2;border-radius:10px;background:#fbfaf6}
+.crm-relink label{display:grid;gap:4px;font-size:13px;font-weight:600}.crm-relink-acts{display:flex;gap:12px;align-items:center}
+.crm-move{margin-left:6px;font-size:12px}

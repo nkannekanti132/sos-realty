@@ -545,6 +545,21 @@ All vendor lists use the same layout and fields:
 |---|---|
 | ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
 
+**Fix a closed loan or closed home on the wrong contact (Dec 30, 2026).** Either side works:
+- **From the record:** open it in **Closed Loans** or **Closed Homes**, click **Edit**, change **Contact**, and save.
+- **From a contact:** in **Closed homes** or **Closed loans**, click **Link existing**, search by ID, address or the contact it is on now, and click **Link to this contact**. Or click **Move** next to one of the contact's own records and pick the right contact.
+
+The record keeps its ID (M-…, CH-…) and all details; only the contact changes. You confirm first, both contacts get a note, the new contact becomes Closed and a Client, and a contact left with no closings stops counting as a Client. A loan moved to someone who was a co-borrower on it is no longer listed twice.
+
+```mermaid
+flowchart LR
+  A[Closed loan or home<br/>on the wrong contact] --> B{Where you are}
+  B -->|Record: Edit → Contact| D[Confirm and save]
+  B -->|Right contact: Link existing| D
+  B -->|Wrong contact: Move| D
+  D --> E[Same ID, new contact<br/>notes on both contacts<br/>Client status updated]
+```
+
 **Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.
 
 ```mermaid
