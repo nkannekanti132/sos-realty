@@ -34,6 +34,11 @@
   }
   const priceFields = (price = 450000, down = 20) => field('price', 'Home price', price.toLocaleString('en-US'), { pre: '$' })
     + `<div class="mc-pair">${field('down', 'Down payment', down)}${field('downUnit', ' ', '%', { select: [['%', '%'], ['$', '$']] })}</div>`;
+  /* Property tax as % of the price per year, $ per year or $ per month (Dec 30, 2026). Switching the unit converts the number. */
+  const TAX_UNITS = [['%', '% / yr'], ['yr', '$ / yr'], ['mo', '$ / mo']];
+  const taxFields = (v = 0.6, hint = 'Clark County is often about 0.5–0.7% of the price. Or pick $ / yr or $ / mo to type the amount from the tax bill.') =>
+    `<div class="mc-pair mc-pair-tax">${field('tax', 'Property tax', v, { hint })}${field('taxUnit', ' ', '%', { select: TAX_UNITS })}</div>`;
+  const taxMonthly = (f, price) => { const v = num(f, 'tax'), u = f.elements.taxUnit ? f.elements.taxUnit.value : '%'; return u === 'mo' ? v : u === 'yr' ? v / 12 : price * v / 1200; };
   const buydownSelect = v => field('buydown', 'Buydown', v, { select: Object.keys(BUYDOWNS).map(k => [k, BUYDOWN_LABEL[k]]) });
 
   /* Month-by-month schedule. reduce = [rate cut for year 1, year 2, ...] (a temporary buydown: the borrower pays the
@@ -77,12 +82,12 @@
       title: 'Mortgage payment calculator', kicker: 'MORTGAGE CALCULATOR',
       intro: 'Your estimated monthly payment, with taxes, insurance, HOA and mortgage insurance.',
       form: () => priceFields() + field('rate', 'Interest rate', 6.5, { post: '%' }) + termSelect(30)
-        + field('tax', 'Property tax', 0.6, { post: '% / yr', hint: 'Clark County is often about 0.5–0.7% of the price.' })
+        + taxFields()
         + field('insurance', 'Home insurance', 1500, { pre: '$', post: '/ yr' }) + field('hoa', 'HOA dues', 0, { pre: '$', post: '/ mo' })
         + field('pmi', 'Mortgage insurance (PMI)', 0.5, { post: '% / yr', hint: 'Used only when the down payment is under 20%.' }),
       calc(f) {
         const { price, loan, downAmt, downPct } = loanFrom(f), rate = num(f, 'rate'), months = num(f, 'years', 30) * 12;
-        const pi = pmt(loan, rate, months), tax = price * num(f, 'tax') / 100 / 12, ins = num(f, 'insurance') / 12, hoa = num(f, 'hoa');
+        const pi = pmt(loan, rate, months), tax = taxMonthly(f, price), ins = num(f, 'insurance') / 12, hoa = num(f, 'hoa');
         const pmi = downPct < 20 ? loan * num(f, 'pmi') / 100 / 12 : 0, total = pi + tax + ins + hoa + pmi;
         const parts = [['Principal & interest', pi, '#0a1830'], ['Property tax', tax, '#c9a24e'], ['Home insurance', ins, '#7a8fb5'], ['HOA dues', hoa, '#9cc2a5'], ['Mortgage insurance', pmi, '#d98c6a']].filter(p => p[1] > 0.005);
         return `<div class="mc-big"><small>Estimated monthly payment</small><b>${usd(total)}<i>/mo</i></b></div>
@@ -264,7 +269,7 @@
     intro: 'The payment with FHA mortgage insurance or the VA funding fee built in.',
     form: () => field('program', 'Loan program', 'FHA', { select: [['FHA', 'FHA'], ['VA', 'VA']] }) + priceFields(400000, 3.5) + field('rate', 'Interest rate', 6.25, { post: '%' }) + termSelect(30)
       + field('vaUse', 'VA: loan use', 'first', { select: [['first', 'First VA loan'], ['subsequent', 'Used a VA loan before'], ['exempt', 'Exempt from the funding fee (disability)']] })
-      + pctField('tax', 'Property tax', 0.6) + money('insurance', 'Home insurance', 1500, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo'),
+      + taxFields() + money('insurance', 'Home insurance', 1500, '/ yr') + money('hoa', 'HOA dues', 0, '/ mo'),
     calc(f) {
       const { price, loan, downPct } = loanFrom(f), fha = f.elements.program.value === 'FHA', rate = num(f, 'rate'), n = num(f, 'years', 30) * 12;
       let upfront, upLabel, monthlyMI = 0, warn = '';
@@ -277,7 +282,7 @@
         const use = f.elements.vaUse.value, r = use === 'exempt' ? 0 : downPct >= 10 ? 1.25 : downPct >= 5 ? 1.5 : use === 'subsequent' ? 3.3 : 2.15;
         upfront = loan * r / 100; upLabel = `VA funding fee (${r}%)`; warn = 'VA loans have no monthly mortgage insurance.';
       }
-      const total = loan + upfront, pi = pmt(total, rate, n), tax = price * num(f, 'tax') / 1200, ins = num(f, 'insurance') / 12, hoa = num(f, 'hoa'), pay = pi + monthlyMI + tax + ins + hoa;
+      const total = loan + upfront, pi = pmt(total, rate, n), tax = taxMonthly(f, price), ins = num(f, 'insurance') / 12, hoa = num(f, 'hoa'), pay = pi + monthlyMI + tax + ins + hoa;
       return `<div class="mc-big"><small>Estimated monthly payment</small><b>${usd(pay)}<i>/mo</i></b><em>${fha ? 'FHA' : 'VA'} · ${usd(total)} loan with the ${fha ? 'upfront MIP' : 'funding fee'} added</em></div>
         ${list([row('Base loan', usd(loan)), row(upLabel, usd(upfront) + ' (added to the loan)'), row('Principal & interest', usd(pi) + '/mo'), ...(fha ? [row('Monthly mortgage insurance', usd(monthlyMI) + '/mo')] : []), row('Property tax', usd(tax) + '/mo'), row('Insurance + HOA', usd(ins + hoa) + '/mo')])}
         <p class="mc-note">${esc(warn)} FHA and VA charges change from time to time; the lender confirms them. FHA loan limits apply.</p>${note}`;
@@ -308,11 +313,11 @@
     intro: 'Roughly how much cash you bring to closing: down payment, closing costs, pre-paids and escrow, less your deposit and credits.',
     form: () => priceFields(450000, 10) + field('rate', 'Interest rate', 6.5, { post: '%' }) + pctField('closing', 'Closing costs', 2.5, '% of the loan: lender, title and escrow fees. Your loan estimate has the real figure.')
       + `<label class="mc-field"><span>Closing date</span><span class="mc-input"><input name="close" type="date" value="${todayIso()}" aria-label="Closing date"></span></label>`
-      + pctField('tax', 'Property tax', 0.6) + money('insurance', 'Home insurance', 1500, '/ yr', 'The first year is paid at closing.')
+      + taxFields() + money('insurance', 'Home insurance', 1500, '/ yr', 'The first year is paid at closing.')
       + field('taxMonths', 'Tax months held in escrow', 3, { post: 'months' }) + field('insMonths', 'Insurance months held in escrow', 2, { post: 'months' })
       + money('emd', 'Earnest money already paid', 5000) + money('seller', 'Seller credits', 0) + money('lender', 'Lender credits', 0),
     calc(f) {
-      const { price, loan, downAmt } = loanFrom(f), costs = loan * num(f, 'closing') / 100, ins = num(f, 'insurance'), taxM = price * num(f, 'tax') / 1200;
+      const { price, loan, downAmt } = loanFrom(f), costs = loan * num(f, 'closing') / 100, ins = num(f, 'insurance'), taxM = taxMonthly(f, price);
       const [y, m, d] = String(f.elements.close.value || todayIso()).split('-').map(Number), days = y ? new Date(y, m, 0).getDate() - d + 1 : 0;
       const prepaidInt = loan * num(f, 'rate') / 100 / 365 * days, escrow = taxM * num(f, 'taxMonths') + ins / 12 * num(f, 'insMonths');
       const credits = num(f, 'emd') + num(f, 'seller') + num(f, 'lender'), total = downAmt + costs + prepaidInt + ins + escrow - credits;
@@ -407,7 +412,19 @@
   /* Draw results for any calculator form on the page (called after omnipress draws a page). */
   function bind(root = document) { root.querySelectorAll('form[data-mc-form]').forEach(f => { if (!f.dataset.mcBound) { f.dataset.mcBound = '1'; run(f); } }); }
   document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('form[data-mc-form]'); if (f) run(f); });
-  document.addEventListener('change', e => { const f = e.target.closest && e.target.closest('form[data-mc-form]'); if (f) run(f); });
+  document.addEventListener('change', e => {
+    const f = e.target.closest && e.target.closest('form[data-mc-form]');
+    if (!f) return;
+    if (e.target.name === 'taxUnit' && f.elements.tax) {
+      // Keep the same tax when the unit changes: 0.6 % of $450,000 → $2,700 / yr → $225 / mo.
+      const from = e.target.dataset.was || '%', to = e.target.value, price = num(f, 'price'), v = num(f, 'tax');
+      const perMo = from === 'mo' ? v : from === 'yr' ? v / 12 : price * v / 1200;
+      const out = to === 'mo' ? perMo : to === 'yr' ? perMo * 12 : price ? perMo * 1200 / price : 0;
+      f.elements.tax.value = to === '%' ? String(+out.toFixed(3)) : Math.round(out).toLocaleString('en-US');
+    }
+    if (e.target.name === 'taxUnit') e.target.dataset.was = e.target.value;
+    run(f);
+  });
   document.addEventListener('click', e => {
     const t = e.target.closest && e.target.closest('[data-mc-toggle]');
     if (!t) return;

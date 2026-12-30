@@ -235,7 +235,7 @@ The **Mortgage Calculator** menu has thirteen calculators. Each recalculates as 
 
 | Calculator | What it shows |
 |---|---|
-| **Mortgage payment** | The monthly payment: principal and interest, property tax, home insurance, HOA and mortgage insurance (when the down payment is under 20%) |
+| **Mortgage payment** | The monthly payment: principal and interest, property tax, home insurance, HOA and mortgage insurance (when the down payment is under 20%). Property tax can be typed as a % of the price per year, or as a dollar amount per year or per month (for example from the tax bill); switching the unit converts the number. The FHA / VA and Cash to close calculators have the same choice |
 | **Temporary buydown** | The payment for each bought-down year (3-2-1, 2-1, 1-0 or 1-1), what you save, and what the buydown costs (usually paid by the seller or builder) |
 | **Regular vs. buydown** | A loan at a regular rate against a loan at a higher note rate with a temporary buydown (1-0, 2-1, 3-2-1, 1-1, 1.5-0.5 or your own rates, for example 6.875% regular vs. 7.125% with 6.125% in year 1). Shows the payment each year and the running difference, one row per year until the running total turns red (the regular loan is ahead), then the break-even point after which the regular loan has paid less, what the buydown costs, and which loan costs less over the years you expect to keep it (payments plus the balance left) |
 | **Amortization** | Interest, principal and balance for every payment, the payoff date, and how much an extra monthly payment saves. Tap a year to see its months |
