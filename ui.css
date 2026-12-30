@@ -134,3 +134,7 @@ label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;
 @media print{body.mc-printing *{visibility:hidden}body.mc-printing .mc-page,body.mc-printing .mc-page *{visibility:visible}body.mc-printing .mc-page{position:absolute;inset:0 auto auto 0;width:100%}body.mc-printing .mc-tabs,body.mc-printing .mc-pdf-btn{display:none}body.mc-printing .studio-overlay{position:static;overflow:visible}}
 .mc-pair.mc-pair-tax{grid-template-columns:1fr 104px}
 .mc-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}.mc-trio>*{min-width:0}
+
+/* Save buttons show their state (Dec 30, 2026) */
+button.is-busy{opacity:.75;cursor:wait}
+button.is-saved{background:#2f6b3f !important;border-color:#2f6b3f !important;color:#fff !important;transition:background .2s}

@@ -42,6 +42,7 @@ mindmap
       Investor Access
       CPAs
       Attorneys
+      Contractors
       Other Referral Sources
     Settings
       Phone Notifications
@@ -371,7 +372,7 @@ flowchart LR
 
 - A typed name that exactly matches one contact, partner, CPA, attorney or referral source links itself.
 - **Not contacted in 90 days** filters to the sources that need a touch.
-- Partners, CPAs, Attorneys and Other Referral Sources each have a **Referrals** column.
+- Partners, CPAs, Attorneys, Contractors and Other Referral Sources each have a **Referrals** column.
 
 ---
 
@@ -542,7 +543,19 @@ All vendor lists use the same layout and fields:
 
 | Common columns | Each list's own columns |
 |---|---|
-| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+
+**Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.
+
+```mermaid
+flowchart LR
+  A[Vendors → Contractors] -->|+ Add contractor| B[Name, phone, email, company,<br/>Contractor type from Dropdowns]
+  B --> C[CON-0001…]
+  C -->|Referred by on a contact| D[Referrals column and<br/>Referral Sources page]
+  E[Admin → Dropdowns → Contractor Type] --> B
+```
+
+**Save buttons show their state (Dec 30, 2026).** On a contact's forms (Contact details, profile, tasks, notes), **Save details** turns into **Saving…** while it saves, then **✓ Saved** in green for a couple of seconds. If the save is refused, the button goes back to normal and the message at the bottom explains why.
 
 - Forms start with **First Name, Last Name, Email, Phone**.
 - **Contacted today** sets Last Contacted. More than 90 days, or never, shows in red.

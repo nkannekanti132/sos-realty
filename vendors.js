@@ -1,12 +1,14 @@
 /**
- * Vendors: CPAs and Attorneys Janardhan works with. One table, one row per person, with a kind
+ * Vendors: CPAs, Attorneys, Contractors and other referral sources Janardhan works with. One table, one row per person, with a kind
  * ('cpa' or 'attorney'). Admins only. IDs: CPA-0001…, ATT-0001…
  */
 import { PARTNER_STATES, partnerState, cleanPerson, personColumnsMigrate } from './partners.js';
 
 /* 'referrer' (Dec 21, 2026): anyone else who sends referrals and is not a contact, Realtor partner, CPA or attorney,
    such as a friend or a former coworker. IDs RS-0001… */
-export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' }, referrer: { prefix: 'RS', label: 'Referral source' } };
+export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' }, referrer: { prefix: 'RS', label: 'Referral source' },
+  /* 'contractor' (Dec 30, 2026): contractors (general, electrical, flooring…), also referral partners. The type is kept in specialty. IDs CON-0001… */
+  contractor: { prefix: 'CON', label: 'Contractor' } };
 export const VENDORS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS vendor_contacts (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, firm TEXT, specialty TEXT, phone TEXT, email TEXT,
@@ -40,7 +42,7 @@ export async function vendorsState(env, isAdmin) {
 
 function clean(d) {
   const kind = text(d.kind, 20).toLowerCase();
-  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA, Attorney or Referral source.' };
+  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA, Attorney, Contractor or Referral source.' };
   const p = cleanPerson(d, VENDOR_KINDS[kind].label.toLowerCase());
   if (p.error) return p;
   const { name, email, phone } = p;
