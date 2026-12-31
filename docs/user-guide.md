@@ -220,6 +220,8 @@ flowchart LR
 - **Leaked passwords are refused:** when you choose a password, the site checks it against passwords known from data leaks on other websites (without ever sending your password). Choose another if it's refused.
 - **Signed-in devices:** **Account → Settings → Signed-in devices** lists every browser and phone signed in to your account, with **Sign out** for each and **Sign out all other devices**.
 - **New-device emails** (if your account gets them): an email when your account signs in on a new device, with a **This wasn't me** button that signs you out everywhere. Then reset your password.
+- **Agreements:** **Account → Settings → Agreements** lists what you have agreed to on this site (Terms of use and Privacy policy when you created your account, the Investor Access Agreement if you signed it, newsletter consent, OK to contact), each with its date and **View copy**, which shows the document exactly as it read when you agreed.
+- **Admins only:** an admin may be signed out after a period without activity, and may be asked to set up two-step sign-in before opening Admin.
 
 ### Two-step sign-in (recommended)
 
