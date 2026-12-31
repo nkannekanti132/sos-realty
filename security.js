@@ -123,7 +123,7 @@ export async function securityMigrate(env) {
   tablesMade.add(env.DB);
 }
 /* Called by currentUser with the session row joined to the user. Returns the user to use (or null when signed out). */
-export async function checkSession(env, sid, row) {
+export async function checkSession(env, sid, row, request) {
   if (!row) return null;
   const s = await secFlags(env);
   // A session from before this update has no last-used time yet: its idle time starts now, so nobody is signed out by the update itself.
@@ -136,7 +136,11 @@ export async function checkSession(env, sid, row) {
     return null;
   }
   // Mark the session as used, at most every 5 minutes.
-  if (!row.__last_seen || now - seen > 5 * 60000) await env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(new Date(now).toISOString(), sid).run().catch(() => {});
+  if (!row.__last_seen || now - seen > 5 * 60000) {
+    // Sessions from before device names were kept get theirs the next time they are used.
+    if (!row.__label && request) await env.DB.prepare('UPDATE sessions SET last_seen = ?, label = ?, place = ? WHERE id = ?').bind(new Date(now).toISOString(), deviceLabel(request), devicePlace(request), sid).run().catch(() => {});
+    else await env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(new Date(now).toISOString(), sid).run().catch(() => {});
+  }
   if (row.role === 'admin' && s.admin2fa && !row.twofa_method) return { ...row, role: 'user', adminLocked: 'twofa' };
   return row;
 }
@@ -220,7 +224,7 @@ export async function sessionsAction(env, user, sid, payload) {
   }
   const rows = (await env.DB.prepare('SELECT id, created_at, last_seen, label, place FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_seen, created_at) DESC').bind(user.id).all()).results;
   const list = [];
-  for (const r of rows) list.push({ key: (await sha256('s:' + r.id)).slice(0, 16), current: r.id === sid, label: r.label || 'Unknown device', place: r.place || '', since: r.created_at, lastSeen: r.last_seen || r.created_at });
+  for (const r of rows) list.push({ key: (await sha256('s:' + r.id)).slice(0, 16), current: r.id === sid, label: r.label || 'A device signed in before Dec 30, 2026', place: r.place || '', since: r.created_at, lastSeen: r.last_seen || r.created_at });
   return json({ ok: true, sessions: list });
 }
 

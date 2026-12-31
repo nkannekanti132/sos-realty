@@ -277,9 +277,9 @@ async function currentUser(env, request) {
   // Security (Dec 30, 2026): admins are signed out after inactivity; with "Admins must use two-step sign-in" on,
   // an admin without it is treated as a regular user until it is set up (security.js).
   await securityMigrate(env).catch(() => {});
-  const row = await env.DB.prepare('SELECT users.*, sessions.last_seen AS __last_seen, sessions.created_at AS __created_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.id = ?').bind(sid).first()
+  const row = await env.DB.prepare('SELECT users.*, sessions.last_seen AS __last_seen, sessions.created_at AS __created_at, sessions.label AS __label FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.id = ?').bind(sid).first()
     .catch(() => env.DB.prepare('SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.id = ?').bind(sid).first());
-  return checkSession(env, sid, row);
+  return checkSession(env, sid, row, request);
 }
 async function readState(env, request) {
   const user = await currentUser(env, request);
