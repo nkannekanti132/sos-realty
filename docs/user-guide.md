@@ -198,6 +198,22 @@ flowchart TD
   E -.->|Forgot password| R[Reset link by email]
 ```
 
+**Creating an account with email (Dec 30, 2026)** takes three steps, so a password is only ever set by the person who owns the email address:
+
+1. **Your details:** name, email, phone (optional), and agree to the terms. No password yet.
+2. **Verify your email:** type the 6-digit code we email you (it expires in 10 minutes; "Send a new code" if needed).
+3. **Choose your password:** type it twice. This step stays open for 30 minutes after the code. Your account is then ready and you are signed in.
+
+If you stop before step 3, sign in with your email later: we send a new code and take you to the password step. Google and Facebook sign-up work as before.
+
+```mermaid
+flowchart LR
+  A[1. Name, email, phone,<br/>agree to terms] --> B[2. Email code<br/>6 digits, 10 minutes]
+  B -->|code correct| C[3. Choose your password<br/>within 30 minutes]
+  C --> D([Account ready, signed in])
+  B -.->|left before step 3| E[Sign in with your email later →<br/>new code → password step]
+```
+
 ### Two-step sign-in (recommended)
 
 Two-step sign-in asks for a second code after your password, so nobody can get in with your password alone. Turn it on under **Account → Settings → Two-step sign-in**.

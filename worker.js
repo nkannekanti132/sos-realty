@@ -1225,6 +1225,7 @@ export default {
       if (url.pathname === '/api/auth/2fa/resend' && request.method === 'POST') return auth().twofaResend(env, await request.json());
       if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return auth().signUp(env, request, await request.json());
       if (url.pathname === '/api/auth/verify' && request.method === 'POST') return auth().verify(env, request, await request.json());
+      if (url.pathname === '/api/auth/set-password' && request.method === 'POST') return auth().setPassword(env, request, await request.json());
       if (url.pathname === '/api/auth/resend' && request.method === 'POST') return auth().resend(env, await request.json());
       if (url.pathname === '/api/auth/forgot-password' && request.method === 'POST') return auth().forgotPassword(env, await request.json());
       if (url.pathname === '/api/auth/reset-password' && request.method === 'POST') return auth().resetPassword(env, request, await request.json());

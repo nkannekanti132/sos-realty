@@ -570,6 +570,8 @@ flowchart LR
   D --> E[Shown in the task;<br/>click to open full size]
 ```
 
+**Sign-up: email first, then password (Dec 30, 2026).** New accounts with email no longer choose a password on the first screen. The site emails a 6-digit code; only after the code is accepted does the person choose a password, using a one-time pass that lasts 30 minutes and works once (`/api/auth/set-password`, kept hashed in `login_codes` with purpose `set-password`). No session starts before the password is set. An address that already has a verified account still gets "Sign in instead", and no code. A sign-up left before the password step: signing in sends a new code and leads back to the password step; a verified account with no password is told to use **Forgot password?**. Google / Facebook sign-up is unchanged. Tests: `tests/email-first.test.mjs`.
+
 **Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.
 
 ```mermaid
