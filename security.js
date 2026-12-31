@@ -136,11 +136,9 @@ export async function checkSession(env, sid, row, request) {
     return null;
   }
   // Mark the session as used, at most every 5 minutes.
-  if (!row.__last_seen || now - seen > 5 * 60000) {
-    // Sessions from before device names were kept get theirs the next time they are used.
-    if (!row.__label && request) await env.DB.prepare('UPDATE sessions SET last_seen = ?, label = ?, place = ? WHERE id = ?').bind(new Date(now).toISOString(), deviceLabel(request), devicePlace(request), sid).run().catch(() => {});
-    else await env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(new Date(now).toISOString(), sid).run().catch(() => {});
-  }
+  // Sessions from before device names were kept get theirs the next time they are used.
+  if (!row.__label && request) await env.DB.prepare('UPDATE sessions SET last_seen = ?, label = ?, place = ? WHERE id = ?').bind(new Date(now).toISOString(), deviceLabel(request), devicePlace(request), sid).run().catch(() => {});
+  else if (!row.__last_seen || now - seen > 5 * 60000) await env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(new Date(now).toISOString(), sid).run().catch(() => {});
   if (row.role === 'admin' && s.admin2fa && !row.twofa_method) return { ...row, role: 'user', adminLocked: 'twofa' };
   return row;
 }
