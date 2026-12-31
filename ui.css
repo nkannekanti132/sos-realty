@@ -154,3 +154,10 @@ button.is-saved{background:#2f6b3f !important;border-color:#2f6b3f !important;co
 .dev-list{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}
 .dev-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid #e3dfd2;border-radius:10px;background:#fbfaf6}
 .dev-list li small{display:block;color:#6b6457;font-size:12px;margin-top:2px}
+
+/* Task inbox card (Dec 31, 2026) */
+.inbox-new{margin:12px 0;padding:12px;border:1px solid #c9a24e;border-radius:10px;background:#fffaf0}
+.inbox-key{display:block;margin:6px 0 8px;padding:8px 10px;background:#0a1830;color:#fff;border-radius:6px;font-size:13px;word-break:break-all;user-select:all}
+.inbox-steps{margin:8px 0 0 18px;padding:0;display:grid;gap:6px;font-size:13px;line-height:1.5}
+.inbox-steps code{background:#f1ede2;padding:1px 5px;border-radius:4px;word-break:break-all}
+.inbox-h{margin:14px 0 6px;font-size:14px}

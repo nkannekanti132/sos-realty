@@ -576,6 +576,27 @@ flowchart LR
 
 **Insurance Agents (Dec 30, 2026).** **Vendors → Insurance Agents** (IDs INS-0001…) works like Contractors: pick an **Insurance type** (Home, Auto, Home & auto, Flood, Earthquake, Umbrella, Landlord / rental property, Condo / HO-6, Builder's risk, Life, Commercial, Other; edit in **Admin → Dropdowns → Vendors → Insurance Type**), and insurance agents are referral sources too.
 
+### Task inbox: tasks from emails, texts and WhatsApp (Dec 31, 2026)
+
+**Email.** Forward any email to **tasks@cherishhomesrealty.com**. The subject (without "Fwd:") becomes the task, the email text goes in the description, pictures in the email are attached, and if it is a forwarded client email, the task is linked to the contact with that email. You get a short "Task created" reply. The owner is the admin whose email sent it.
+- Accepted only from admin accounts' emails and the addresses in **Configurations → Task inbox → Also accept tasks from these emails** (add your Gmail there), and only when the email passed the mail checks (SPF or DKIM), so a faked From address is refused.
+- **One-time setup in Cloudflare:** Cloudflare dashboard → **cherishhomesrealty.com** → **Email** → **Email Routing** → **Routing rules** → **Create address**: custom address `tasks`, action **Send to a Worker**, destination **sos-realty** → Save. (Email Routing adds its MX records if they are not there; if the domain already receives mail elsewhere, use a subdomain such as `tasks@in.cherishhomesrealty.com` instead.)
+
+**Texts, WhatsApp and any app (iPhone).** **Account → Settings → Task inbox → Make a key**, then build the **Cherish task** Shortcut with the steps shown there (Share Sheet → Ask for Input → Get Contents of URL with the key → Show Notification). In Messages or WhatsApp: press and hold a message → Share (or Copy, then run the Shortcut). The task can carry a due date and a picture. Keys only add tasks; **Turn off** a key if a phone is lost. **Android:** install the admin app (SOS Admin) and use **Share → SOS Admin**: a new task opens with the shared text filled in.
+
+Settings: **Configurations → Task inbox** (create tasks from forwarded emails, extra senders, reply, Share menu on/off). Code: `task-inbox.js`; tests: `tests/task-inbox.test.mjs`.
+
+```mermaid
+flowchart LR
+  A[Forward email to tasks@] --> B{Allowed sender<br/>and SPF/DKIM pass?}
+  B -->|No| R[Refused]
+  B -->|Yes| C[Task: subject, text,<br/>pictures, linked contact]
+  C --> D[Reply: Task created]
+  E[iPhone: Share → Cherish task] -->|private key| F[/api/task-inbox/]
+  G[Android: Share → SOS Admin] --> H[New task form, filled in]
+  F --> C2[Task with due date, picture]
+```
+
 ### Agreements and device records (Dec 30, 2026)
 
 - **Terms of use and Privacy policy:** when someone ticks "I agree…" at Create account, the site saves the date and time, network (IP) address, browser, and an exact copy of both documents as they read then. Accounts made before Dec 30, 2026, or with Google / Facebook, have no such record.
