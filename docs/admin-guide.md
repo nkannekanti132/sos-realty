@@ -572,6 +572,43 @@ flowchart LR
 
 **Sign-up: email first, then password (Dec 30, 2026).** New accounts with email no longer choose a password on the first screen. The site emails a 6-digit code; only after the code is accepted does the person choose a password, using a one-time pass that lasts 30 minutes and works once (`/api/auth/set-password`, kept hashed in `login_codes` with purpose `set-password`). No session starts before the password is set. An address that already has a verified account still gets "Sign in instead", and no code. A sign-up left before the password step: signing in sends a new code and leads back to the password step; a verified account with no password is told to use **Forgot password?**. Google / Facebook sign-up is unchanged. Tests: `tests/email-first.test.mjs`.
 
+### Security settings (Dec 30, 2026)
+
+Everything below is in **Admin → Configurations → Security**, and each can be switched off there. Code: `security.js`; tests: `tests/security.test.mjs`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Limit wrong passwords | Yes | After **Wrong passwords allowed** (5) wrong passwords for one email within an hour, sign-in for it pauses for **Pause after too many tries** (15 minutes), even with the right password. One network gets 4× as many across all emails. Forgot password still works. |
+| Email the account owner when it pauses | Yes | The owner gets "Too many wrong passwords on your account". |
+| Browser security headers | Yes | HTTPS only (HSTS), the site can't be shown inside other websites, no file-type guessing, private referrers, camera/microphone/payment off. No visible change. |
+| Admins must use two-step sign-in | **No** | Yes = an admin without two-step sign-in is treated as a regular user (no admin pages or changes) until they set it up in **Account → Settings**. **Set it up on your own account first.** |
+| Sign admins out after inactivity | 12 hours | An admin not seen for this long is signed out ("For security, admins are signed out after a period without activity"). 0 = never. Buyers are not affected. |
+| Email admins / buyers about sign-ins from a new device | Admins Yes, buyers No | Email with the device, rough location and time, and a **This wasn't me** button that signs the account out everywhere (link works for 7 days, once). The first device an account ever uses is not reported. |
+| Refuse leaked passwords | Yes | A new password found in known data leaks is refused. Only the first 5 characters of a one-way code of the password are sent to Have I Been Pwned, never the password. If that service is down, the password is allowed. |
+| Bot check on public forms (Turnstile) | No | Cloudflare Turnstile on **Create account** and website messages. Needs the **Turnstile site key** here and the secret `TURNSTILE_SECRET` in Cloudflare (see below). Admins are never checked. If Cloudflare's check is down, forms still work. |
+
+**Signed-in devices.** Everyone (buyers and admins) sees **Account → Settings → Signed-in devices**: each browser or phone, its rough location and when it was last used, with **Sign out** for one and **Sign out all other devices**.
+
+**Turning on Turnstile:** Cloudflare dashboard → **Turnstile** → **Add widget** → name "Cherish Homes", add `cherishhomesrealty.com` (and `qa.cherishhomesrealty.com` for QA), Widget mode **Managed** → copy the **Site key** into Configurations → Security → Turnstile site key, and add the **Secret key** to the Worker: **Workers & Pages → sos-realty → Settings → Variables and Secrets → Add → Secret**, name `TURNSTILE_SECRET`. Then set **Bot check on public forms** to Yes.
+
+```mermaid
+flowchart TD
+  A[Sign-in with password] --> L{Paused for this email<br/>or network?}
+  L -->|Yes| P[Paused: try later or Forgot password]
+  L -->|No| W{Password right?}
+  W -->|No| C[Count it; at the limit pause<br/>and email the owner]
+  W -->|Yes| T{Two-step on?}
+  T --> S[Session starts]
+  S --> D{Device seen before?}
+  D -->|No| E[Email: new sign-in +<br/>This wasn't me link]
+  D -->|Yes| OK([Signed in])
+  E --> OK
+  OK --> I{Admin idle longer than<br/>the setting?}
+  I -->|Yes| X[Signed out]
+  OK --> F{Admins must use two-step,<br/>and this admin has none?}
+  F -->|Yes| U[Admin pages closed until<br/>two-step is set up]
+```
+
 **Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.
 
 ```mermaid

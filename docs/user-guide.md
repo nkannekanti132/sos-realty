@@ -214,6 +214,13 @@ flowchart LR
   B -.->|left before step 3| E[Sign in with your email later →<br/>new code → password step]
 ```
 
+### Keeping your account safe (Dec 30, 2026)
+
+- **Too many wrong passwords:** after several wrong passwords, sign-in for that account pauses for a few minutes and the owner gets an email. Use **Forgot password?** if you've forgotten it.
+- **Leaked passwords are refused:** when you choose a password, the site checks it against passwords known from data leaks on other websites (without ever sending your password). Choose another if it's refused.
+- **Signed-in devices:** **Account → Settings → Signed-in devices** lists every browser and phone signed in to your account, with **Sign out** for each and **Sign out all other devices**.
+- **New-device emails** (if your account gets them): an email when your account signs in on a new device, with a **This wasn't me** button that signs you out everywhere. Then reset your password.
+
 ### Two-step sign-in (recommended)
 
 Two-step sign-in asks for a second code after your password, so nobody can get in with your password alone. Turn it on under **Account → Settings → Two-step sign-in**.

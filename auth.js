@@ -24,6 +24,7 @@
  * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
  * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
+import { lockState, recordFail, lockMessage, breachedCount, BREACHED_MSG, onSignIn, turnstileOk, TURNSTILE_MSG, secFlags } from './security.js';
 import { labelTitle, labelName, labelText, labelHtml } from './email-label.js';
 import { addColumn } from './db-columns.js';
 import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
@@ -262,6 +263,11 @@ export function makeAuth(h) {
   async function startSession(env, request, userId) {
     const sid = crypto.randomUUID();
     await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, userId, isoNow()).run();
+    // Security (Dec 30, 2026): note the device; email the owner when it is a new one (security.js).
+    try {
+      const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+      if (u) await onSignIn(env, request, u, sid, async (e, msg) => sendCloudflareOtpEmail(e, await readFlags(e), msg));
+    } catch (err) { console.log('onSignIn', err && err.message); }
     /* Keep every signed-in browser. A later visit on this browser stays signed in for 30 days. */
     return setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request);
   }
@@ -401,7 +407,9 @@ export function makeAuth(h) {
     // Dec 30, 2026: email first. The sign-up form no longer asks for a password: the email is verified with a code,
     // then the password is set (setPassword). A password sent here (older pages) is still accepted.
     const emailFirst = !password;
-    if (!emailFirst) { const pwErr = validatePassword(password); if (pwErr) return json({ ok: false, error: pwErr }, 400); }
+    if (!emailFirst) { const pwErr = validatePassword(password); if (pwErr) return json({ ok: false, error: pwErr }, 400); if (await breachedCount(env, password)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400); }
+    // Bot check (Turnstile), when switched on and set up.
+    if (!(await turnstileOk(env, request))) return json({ ok: false, code: 'TURNSTILE', error: TURNSTILE_MSG }, 403);
 
     const existing = await env.DB.prepare('SELECT id, email, password_hash, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
     if (existing) {
@@ -464,8 +472,24 @@ export function makeAuth(h) {
 
   async function signIn(env, request, body) {
     const email = String(body.email || '').trim().toLowerCase();
+    // Security (Dec 30, 2026): sign-in pauses after too many wrong passwords for this email or from this network.
+    const lock = await lockState(env, request, email);
+    if (lock.locked) return json({ ok: false, code: 'LOCKED', error: lockMessage(lock.minutes) }, 429);
+    const wrong = async () => {
+      const f = await recordFail(env, request, email);
+      if (f.justLocked && f.byEmail) {
+        const s = await secFlags(env);
+        const u = s.lockEmail ? await env.DB.prepare('SELECT name, email FROM users WHERE lower(email) = ?').bind(email).first() : null;
+        if (u) await sendCloudflareOtpEmail(env, await readFlags(env), {
+          to: u.email, subject: 'Too many wrong passwords on your Cherish Homes account',
+          text: `Hi ${String(u.name || '').split(' ')[0] || 'there'},\n\nSomeone just typed the wrong password for your account ${s.tries} times, so sign-in is paused for ${f.minutes} minutes.\n\nIf this was you, wait a few minutes or use "Forgot password?" on the sign-in page.\nIf it was not you, your account is safe: nobody signed in. Consider changing your password and turning on two-step sign-in in Account → Settings.\n`,
+          html: `<p>Hi ${String(u.name || '').split(' ')[0] || 'there'},</p><p>Someone just typed the wrong password for your account ${s.tries} times, so sign-in is paused for <b>${f.minutes} minutes</b>.</p><p>If this was you, wait a few minutes or use <b>Forgot password?</b> on the sign-in page.</p><p>If it was not you, your account is safe: nobody signed in. Consider changing your password and turning on two-step sign-in in Account → Settings.</p>`
+        }).catch(() => {});
+      }
+      return f.locked ? json({ ok: false, code: 'LOCKED', error: lockMessage(f.minutes) }, 429) : json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
+    };
     const user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-    if (!user) return json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
+    if (!user) return wrong();
     if (!user.password_hash && !user.google_id && !user.facebook_id) {
       // Sign-up was started but no password was set yet.
       if (!user.email_verified) {
@@ -479,9 +503,7 @@ export function makeAuth(h) {
     if (!user.password_hash) {
       return json({ ok: false, error: 'This account signs in with ' + (user.google_id ? 'Google' : user.facebook_id ? 'Facebook' : 'Google or Facebook') + '. Use that button above.' }, 400);
     }
-    if (!(await checkPassword(body.password, user.password_hash))) {
-      return json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
-    }
+    if (!(await checkPassword(body.password, user.password_hash))) return wrong();
 
     const flags = await readFlags(env);
     if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
@@ -613,6 +635,7 @@ export function makeAuth(h) {
     const password = String(body.password || ''), id = String(body.ticket || '').slice(0, 64), token = String(body.token || '').slice(0, 100);
     const pwErr = validatePassword(password);
     if (pwErr) return json({ ok: false, error: pwErr }, 400);
+    if (await breachedCount(env, password)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400);
     const t = await env.DB.prepare("SELECT * FROM login_codes WHERE id = ? AND purpose = 'set-password'").bind(id).first();
     const nowIso = isoNow();
     if (!t || t.used || t.expires_at < nowIso || t.attempts >= MAX_TRIES) return json({ ok: false, expired: true, error: 'This step has expired. Sign in with your email to get a new code, or use "Forgot password?".' }, 400);
@@ -723,6 +746,7 @@ export function makeAuth(h) {
     if (code.length !== 6) return json({ ok: false, error: 'Enter the 6-digit code from the email.' }, 400);
     const pwErr = validatePassword(password);
     if (pwErr) return json({ ok: false, error: pwErr }, 400);
+    if (await breachedCount(env, password)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400);
 
     const nowIso = isoNow();
     const t = await env.DB.prepare(
@@ -942,6 +966,7 @@ export function makeAuth(h) {
     }
     const bad = validatePassword(next);
     if (bad) return json({ ok: false, error: bad }, 400);
+    if (await breachedCount(env, next)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400);
     const hash = await hashPassword(next);
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, user.id),

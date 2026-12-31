@@ -149,3 +149,8 @@ button.is-saved{background:#2f6b3f !important;border-color:#2f6b3f !important;co
 #studioOverlay [contenteditable="true"] img[src^="/api/task-image/"]{cursor:default}
 #studioOverlay td img[src^="/api/task-image/"]{max-height:90px;max-width:160px;display:inline-block}
 .rt-uploading{display:inline-block;padding:2px 8px;border-radius:6px;background:#f1ede2;color:#6b6457;font-size:12px}
+
+/* Signed-in devices (Dec 30, 2026) */
+.dev-list{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}
+.dev-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid #e3dfd2;border-radius:10px;background:#fbfaf6}
+.dev-list li small{display:block;color:#6b6457;font-size:12px;margin-top:2px}

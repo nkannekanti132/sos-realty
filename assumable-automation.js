@@ -333,6 +333,33 @@ export const FLAGS = [
     info: 'The sign-in email of the regular (non-admin) account used for testing what visitors see. Saving changes that account\'s email at once (it is created if it does not exist yet).' },
   { key: 'test_user_password', group: 'Test Accounts', name: 'Test user password', type: 'password', def: 'Set',
     info: 'Type a new password (at least 8 characters) and Save to change the test user\'s password at once. Stored only in coded form, so it is never shown.' },
+  // Security (Dec 30, 2026): each protection can be switched off here. See security.js.
+  { key: 'sec_lockout', group: 'Security', name: 'Limit wrong passwords', type: 'yesno', def: 'Yes', confirm: 'No',
+    info: 'Yes = after too many wrong passwords for one email (or from one network), sign-in for it pauses for the minutes below. Stops people guessing passwords. Forgot password still works.',
+    confirmText: 'Anyone will be able to keep guessing passwords without a pause. Continue?' },
+  { key: 'sec_lockout_tries', group: 'Security', name: 'Wrong passwords allowed', type: 'number', def: '5', min: 3, max: 20, step: 1, unit: 'tries',
+    info: 'How many wrong passwords in a row before sign-in pauses for that email. One network gets four times as many across all emails.' },
+  { key: 'sec_lockout_minutes', group: 'Security', name: 'Pause after too many tries', type: 'number', def: '15', min: 1, max: 1440, step: 1, unit: 'minutes',
+    info: 'How long sign-in stays paused. A correct password after the pause works as normal.' },
+  { key: 'sec_lockout_email', group: 'Security', name: 'Email the account owner when it pauses', type: 'yesno', def: 'Yes',
+    info: 'Yes = the account owner gets an email saying someone tried too many wrong passwords, with a reminder to use Forgot password if it was not them.' },
+  { key: 'sec_headers', group: 'Security', name: 'Browser security headers', type: 'yesno', def: 'Yes',
+    info: 'Yes = every page tells browsers to always use HTTPS, not to show the site inside other websites, not to guess file types, and to keep page addresses private when following links. No visible change.' },
+  { key: 'sec_admin_2fa', group: 'Security', name: 'Admins must use two-step sign-in', type: 'yesno', def: 'No', confirm: 'Yes',
+    info: 'Yes = an admin without two-step sign-in set up cannot open Admin or change anything until they set it up (Account → Settings → Two-step sign-in). Set it up on your own account first.',
+    confirmText: 'Admins without two-step sign-in will lose admin access until they set it up in Account → Settings. Have you set it up on your own account?' },
+  { key: 'sec_admin_idle_hours', group: 'Security', name: 'Sign admins out after inactivity', type: 'number', def: '12', min: 0, max: 720, step: 1, unit: 'hours',
+    info: 'An admin who has not used the site for this many hours is signed out and must sign in again. 0 = never (admins stay signed in for 30 days, like buyers).' },
+  { key: 'sec_device_alert_admins', group: 'Security', name: 'Email admins about sign-ins from a new device', type: 'yesno', def: 'Yes',
+    info: 'Yes = when an admin account signs in on a browser or device it has not used before, its owner gets an email with the device and rough location, and a "This wasn\'t me" link that signs out everywhere.' },
+  { key: 'sec_device_alert_users', group: 'Security', name: 'Email buyers about sign-ins from a new device', type: 'yesno', def: 'No',
+    info: 'The same new-device email for regular (non-admin) accounts.' },
+  { key: 'sec_breached_pw', group: 'Security', name: 'Refuse leaked passwords', type: 'yesno', def: 'Yes',
+    info: 'Yes = a new password that appears in known data leaks (checked with Have I Been Pwned, which never sees the password itself) is refused, and the person is asked to choose another.' },
+  { key: 'sec_turnstile', group: 'Security', name: 'Bot check on public forms (Turnstile)', type: 'yesno', def: 'No',
+    info: 'Yes = Create account and the website message forms run Cloudflare Turnstile, a mostly invisible check that stops bots. Needs the site key below and the TURNSTILE_SECRET secret in Cloudflare; until both are set, forms work without it.' },
+  { key: 'sec_turnstile_sitekey', group: 'Security', name: 'Turnstile site key', type: 'text', optional: true, def: '',
+    info: 'From Cloudflare → Turnstile → Add widget (add cherishhomesrealty.com, choose Managed). Paste the Site key here; put the Secret key in the Worker as the secret TURNSTILE_SECRET.' },
   { key: 'error_alerts', group: 'Automation Alerts', name: 'Email me when an automation fails', type: 'yesno', def: 'Yes',
     info: 'When detection, posting, the feed sync or an agent email fails, a summary is emailed to the Email address above. Alerts are always sent directly, never as drafts. The same error is emailed at most once a day.' }
 ];
@@ -372,7 +399,7 @@ export function validateFlag(key, raw) {
   }
   if (f.type === 'text') {
     const v = value.trim();
-    if (!v) return { error: f.name + ' cannot be empty.' };
+    if (!v) return f.optional ? { value: '' } : { error: f.name + ' cannot be empty.' };
     if (/[\r\n]/.test(v)) return { error: f.name + ' must be one line.' };
     return v.length > 200 ? { error: f.name + ' must be 200 characters or fewer.' } : { value: v };
   }
@@ -2133,7 +2160,9 @@ export async function automationState(env, isAdmin) {
     social: { facebook: flags.social_facebook, instagram: flags.social_instagram, linkedin: flags.social_linkedin, youtube: flags.social_youtube },
     // Which sign-in buttons to show (switched on in Configuration and the keys are present).
     signin: { google: flags.signin_google === 'Yes' && !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-      facebook: flags.signin_facebook === 'Yes' && !!(env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET) } } };
+      facebook: flags.signin_facebook === 'Yes' && !!(env.FACEBOOK_APP_ID && env.FACEBOOK_APP_SECRET) },
+    // Turnstile bot check (Dec 30, 2026): the public site key, only when switched on and the secret is set.
+    turnstile: flags.sec_turnstile === 'Yes' && flags.sec_turnstile_sitekey && env.TURNSTILE_SECRET ? flags.sec_turnstile_sitekey : '' } };
   if (!isAdmin) return out;
   const [meta, errs, auditRows, dnc] = await Promise.all([
     env.DB.prepare('SELECT key, updated_by, updated_at FROM settings').all(),

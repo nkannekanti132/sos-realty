@@ -2612,7 +2612,21 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
         <label class="acct-show"><input type="checkbox" data-acct-show> Show passwords</label>
         <p class="auth-error" role="alert" hidden></p><div class="acct-card-foot"><span class="acct-ok" role="status"></span><button class="studio-btn" type="submit">${u.hasPassword?'Change password':'Set password'}</button></div>
         <p class="acct-note">${u.hasPassword?'Forgot your current password? Sign out and use “Forgot password?” on the sign-in page. ':''}Changing it signs you out on your other devices.</p></form>
+      <div class="acct-card" id="acctDevices"><h3>Signed-in devices</h3>${devicesCard()}</div>
     </div></section>`;}
+  /* Signed-in devices (Dec 30, 2026): where this account is signed in, with Sign out for each and for all others. */
+  function devicesCard(){const D=window.__devs;
+    if(!D||Date.now()-D.at>60000){if(!window.__devsLoading){window.__devsLoading=true;fetch('/api/sessions',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:'{"action":"list"}'}).then(r=>r.json()).then(j=>{window.__devs={at:Date.now(),list:j.sessions||[]};}).catch(()=>{window.__devs={at:Date.now(),list:[],err:true};}).finally(()=>{window.__devsLoading=false;const c=$('#acctDevices');if(c)c.innerHTML='<h3>Signed-in devices</h3>'+devicesCard();});}
+      if(!D)return '<p class="acct-note">Loading…</p>';}
+    if(D.err)return '<p class="acct-note">Could not load your devices. Try again later.</p>';
+    const when=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});};
+    const others=D.list.filter(x=>!x.current).length;
+    return `<ul class="dev-list">${D.list.map(x=>`<li><span><b>${esc(x.label)}</b>${x.current?' <span class="tf-on">This device</span>':''}<small>${esc(x.place||'')}${x.place?' · ':''}last used ${esc(when(x.lastSeen))}</small></span>${x.current?'':`<button type="button" class="adm-link danger" data-dev-out="${esc(x.key)}">Sign out</button>`}</li>`).join('')}</ul>
+      ${others?`<div class="acct-card-foot"><span class="acct-note">Don’t recognize one? Sign it out, then change your password.</span><button type="button" class="studio-btn ghost" data-dev-out="all">Sign out all other devices</button></div>`:'<p class="acct-note">You are signed in only on this device.</p>'}`;}
+  if(!window.__devBound){window.__devBound=true;document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-dev-out]');if(!b)return;const all=b.dataset.devOut==='all';
+    if(all&&!confirm('Sign out every other device? This device stays signed in.'))return;b.disabled=true;
+    const r=await fetch('/api/sessions',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(all?{action:'others'}:{action:'one',key:b.dataset.devOut})}).then(x=>x.json()).catch(()=>({ok:false}));
+    feedback(r.ok?(all?'Signed out on all other devices.':'That device is signed out.'):'Could not sign it out. Try again.');window.__devs=null;const c=$('#acctDevices');if(c)c.innerHTML='<h3>Signed-in devices</h3>'+devicesCard();});}
   async function acctSubmit(f){const err=$('.auth-error',f),ok=$('.acct-ok',f),btn=$('button[type=submit]',f),label=btn.textContent;const fail=m=>{err.hidden=false;err.textContent=m;ok.textContent='';};err.hidden=true;ok.textContent='';
     if(f.id==='acctProfileForm'){const name=f.elements.name.value.trim();if(!name){fail('Enter your name.');f.elements.name.focus();return;}
       btn.disabled=true;btn.textContent='Saving…';const res=await MockAPI.saveProfile(name);btn.disabled=false;btn.textContent=label;
@@ -4538,6 +4552,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
       ${done.length?`<details class="tm-group tm-donegrp"><summary>Done <span>${done.length}</span></summary>${done.slice(0,50).map(card).join('')}</details>`:''}</div>
       <button type="button" class="tm-fab" data-action="adm-task-edit" data-id="new" aria-label="Add a task">+</button>`;}
   function adminView(){const u=MockAPI.currentUser();if(!u&&MockAPI.sessionPending&&MockAPI.sessionPending())return `<section class="acct">${loadingBox('Checking your sign-in…')}</section>`;if(!u)return authView('The admin dashboard needs an admin sign-in. Use the admin account below.');
+    if(u.role!=='admin'&&u.adminLocked==='twofa')return `<section class="acct"><div class="adm-denied"><h1>Set up two-step sign-in to open Admin.</h1><p>For security, admin accounts must use two-step sign-in. It takes about a minute: open <b>Account → Settings → Two-step sign-in</b> and choose an authenticator app, text message or email codes. Admin opens again as soon as it is set up.</p><button class="studio-btn" data-studio="account">Set up two-step sign-in</button></div></section>`;
     if(u.role!=='admin')return `<section class="acct"><div class="adm-denied"><h1>Admins only.</h1><p>You are signed in as ${esc(u.email)}, which is a buyer account.</p><button class="studio-btn" data-action="sign-out">Sign out and switch account</button></div></section>`;
     const tabs=ADM_TABS(),newReview=MockAPI.getReview().filter(r=>r.review_status==='New').length,autoErrors=MockAPI.getAutomationErrors().length,newLeads=MockAPI.getLeads().filter(l=>l.status==='New').length,lateTasks=MockAPI.getTasks().filter(taskOverdue).length,valErrors=valCount();
     const title=(tabs.find(x=>x[0]===A.tab)||[])[1]||'Admin';
@@ -4822,7 +4837,7 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
   /* Shown only when this browser's own sign-in has ended, such as after Sign out or a password reset. */
   window.addEventListener('sos-session-ended',e=>{if(document.querySelector('#sessionEnded'))return;const d=e.detail||{};
     clearTimeout(taskAutoTimer);const el=document.createElement('div');el.id='sessionEnded';el.className='session-ended';el.setAttribute('role','alertdialog');
-    el.innerHTML=`<div class="session-ended-box"><h2>You were signed out here</h2><p>Your sign-in on this browser has ended.</p>
+    el.innerHTML=`<div class="session-ended-box"><h2>You were signed out here</h2><p>${d.reason==='idle'?'For security, admins are signed out after a period without activity (Admin → Configurations → Security). Sign in again to continue.':'Your sign-in on this browser has ended.'}</p>
       <p class="session-ended-note">Changes already saved are kept. Anything typed after that was not saved; you can still see it behind this box and copy it.</p>
       <div class="session-ended-acts"><button class="adm-mini ghost" data-se="peek">Show the page</button><button class="adm-mini" data-se="again">Sign in again here</button></div></div>`;
     el.addEventListener('click',ev=>{const b=ev.target.closest('[data-se]');if(!b)return;if(b.dataset.se==='again'){location.reload();return;}el.classList.toggle('peek');b.textContent=el.classList.contains('peek')?'Back to message':'Show the page';});
