@@ -198,6 +198,31 @@ flowchart TD
   E -.->|Forgot password| R[Reset link by email]
 ```
 
+**Creating an account with email (Dec 30, 2026)** takes three steps, so a password is only ever set by the person who owns the email address:
+
+1. **Your details:** name, email, phone (optional), and agree to the terms. No password yet.
+2. **Verify your email:** type the 6-digit code we email you (it expires in 10 minutes; "Send a new code" if needed).
+3. **Choose your password:** type it twice. This step stays open for 30 minutes after the code. Your account is then ready and you are signed in.
+
+If you stop before step 3, sign in with your email later: we send a new code and take you to the password step. Google and Facebook sign-up work as before.
+
+```mermaid
+flowchart LR
+  A[1. Name, email, phone,<br/>agree to terms] --> B[2. Email code<br/>6 digits, 10 minutes]
+  B -->|code correct| C[3. Choose your password<br/>within 30 minutes]
+  C --> D([Account ready, signed in])
+  B -.->|left before step 3| E[Sign in with your email later →<br/>new code → password step]
+```
+
+### Keeping your account safe (Dec 30, 2026)
+
+- **Too many wrong passwords:** after several wrong passwords, sign-in for that account pauses for a few minutes and the owner gets an email. Use **Forgot password?** if you've forgotten it.
+- **Leaked passwords are refused:** when you choose a password, the site checks it against passwords known from data leaks on other websites (without ever sending your password). Choose another if it's refused.
+- **Signed-in devices:** **Account → Settings → Signed-in devices** lists every browser and phone signed in to your account, with **Sign out** for each and **Sign out all other devices**.
+- **New-device emails** (if your account gets them): an email when your account signs in on a new device, with a **This wasn't me** button that signs you out everywhere. Then reset your password.
+- **Agreements:** **Account → Settings → Agreements** lists what you have agreed to on this site (Terms of use and Privacy policy when you created your account, the Investor Access Agreement if you signed it, newsletter consent, OK to contact), each with its date and **View copy**, which shows the document exactly as it read when you agreed.
+- **Admins only:** an admin may be signed out after a period without activity, and may be asked to set up two-step sign-in before opening Admin.
+
 ### Two-step sign-in (recommended)
 
 Two-step sign-in asks for a second code after your password, so nobody can get in with your password alone. Turn it on under **Account → Settings → Two-step sign-in**.

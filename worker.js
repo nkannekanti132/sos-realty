@@ -5,6 +5,8 @@
  */
 import { calcPdfRoute } from './calc-pdf.js';
 import { taskImageRoute, TASK_IMAGE_SRC } from './task-images.js';
+import { securityMigrate, secFlags, withSecurityHeaders, deviceCookie, checkSession, notMeRoute, sessionsAction, SECURITY_RESET_TABLES, turnstileOk, TURNSTILE_MSG, securityCleanup } from './security.js';
+import { agreementsMigrate, agreementsRoute } from './agreements.js';
 import { seoRoute, seoPaths, isIndexable } from './seo.js';
 import { sitePage, featureHomes } from './site-pages.js';
 import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsColumns, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
@@ -209,6 +211,7 @@ function publicUser(row) {
     emailVerifiedAt: row.email_verified_at || null,
     phoneVerified: !!row.phone_verified,
     hasPassword: !!row.password_hash,
+    adminLocked: row.adminLocked || null,
     twofaMethod: row.twofa_method || null,
     twofaEnabledAt: row.twofa_enabled_at || null,
     twofaBackupLeft: row.twofa_backup ? (() => { try { return JSON.parse(row.twofa_backup).length; } catch { return 0; } })() : 0,
@@ -236,6 +239,8 @@ async function migrate(env) {
   await crmMigrate(env);
   await partnersMigrate(env).catch(e => console.log('partnersMigrate', e && e.message));
   await vendorsMigrate(env).catch(e => console.log('vendorsMigrate', e && e.message));
+  await securityMigrate(env).catch(e => console.log('securityMigrate', e && e.message));
+  await agreementsMigrate(env).catch(e => console.log('agreementsMigrate', e && e.message));
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await lostLoansMigrate(env);
@@ -271,7 +276,12 @@ async function ensure(env) {
 async function currentUser(env, request) {
   const sid = cookie(request, 'sos_session');
   if (!sid) return null;
-  return env.DB.prepare('SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.id = ?').bind(sid).first();
+  // Security (Dec 30, 2026): admins are signed out after inactivity; with "Admins must use two-step sign-in" on,
+  // an admin without it is treated as a regular user until it is set up (security.js).
+  await securityMigrate(env).catch(() => {});
+  const row = await env.DB.prepare('SELECT users.*, sessions.last_seen AS __last_seen, sessions.created_at AS __created_at, sessions.label AS __label FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.id = ?').bind(sid).first()
+    .catch(() => env.DB.prepare('SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.id = ?').bind(sid).first());
+  return checkSession(env, sid, row, request);
 }
 async function readState(env, request) {
   const user = await currentUser(env, request);
@@ -779,6 +789,8 @@ async function mutate(env, request, body) {
   }
   if (action === 'lead.add') {
     // A visitor's message: saved as a lead, then emailed to the agent with a confirmation to the visitor.
+    // Bot check (Turnstile, Dec 30, 2026) for visitors, when switched on and set up.
+    if (!(user && user.role === 'admin') && !(await turnstileOk(env, request))) return json({ ok: false, code: 'TURNSTILE', error: TURNSTILE_MSG }, 403);
     const res = await submitInquiry(env, request, payload, user, client);
     return json(res, res.ok ? 200 : 400);
   }
@@ -1079,7 +1091,7 @@ async function resetDatabase(env, request) {
   const body = await request.json().catch(() => ({}));
   if (body.confirm !== 'RESET') return json({ ok: false, error: 'Type RESET to confirm.' }, 400);
   if (env.BACKUPS) await saveBackup(env, { label: 'Before database reset', by: user.name || 'admin' }).catch(() => {});
-  await env.DB.batch(['sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch([...SECURITY_RESET_TABLES, 'user_agreements', 'sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1126,7 +1138,7 @@ async function withBrand(env) {
   env.__brand = brand;
   return brand;
 }
-export default {
+const WORKER = {
   async scheduled(event, rawEnv, ctx) {
     const env = withSecrets(rawEnv);
     ctx.waitUntil((async () => {
@@ -1143,12 +1155,25 @@ export default {
       }
       // Each job runs even if the other fails. The backup runs first, before the jobs change anything.
       await runBackups(env, recordErrors).catch(() => {});
+      await securityCleanup(env).catch(e => console.log('security cleanup', e && e.message));
       await runScheduled(env).catch(() => {});
       await runGreetings(env).catch(() => {});
       await runBuilderRates(env).catch(() => {});
     })());
   },
+  /* Security (Dec 30, 2026): every response gets the browser security headers (switchable) and, once, the device cookie. */
   async fetch(request, rawEnv) {
+    let res = await WORKER.handle(request, rawEnv);
+    try {
+      const env = withSecrets(rawEnv);
+      const s = env.DB ? await secFlags(env) : { headers: true };
+      res = withSecurityHeaders(res, request, s.headers);
+      const dc = deviceCookie(request);
+      if (dc && res.status === 200 && /text\/html/i.test(res.headers.get('content-type') || '')) { res = new Response(res.body, res); res.headers.append('Set-Cookie', dc); }
+    } catch { /* never break a response over a header */ }
+    return res;
+  },
+  async handle(request, rawEnv) {
     const url = new URL(request.url);
     // QA issue CHR-01 (Dec 28, 2026): www.cherishhomesrealty.com (any www. address) goes to the same page on the main address.
     if (/^www\./i.test(url.hostname)) { url.hostname = url.hostname.replace(/^www\./i, ''); url.protocol = 'https:'; return Response.redirect(url.toString(), 301); }
@@ -1225,6 +1250,7 @@ export default {
       if (url.pathname === '/api/auth/2fa/resend' && request.method === 'POST') return auth().twofaResend(env, await request.json());
       if (url.pathname === '/api/auth/sign-up' && request.method === 'POST') return auth().signUp(env, request, await request.json());
       if (url.pathname === '/api/auth/verify' && request.method === 'POST') return auth().verify(env, request, await request.json());
+      if (url.pathname === '/api/auth/set-password' && request.method === 'POST') return auth().setPassword(env, request, await request.json());
       if (url.pathname === '/api/auth/resend' && request.method === 'POST') return auth().resend(env, await request.json());
       if (url.pathname === '/api/auth/forgot-password' && request.method === 'POST') return auth().forgotPassword(env, await request.json());
       if (url.pathname === '/api/auth/reset-password' && request.method === 'POST') return auth().resetPassword(env, request, await request.json());
@@ -1236,6 +1262,9 @@ export default {
       }
       if ((url.pathname === '/api/gmail/connect' || url.pathname === '/api/gmail/callback') && request.method === 'GET') return gmailRoute(env, request, url);
       if (url.pathname === '/api/calc-pdf' && request.method === 'POST') return await calcPdfRoute(env, request);
+      if (url.pathname === '/api/security/not-me' && request.method === 'GET') { await ensure(env); return await notMeRoute(env, url); }
+      if (url.pathname === '/api/agreements' || url.pathname.startsWith('/api/agreements/')) { await ensure(env); return await agreementsRoute(env, request, url, await currentUser(env, request)); }
+      if (url.pathname === '/api/sessions' && request.method === 'POST') { await ensure(env); return await sessionsAction(env, await currentUser(env, request), cookie(request, 'sos_session'), await request.json().catch(() => ({}))); }
       if (url.pathname === '/api/task-image' || url.pathname.startsWith('/api/task-image/')) { await ensure(env); return await taskImageRoute(env, request, url, await currentUser(env, request).catch(() => null)); }
       if (url.pathname === '/api/mutate' && request.method === 'POST') {
         const body = await request.json();
@@ -1257,3 +1286,4 @@ export default {
     }
   }
 };
+export default WORKER;

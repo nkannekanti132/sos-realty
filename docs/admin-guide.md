@@ -43,6 +43,7 @@ mindmap
       CPAs
       Attorneys
       Contractors
+      Insurance Agents
       Other Referral Sources
     Settings
       Phone Notifications
@@ -372,7 +373,8 @@ flowchart LR
 
 - A typed name that exactly matches one contact, partner, CPA, attorney or referral source links itself.
 - **Not contacted in 90 days** filters to the sources that need a touch.
-- Partners, CPAs, Attorneys, Contractors and Other Referral Sources each have a **Referrals** column.
+- Partners, CPAs, Attorneys, Contractors, Insurance Agents and Other Referral Sources each have a **Referrals** column.
+- Every vendor list has separate **City** and **State** columns, a **State** filter, and **License #** and **Website** columns (Dec 30, 2026). Website opens in a new tab.
 
 ---
 
@@ -543,7 +545,7 @@ All vendor lists use the same layout and fields:
 
 | Common columns | Each list's own columns |
 |---|---|
-| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, Contractor license # · **Insurance Agents (INS-)**: Agency / carrier, Insurance type, Insurance license # · **Other Referral Sources (RS-)**: Company, How you know them |
 
 **Fix a closed loan or closed home on the wrong contact (Dec 30, 2026).** Either side works:
 - **From the record:** open it in **Closed Loans** or **Closed Homes**, click **Edit**, change **Contact**, and save.
@@ -568,6 +570,64 @@ flowchart LR
   B --> C[(R2 task-images/)]
   C --> D[Description keeps<br/>img src=/api/task-image/…]
   D --> E[Shown in the task;<br/>click to open full size]
+```
+
+**Sign-up: email first, then password (Dec 30, 2026).** New accounts with email no longer choose a password on the first screen. The site emails a 6-digit code; only after the code is accepted does the person choose a password, using a one-time pass that lasts 30 minutes and works once (`/api/auth/set-password`, kept hashed in `login_codes` with purpose `set-password`). No session starts before the password is set. An address that already has a verified account still gets "Sign in instead", and no code. A sign-up left before the password step: signing in sends a new code and leads back to the password step; a verified account with no password is told to use **Forgot password?**. Google / Facebook sign-up is unchanged. Tests: `tests/email-first.test.mjs`.
+
+**Insurance Agents (Dec 30, 2026).** **Vendors → Insurance Agents** (IDs INS-0001…) works like Contractors: pick an **Insurance type** (Home, Auto, Home & auto, Flood, Earthquake, Umbrella, Landlord / rental property, Condo / HO-6, Builder's risk, Life, Commercial, Other; edit in **Admin → Dropdowns → Vendors → Insurance Type**), and insurance agents are referral sources too.
+
+### Agreements and device records (Dec 30, 2026)
+
+- **Terms of use and Privacy policy:** when someone ticks "I agree…" at Create account, the site saves the date and time, network (IP) address, browser, and an exact copy of both documents as they read then. Accounts made before Dec 30, 2026, or with Google / Facebook, have no such record.
+- **In one list:** **Admin → Users → View** shows each person's agreements: Terms, Privacy, Investor Access Agreement signatures (with the signed text), newsletter consent and "OK to contact" on website forms, each with date, IP and **View copy**. The person sees the same list (without IP addresses) in **Account → Settings → Agreements**.
+- **Devices in Admin → Users → View:** the person's signed-in devices (browser, device, approximate location, last used) and every device they have used, with **Sign out on all devices**.
+- **Kept only as long as needed:** wrong-password counters (which hold the network address) are deleted daily after a day; used or expired "This wasn't me" links after 30 days; devices not used for 400 days. Agreement records are kept.
+- **Privacy policy** (privacy.html, updated Dec 30, 2026) now describes the sign-in and security information, the new-device cookie and the agreement records. Have Sergio or an attorney review it.
+
+```mermaid
+flowchart LR
+  A[Create account:<br/>tick I agree] --> B[(user_agreements:<br/>time, IP, browser)]
+  A --> C[(agreement_texts:<br/>exact copy of Terms and Privacy)]
+  D[Investor Access Agreement] --> E[(investor_agreements:<br/>signed text)]
+  F[Newsletter / OK to contact] --> G[(consent records)]
+  B & C & E & G --> H[Admin → Users → View → Agreements<br/>Account → Settings → Agreements]
+```
+
+### Security settings (Dec 30, 2026)
+
+Everything below is in **Admin → Configurations → Security**, and each can be switched off there. Code: `security.js`; tests: `tests/security.test.mjs`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Limit wrong passwords | Yes | After **Wrong passwords allowed** (5) wrong passwords for one email within an hour, sign-in for it pauses for **Pause after too many tries** (15 minutes), even with the right password. One network gets 4× as many across all emails. Forgot password still works. |
+| Email the account owner when it pauses | Yes | The owner gets "Too many wrong passwords on your account". |
+| Browser security headers | Yes | HTTPS only (HSTS), the site can't be shown inside other websites, no file-type guessing, private referrers, camera/microphone/payment off. No visible change. |
+| Admins must use two-step sign-in | **No** | Yes = an admin without two-step sign-in is treated as a regular user (no admin pages or changes) until they set it up in **Account → Settings**. **Set it up on your own account first.** |
+| Sign admins out after inactivity | 12 hours | An admin not seen for this long is signed out ("For security, admins are signed out after a period without activity"). 0 = never. Buyers are not affected. |
+| Email admins / buyers about sign-ins from a new device | Admins Yes, buyers No | Email with the device, rough location and time, and a **This wasn't me** button that signs the account out everywhere (link works for 7 days, once). The first device an account ever uses is not reported. |
+| Refuse leaked passwords | Yes | A new password found in known data leaks is refused. Only the first 5 characters of a one-way code of the password are sent to Have I Been Pwned, never the password. If that service is down, the password is allowed. |
+| Bot check on public forms (Turnstile) | No | Cloudflare Turnstile on **Create account** and website messages. Needs the **Turnstile site key** here and the secret `TURNSTILE_SECRET` in Cloudflare (see below). Admins are never checked. If Cloudflare's check is down, forms still work. |
+
+**Signed-in devices.** Everyone (buyers and admins) sees **Account → Settings → Signed-in devices**: each browser or phone, its rough location and when it was last used, with **Sign out** for one and **Sign out all other devices**.
+
+**Turning on Turnstile:** Cloudflare dashboard → **Turnstile** → **Add widget** → name "Cherish Homes", add `cherishhomesrealty.com` (and `qa.cherishhomesrealty.com` for QA), Widget mode **Managed** → copy the **Site key** into Configurations → Security → Turnstile site key, and add the **Secret key** to the Worker: **Workers & Pages → sos-realty → Settings → Variables and Secrets → Add → Secret**, name `TURNSTILE_SECRET`. Then set **Bot check on public forms** to Yes.
+
+```mermaid
+flowchart TD
+  A[Sign-in with password] --> L{Paused for this email<br/>or network?}
+  L -->|Yes| P[Paused: try later or Forgot password]
+  L -->|No| W{Password right?}
+  W -->|No| C[Count it; at the limit pause<br/>and email the owner]
+  W -->|Yes| T{Two-step on?}
+  T --> S[Session starts]
+  S --> D{Device seen before?}
+  D -->|No| E[Email: new sign-in +<br/>This wasn't me link]
+  D -->|Yes| OK([Signed in])
+  E --> OK
+  OK --> I{Admin idle longer than<br/>the setting?}
+  I -->|Yes| X[Signed out]
+  OK --> F{Admins must use two-step,<br/>and this admin has none?}
+  F -->|Yes| U[Admin pages closed until<br/>two-step is set up]
 ```
 
 **Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.

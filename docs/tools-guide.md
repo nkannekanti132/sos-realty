@@ -34,9 +34,9 @@ flowchart LR
 | **Cloudflare Workers Builds** | Deploys automatically about 3 minutes after a push: `qa` → test site, `prod` → live site | Worker → Settings → Build | Included |
 | **Cloudflare DNS and domain** | `cherishhomesrealty.com` and `qa.cherishhomesrealty.com` (custom domains on the workers), email records (MX, SPF, DKIM) | Cloudflare → the domain | Domain renewal, see Costs |
 | **Cloudflare D1** | The database: contacts, tasks, showings, loans, listings data, settings, users | `sos-realty` (live), `sos-realty-qa` (test) | Included |
-| **Cloudflare R2** | File storage: nightly database backups, uploaded documents (ARM Records), branding images, cached city list and catalog | `cherish-realty-backups` (live), `cherish-realty-qa-backups` (test); binding `BACKUPS` | Free up to 10 GB |
+| **Cloudflare R2** | File storage: nightly database backups, uploaded documents (ARM Records), branding images, task screenshots (`task-images/`), cached city list and catalog | `cherish-realty-backups` (live), `cherish-realty-qa-backups` (test); binding `BACKUPS` | Free up to 10 GB |
 | **Workers AI** | Reads web pages and documents: builder rate offers, quick move-in homes, turnkey rentals, ARM riders | binding `AI` | Small daily free amount, then per use |
-| **Browser Run** (Browser Rendering) | Opens builder websites that need a real browser | binding `BROWSER` | 10 hours a month included |
+| **Browser Run** (Browser Rendering) | Opens builder websites that need a real browser, and prints the calculator PDFs | binding `BROWSER` | 10 hours a month included |
 | **Cloudflare Email Service** | Sends sign-in codes and system emails from the site's domain | binding `EMAIL`; `OTP_FROM_EMAIL`, `OTP_FROM_NAME` | 3,000 a month included |
 | **Trestle (CoreLogic)** | The Las Vegas REALTORS® MLS feed. **IDX** key: listings shown to the public. **VOW** key: agent-only fields (agent remarks, showing instructions) | trestle.corelogic.com; `TRESTLE_CLIENT_ID/SECRET`, `TRESTLE_VOW_CLIENT_ID/SECRET` | Billed through the MLS / CoreLogic; check your invoice |
 | **Google Cloud** | One OAuth client (project owned by realtorjanardhan@gmail.com) for "Sign in with Google" and the **Gmail connection** that sends listing alerts | console.cloud.google.com → APIs & Services → Credentials; `GOOGLE_CLIENT_ID` (public), `GOOGLE_CLIENT_SECRET` (secret) | Free |
@@ -45,6 +45,8 @@ flowchart LR
 | **Twilio Verify** | Texts sign-in and phone-check codes. Uses an approved Trust Hub Individual profile | twilio.com/console; `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SID` | Per successful code |
 | **Web Push** | Phone notifications for the admin app (showings, 7 AM task summary) | `VAPID_PRIVATE_JWK`, `PUSH_CONTACT` | Free |
 | **Facebook Login** | Optional "Sign in with Facebook" | developers.facebook.com; `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Free |
+| **Cloudflare Turnstile** | Optional bot check on Create account and website message forms (Configurations → Security) | Cloudflare dashboard → Turnstile; site key in Configurations, `TURNSTILE_SECRET` | Free |
+| **Have I Been Pwned** (Pwned Passwords) | Refuses new passwords known from data leaks; only the first 5 characters of a one-way code of the password are sent (Configurations → Security) | No account (api.pwnedpasswords.com) | Free |
 | **Maps** | Leaflet map library (unpkg.com) with OpenStreetMap tiles | No account | Free; keep usage fair (OpenStreetMap tile policy) |
 | **Google Fonts** | DM Sans, Manrope, Playfair Display | No account | Free |
 | **Claude** | Builds and changes the site, checks QA, writes the guides | claude.ai | Your Claude plan |
@@ -64,10 +66,25 @@ Set each one on **both** workers (`sos-realty` and `sos-realty-qa`) unless it's 
 | `OTP_FROM_EMAIL`, `OTP_FROM_NAME` | Setting | Sender of sign-in emails (on a domain onboarded to Cloudflare Email Service) |
 | `VAPID_PRIVATE_JWK`, `PUSH_CONTACT` | Secret / setting | Web Push keys and contact |
 | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Setting / secret | Facebook Login (optional) |
+| `TURNSTILE_SECRET` | Secret | Cloudflare Turnstile secret key (optional; the site key goes in Configurations → Security) |
 | `SITE_URL` | Setting | The site's address, used in email links |
 | Bindings `DB`, `BACKUPS`, `AI`, `BROWSER`, `EMAIL`, `ASSETS` | `wrangler.jsonc` | Database, R2 bucket, Workers AI, Browser Run, email, site files |
 
 Other settings live in the database and are changed in the admin: Configurations (Gmail, alerts, Featured listings agent, feature switches), Branding, Newsletter, Today's Rates, Website Menu.
+
+## Security (Dec 30, 2026)
+
+The site's own protections are switched on and off in **Admin → Configurations → Security**: wrong-password pause (with an email to the owner), browser security headers, "Admins must use two-step sign-in", admin sign-out after inactivity, new-device sign-in emails, refusing leaked passwords, and the Turnstile bot check. Sign-up verifies the email before a password is chosen. Each person's agreements (Terms, Privacy, Investor Access Agreement, newsletter and contact consent) are kept with a copy of the text. Details: Admin Guide → Security settings.
+
+Outside the site, keep these safe too:
+
+| Account | What to do |
+|---|---|
+| GitHub, Cloudflare, Google, Twilio, Resend, Trestle | Turn on two-step sign-in. Whoever gets into one of these controls the website or its data. |
+| GitHub `prod` branch | Branch protection: changes only through a pull request; no force-push. Turn on Dependabot and secret scanning. |
+| Your email domain | SPF, DKIM and DMARC records (Cloudflare → Email → DMARC Management), so nobody can send email that looks like it's from your domain (wire-fraud scams). |
+| The QA site | Optional: Cloudflare Access (free for small teams) so only you and Nikhil can open it. |
+| Backups | Restore one backup to the QA site once a quarter, so you know restoring works. |
 
 ## How a change gets to the live site
 
@@ -108,6 +125,8 @@ Typical month for this site, at today's traffic:
 | Workers AI | Free daily amount | 10,000 Neurons a day | $0.011 per 1,000 Neurons | $0 to a few dollars |
 | Browser Run | Included | 10 browser hours a month | $0.09 per hour | $0 |
 | Cloudflare Email Service | Included | 3,000 emails a month | $0.35 per 1,000 | $0 |
+| Cloudflare Turnstile | Free | Unlimited checks | | $0 |
+| Have I Been Pwned (Pwned Passwords) | Free | No limit for this use | | $0 |
 | Domain (.com) | Cloudflare Registrar, at cost | | | about $10 to $11 a **year** |
 | Twilio Verify (SMS) | Pay as you go | | $0.05 per successful code + about $0.008 per text (US) | about $0.06 per code |
 | Resend | Free | 3,000 emails a month, 100 a day | Pro $20 / month for 50,000 | $0 (Pro if the newsletter outgrows 100 a day) |

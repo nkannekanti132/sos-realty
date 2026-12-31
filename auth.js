@@ -24,6 +24,8 @@
  * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
  * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
+import { recordTermsAcceptance } from './agreements.js';
+import { lockState, recordFail, lockMessage, breachedCount, BREACHED_MSG, onSignIn, turnstileOk, TURNSTILE_MSG, secFlags } from './security.js';
 import { labelTitle, labelName, labelText, labelHtml } from './email-label.js';
 import { addColumn } from './db-columns.js';
 import { readFlags, recordErrors, EMAIL_RE } from './assumable-automation.js';
@@ -262,6 +264,11 @@ export function makeAuth(h) {
   async function startSession(env, request, userId) {
     const sid = crypto.randomUUID();
     await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at) VALUES (?, ?, ?)').bind(sid, userId, isoNow()).run();
+    // Security (Dec 30, 2026): note the device; email the owner when it is a new one (security.js).
+    try {
+      const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+      if (u) await onSignIn(env, request, u, sid, async (e, msg) => sendCloudflareOtpEmail(e, await readFlags(e), msg));
+    } catch (err) { console.log('onSignIn', err && err.message); }
     /* Keep every signed-in browser. A later visit on this browser stays signed in for 30 days. */
     return setCookie('sos_session', sid, 60 * 60 * 24 * 30, true, request);
   }
@@ -398,16 +405,22 @@ export function makeAuth(h) {
     const password = String(body.password || '');
     if (!name) return json({ ok: false, error: 'Enter your name.' }, 400);
     if (!EMAIL_RE.test(email)) return json({ ok: false, error: 'Enter a valid email address.' }, 400);
-    const pwErr = validatePassword(password);
-    if (pwErr) return json({ ok: false, error: pwErr }, 400);
+    // Dec 30, 2026: email first. The sign-up form no longer asks for a password: the email is verified with a code,
+    // then the password is set (setPassword). A password sent here (older pages) is still accepted.
+    const emailFirst = !password;
+    if (!emailFirst) { const pwErr = validatePassword(password); if (pwErr) return json({ ok: false, error: pwErr }, 400); if (await breachedCount(env, password)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400); }
+    // Bot check (Turnstile), when switched on and set up.
+    if (!(await turnstileOk(env, request))) return json({ ok: false, code: 'TURNSTILE', error: TURNSTILE_MSG }, 403);
 
     const existing = await env.DB.prepare('SELECT id, email, password_hash, email_verified FROM users WHERE lower(email) = ?').bind(email).first();
     if (existing) {
       // The same person retrying Create account on their own unverified account (same password)
       // goes straight back to the code screen. Anyone else is sent to Sign in: the stored password
       // is never replaced here and no code is emailed, so only Forgot password can change it.
-      const sameOwner = !existing.email_verified && !!existing.password_hash &&
-        (await checkPassword(password, existing.password_hash));
+      // Email first: an unverified account gets a code again. Only the person who reads that inbox can use it,
+      // and they set the password after verifying, so nobody else's password is kept or learned.
+      const sameOwner = !existing.email_verified && (emailFirst || (!!existing.password_hash &&
+        (await checkPassword(password, existing.password_hash))));
       if (!sameOwner) {
         return json({ ok: false, code: 'ACCOUNT_EXISTS', error: ACCOUNT_EXISTS_MSG }, 409);
       }
@@ -434,9 +447,11 @@ export function makeAuth(h) {
     }
 
     const flags = await readFlags(env);
-    const passwordHash = await hashPassword(password);
+    const passwordHash = emailFirst ? null : await hashPassword(password);
     if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
       const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: true });
+      if (body.terms === true) await recordTermsAcceptance(env, request, user).catch(e => console.log('terms record', e && e.message));
+      if (emailFirst) return json({ ok: true, verified: true, needPassword: true, ...(await issueSetPassword(env, user)) });
       return json({ ok: true, user: publicUser(user), created: true }, 200, [await startSession(env, request, user.id)]);
     }
 
@@ -444,6 +459,8 @@ export function makeAuth(h) {
     if (!limits.ok) return json({ ok: false, error: limits.error }, limits.status || 429);
 
     const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: false });
+    // Agreements (Dec 30, 2026): keep a record of "I agree to the Terms of use and Privacy policy", with a copy of both.
+    if (body.terms === true) await recordTermsAcceptance(env, request, user).catch(e => console.log('terms record', e && e.message));
     const ticketId = crypto.randomUUID();
     const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, purpose: PURPOSE_VERIFY_EMAIL, isNewTicket: true });
     if (!sent.ok) {
@@ -459,14 +476,38 @@ export function makeAuth(h) {
 
   async function signIn(env, request, body) {
     const email = String(body.email || '').trim().toLowerCase();
+    // Security (Dec 30, 2026): sign-in pauses after too many wrong passwords for this email or from this network.
+    const lock = await lockState(env, request, email);
+    if (lock.locked) return json({ ok: false, code: 'LOCKED', error: lockMessage(lock.minutes) }, 429);
+    const wrong = async () => {
+      const f = await recordFail(env, request, email);
+      if (f.justLocked && f.byEmail) {
+        const s = await secFlags(env);
+        const u = s.lockEmail ? await env.DB.prepare('SELECT name, email FROM users WHERE lower(email) = ?').bind(email).first() : null;
+        if (u) await sendCloudflareOtpEmail(env, await readFlags(env), {
+          to: u.email, subject: 'Too many wrong passwords on your Cherish Homes account',
+          text: `Hi ${String(u.name || '').split(' ')[0] || 'there'},\n\nSomeone just typed the wrong password for your account ${s.tries} times, so sign-in is paused for ${f.minutes} minutes.\n\nIf this was you, wait a few minutes or use "Forgot password?" on the sign-in page.\nIf it was not you, your account is safe: nobody signed in. Consider changing your password and turning on two-step sign-in in Account → Settings.\n`,
+          html: `<p>Hi ${String(u.name || '').split(' ')[0] || 'there'},</p><p>Someone just typed the wrong password for your account ${s.tries} times, so sign-in is paused for <b>${f.minutes} minutes</b>.</p><p>If this was you, wait a few minutes or use <b>Forgot password?</b> on the sign-in page.</p><p>If it was not you, your account is safe: nobody signed in. Consider changing your password and turning on two-step sign-in in Account → Settings.</p>`
+        }).catch(() => {});
+      }
+      return f.locked ? json({ ok: false, code: 'LOCKED', error: lockMessage(f.minutes) }, 429) : json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
+    };
     const user = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = ?').bind(email).first();
-    if (!user) return json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
+    if (!user) return wrong();
+    if (!user.password_hash && !user.google_id && !user.facebook_id) {
+      // Sign-up was started but no password was set yet.
+      if (!user.email_verified) {
+        const resumed = await issueOrReuseVerification(env, user);
+        if (resumed.ok) return json({ ok: false, code: 'EMAIL_NOT_VERIFIED', needsVerification: true, needCode: true, ticket: resumed.ticket, sentTo: mask(email), minutes: CODE_MINUTES,
+          ...(resumed.retryAfter ? { retryAfter: resumed.retryAfter } : {}), error: `Finish creating your account: enter the 6-digit code we sent to ${mask(email)}, then choose your password.` }, 403);
+        return json({ ok: false, error: resumed.error || 'Please try again in a few minutes.' }, resumed.status || 503);
+      }
+      return json({ ok: false, code: 'NO_PASSWORD', error: 'This account has no password yet. Tap "Forgot password?" to get a code and choose one.' }, 400);
+    }
     if (!user.password_hash) {
       return json({ ok: false, error: 'This account signs in with ' + (user.google_id ? 'Google' : user.facebook_id ? 'Facebook' : 'Google or Facebook') + '. Use that button above.' }, 400);
     }
-    if (!(await checkPassword(body.password, user.password_hash))) {
-      return json({ ok: false, code: 'INVALID_CREDENTIALS', error: INVALID_CREDENTIALS_MSG }, 401);
-    }
+    if (!(await checkPassword(body.password, user.password_hash))) return wrong();
 
     const flags = await readFlags(env);
     if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
@@ -563,6 +604,10 @@ export function makeAuth(h) {
       if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
       await env.DB.prepare("UPDATE login_codes SET used = 1 WHERE (user_id = ? OR lower(email) = ?) AND purpose IN (?, 'sign-up') AND used = 0")
         .bind(user.id, t.email.toLowerCase(), PURPOSE_VERIFY_EMAIL).run();
+      // Email first (Dec 30, 2026): verified, now choose a password. No session until the password is set.
+      if (!user.password_hash && !user.google_id && !user.facebook_id) {
+        return json({ ok: true, verified: true, needPassword: true, name: user.name, ...(await issueSetPassword(env, user)) });
+      }
     } else if (t.purpose === 'sign-up') {
       // Backwards compatibility for in-flight pre-migration sign-up tickets.
       const p = JSON.parse(t.pending || '{}');
@@ -577,6 +622,40 @@ export function makeAuth(h) {
     await env.DB.prepare('DELETE FROM login_codes WHERE created_at < ?').bind(dayAgo).run().catch(() => {});
     await env.DB.prepare('DELETE FROM otp_sends WHERE sent_at < ?').bind(dayAgo).run().catch(() => {});
     return json({ ok: true, user: publicUser(user), verified: true, created: true }, 200, [await startSession(env, request, user.id)]);
+  }
+
+  /* Email first (Dec 30, 2026): after the email code is accepted, a one-time pass (30 minutes) lets the person
+     choose a password. Stored hashed in login_codes (purpose 'set-password'); the session starts only after. */
+  const SET_PW_MINUTES = 30;
+  async function issueSetPassword(env, user) {
+    const id = crypto.randomUUID(), token = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const now = isoNow(), exp = new Date(nowMs() + SET_PW_MINUTES * 60000).toISOString();
+    await env.DB.prepare("UPDATE login_codes SET used = 1 WHERE user_id = ? AND purpose = 'set-password' AND used = 0").bind(user.id).run();
+    await env.DB.prepare('INSERT INTO login_codes (id, purpose, email, user_id, code_hash, attempts, used, expires_at, sent_at, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?)')
+      .bind(id, 'set-password', String(user.email).toLowerCase(), user.id, await sha('set-password:' + id + ':' + token), exp, now, now).run();
+    return { setTicket: id, setToken: token, minutes: SET_PW_MINUTES };
+  }
+  async function setPassword(env, request, body) {
+    const password = String(body.password || ''), id = String(body.ticket || '').slice(0, 64), token = String(body.token || '').slice(0, 100);
+    const pwErr = validatePassword(password);
+    if (pwErr) return json({ ok: false, error: pwErr }, 400);
+    if (await breachedCount(env, password)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400);
+    const t = await env.DB.prepare("SELECT * FROM login_codes WHERE id = ? AND purpose = 'set-password'").bind(id).first();
+    const nowIso = isoNow();
+    if (!t || t.used || t.expires_at < nowIso || t.attempts >= MAX_TRIES) return json({ ok: false, expired: true, error: 'This step has expired. Sign in with your email to get a new code, or use "Forgot password?".' }, 400);
+    if (!timingSafeEqual(await sha('set-password:' + t.id + ':' + token), t.code_hash)) {
+      await env.DB.prepare('UPDATE login_codes SET attempts = attempts + 1 WHERE id = ?').bind(t.id).run();
+      return json({ ok: false, expired: true, error: 'This step is not valid. Sign in with your email to get a new code.' }, 400);
+    }
+    const consume = await env.DB.prepare('UPDATE login_codes SET used = 1 WHERE id = ? AND used = 0 AND expires_at >= ?').bind(t.id, nowIso).run();
+    if (!consume.meta || consume.meta.changes !== 1) return json({ ok: false, expired: true, error: 'This step has already been used. Sign in with your new password.' }, 400);
+    const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(t.user_id).first();
+    if (!user) return json({ ok: false, error: 'That account no longer exists.' }, 404);
+    if (!user.email_verified) return json({ ok: false, error: 'Verify your email first.' }, 400);
+    if (user.password_hash) return json({ ok: false, error: 'This account already has a password. Sign in, or use "Forgot password?".' }, 400);
+    await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash IS NULL').bind(await hashPassword(password), user.id).run();
+    const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
+    return json({ ok: true, user: publicUser(fresh), created: true, verified: true }, 200, [await startSession(env, request, user.id)]);
   }
 
   async function resend(env, body) {
@@ -671,6 +750,7 @@ export function makeAuth(h) {
     if (code.length !== 6) return json({ ok: false, error: 'Enter the 6-digit code from the email.' }, 400);
     const pwErr = validatePassword(password);
     if (pwErr) return json({ ok: false, error: pwErr }, 400);
+    if (await breachedCount(env, password)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400);
 
     const nowIso = isoNow();
     const t = await env.DB.prepare(
@@ -890,6 +970,7 @@ export function makeAuth(h) {
     }
     const bad = validatePassword(next);
     if (bad) return json({ ok: false, error: bad }, 400);
+    if (await breachedCount(env, next)) return json({ ok: false, code: 'BREACHED', error: BREACHED_MSG }, 400);
     const hash = await hashPassword(next);
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, user.id),
@@ -898,6 +979,6 @@ export function makeAuth(h) {
     return json({ ok: true, firstPassword: !user.password_hash });
   }
 
-  return { signIn, signUp, verify, resend, forgotPassword, resetPassword, oauthRoute, savePhone, phoneStart, phoneVerify, saveProfile, changePassword,
+  return { signIn, signUp, verify, setPassword, resend, forgotPassword, resetPassword, oauthRoute, savePhone, phoneStart, phoneVerify, saveProfile, changePassword,
     twofaVerify: tf.verifyLogin, twofaResend: tf.resendLogin, twofaAccount: tf.account };
 }
