@@ -209,6 +209,20 @@ export async function sessionsAction(env, user, sid, payload) {
   const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'content-type': 'application/json' } });
   if (!user) return json({ ok: false, error: 'Sign in first.' }, 401);
   const action = String(payload && payload.action || 'list');
+  // Admins (Dec 30, 2026): one user's devices, and sign that user out everywhere.
+  if (action === 'admin-list' || action === 'admin-signout') {
+    if (user.role !== 'admin') return json({ ok: false, error: 'Admins only.' }, 403);
+    const uid = Number(payload.userId);
+    if (action === 'admin-signout') {
+      await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(uid).run();
+      await env.DB.prepare('DELETE FROM twofa_trusted WHERE user_id = ?').bind(uid).run().catch(() => {});
+      return json({ ok: true });
+    }
+    const ss = (await env.DB.prepare('SELECT created_at, last_seen, label, place FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_seen, created_at) DESC').bind(uid).all()).results;
+    const ds = (await env.DB.prepare('SELECT label, place, first_at, last_at FROM user_devices WHERE user_id = ? ORDER BY last_at DESC').bind(uid).all().catch(() => ({ results: [] }))).results;
+    return json({ ok: true, sessions: ss.map(r => ({ label: r.label || 'A device signed in before Dec 30, 2026', place: r.place || '', since: r.created_at, lastSeen: r.last_seen || r.created_at })),
+      devices: ds.map(r => ({ label: r.label, place: r.place || '', first: r.first_at, last: r.last_at })) });
+  }
   if (action === 'others') {
     await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').bind(user.id, sid).run();
     await env.DB.prepare('DELETE FROM twofa_trusted WHERE user_id = ?').bind(user.id).run().catch(() => {});
@@ -224,6 +238,16 @@ export async function sessionsAction(env, user, sid, payload) {
   const list = [];
   for (const r of rows) list.push({ key: (await sha256('s:' + r.id)).slice(0, 16), current: r.id === sid, label: r.label || 'A device signed in before Dec 30, 2026', place: r.place || '', since: r.created_at, lastSeen: r.last_seen || r.created_at });
   return json({ ok: true, sessions: list });
+}
+
+/* Daily (Dec 30, 2026): wrong-password counters older than a day (and not paused) are deleted, so network
+   addresses are not kept longer than needed; used or expired links after 30 days; devices unused for 400 days. */
+export async function securityCleanup(env) {
+  await securityMigrate(env);
+  const now = new Date(), iso = now.toISOString(), day = new Date(now - 86400000).toISOString(), month = new Date(now - 30 * 86400000).toISOString(), old = new Date(now - 400 * 86400000).toISOString();
+  await env.DB.prepare('DELETE FROM auth_fails WHERE last_at < ? AND (locked_until IS NULL OR locked_until < ?)').bind(day, iso).run().catch(() => {});
+  await env.DB.prepare('DELETE FROM security_links WHERE expires_at < ? OR (used = 1 AND expires_at < ?)').bind(month, iso).run().catch(() => {});
+  await env.DB.prepare('DELETE FROM user_devices WHERE last_at < ?').bind(old).run().catch(() => {});
 }
 
 /* ---------- Turnstile ---------- */

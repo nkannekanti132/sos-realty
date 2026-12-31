@@ -43,6 +43,7 @@ mindmap
       CPAs
       Attorneys
       Contractors
+      Insurance Agents
       Other Referral Sources
     Settings
       Phone Notifications
@@ -372,7 +373,8 @@ flowchart LR
 
 - A typed name that exactly matches one contact, partner, CPA, attorney or referral source links itself.
 - **Not contacted in 90 days** filters to the sources that need a touch.
-- Partners, CPAs, Attorneys, Contractors and Other Referral Sources each have a **Referrals** column.
+- Partners, CPAs, Attorneys, Contractors, Insurance Agents and Other Referral Sources each have a **Referrals** column.
+- Every vendor list has separate **City** and **State** columns, a **State** filter, and **License #** and **Website** columns (Dec 30, 2026). Website opens in a new tab.
 
 ---
 
@@ -543,7 +545,7 @@ All vendor lists use the same layout and fields:
 
 | Common columns | Each list's own columns |
 |---|---|
-| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, Contractor license # · **Insurance Agents (INS-)**: Agency / carrier, Insurance type, Insurance license # · **Other Referral Sources (RS-)**: Company, How you know them |
 
 **Fix a closed loan or closed home on the wrong contact (Dec 30, 2026).** Either side works:
 - **From the record:** open it in **Closed Loans** or **Closed Homes**, click **Edit**, change **Contact**, and save.
@@ -571,6 +573,25 @@ flowchart LR
 ```
 
 **Sign-up: email first, then password (Dec 30, 2026).** New accounts with email no longer choose a password on the first screen. The site emails a 6-digit code; only after the code is accepted does the person choose a password, using a one-time pass that lasts 30 minutes and works once (`/api/auth/set-password`, kept hashed in `login_codes` with purpose `set-password`). No session starts before the password is set. An address that already has a verified account still gets "Sign in instead", and no code. A sign-up left before the password step: signing in sends a new code and leads back to the password step; a verified account with no password is told to use **Forgot password?**. Google / Facebook sign-up is unchanged. Tests: `tests/email-first.test.mjs`.
+
+**Insurance Agents (Dec 30, 2026).** **Vendors → Insurance Agents** (IDs INS-0001…) works like Contractors: pick an **Insurance type** (Home, Auto, Home & auto, Flood, Earthquake, Umbrella, Landlord / rental property, Condo / HO-6, Builder's risk, Life, Commercial, Other; edit in **Admin → Dropdowns → Vendors → Insurance Type**), and insurance agents are referral sources too.
+
+### Agreements and device records (Dec 30, 2026)
+
+- **Terms of use and Privacy policy:** when someone ticks "I agree…" at Create account, the site saves the date and time, network (IP) address, browser, and an exact copy of both documents as they read then. Accounts made before Dec 30, 2026, or with Google / Facebook, have no such record.
+- **In one list:** **Admin → Users → View** shows each person's agreements: Terms, Privacy, Investor Access Agreement signatures (with the signed text), newsletter consent and "OK to contact" on website forms, each with date, IP and **View copy**. The person sees the same list (without IP addresses) in **Account → Settings → Agreements**.
+- **Devices in Admin → Users → View:** the person's signed-in devices (browser, device, approximate location, last used) and every device they have used, with **Sign out on all devices**.
+- **Kept only as long as needed:** wrong-password counters (which hold the network address) are deleted daily after a day; used or expired "This wasn't me" links after 30 days; devices not used for 400 days. Agreement records are kept.
+- **Privacy policy** (privacy.html, updated Dec 30, 2026) now describes the sign-in and security information, the new-device cookie and the agreement records. Have Sergio or an attorney review it.
+
+```mermaid
+flowchart LR
+  A[Create account:<br/>tick I agree] --> B[(user_agreements:<br/>time, IP, browser)]
+  A --> C[(agreement_texts:<br/>exact copy of Terms and Privacy)]
+  D[Investor Access Agreement] --> E[(investor_agreements:<br/>signed text)]
+  F[Newsletter / OK to contact] --> G[(consent records)]
+  B & C & E & G --> H[Admin → Users → View → Agreements<br/>Account → Settings → Agreements]
+```
 
 ### Security settings (Dec 30, 2026)
 

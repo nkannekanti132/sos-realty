@@ -8,7 +8,9 @@ import { PARTNER_STATES, partnerState, cleanPerson, personColumnsMigrate } from 
    such as a friend or a former coworker. IDs RS-0001… */
 export const VENDOR_KINDS = { cpa: { prefix: 'CPA', label: 'CPA' }, attorney: { prefix: 'ATT', label: 'Attorney' }, referrer: { prefix: 'RS', label: 'Referral source' },
   /* 'contractor' (Dec 30, 2026): contractors (general, electrical, flooring…), also referral partners. The type is kept in specialty. IDs CON-0001… */
-  contractor: { prefix: 'CON', label: 'Contractor' } };
+  contractor: { prefix: 'CON', label: 'Contractor' },
+  /* 'insurance' (Dec 30, 2026): insurance agents (home, auto, flood…), also referral partners. Type in specialty. IDs INS-0001… */
+  insurance: { prefix: 'INS', label: 'Insurance agent' } };
 export const VENDORS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS vendor_contacts (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, firm TEXT, specialty TEXT, phone TEXT, email TEXT,
@@ -27,11 +29,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const migrated = new WeakSet();
 export async function vendorsMigrate(env) {
   if (migrated.has(env.DB)) return;
-  await personColumnsMigrate(env, 'vendor_contacts');
+  await personColumnsMigrate(env, 'vendor_contacts', [['license', 'TEXT']]);   // license (Dec 30, 2026)
   migrated.add(env.DB);
 }
 const out = r => ({ id: r.id, kind: r.kind, name: r.name, firstName: r.first_name || '', lastName: r.last_name || '', firm: r.firm || '', specialty: r.specialty || '', phone: r.phone || '', email: r.email || '',
-  city: r.city || '', state: r.state || '', website: r.website || '', active: !!r.active, lastContacted: r.last_contacted || '',
+  city: r.city || '', state: r.state || '', website: r.website || '', license: r.license || '', active: !!r.active, lastContacted: r.last_contacted || '',
   comments: r.comments || '', createdBy: r.created_by || '', updatedAt: r.updated_at });
 
 export async function vendorsState(env, isAdmin) {
@@ -42,7 +44,7 @@ export async function vendorsState(env, isAdmin) {
 
 function clean(d) {
   const kind = text(d.kind, 20).toLowerCase();
-  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA, Attorney, Contractor or Referral source.' };
+  if (!VENDOR_KINDS[kind]) return { error: 'Choose CPA, Attorney, Contractor, Insurance agent or Referral source.' };
   const p = cleanPerson(d, VENDOR_KINDS[kind].label.toLowerCase());
   if (p.error) return p;
   const { name, email, phone } = p;
@@ -57,7 +59,7 @@ function clean(d) {
     if (last > pacificToday()) return { error: 'Last Contacted cannot be in the future.' };
   }
   const active = d.active === false || /^(no|false|0|inactive)$/i.test(String(d.active == null ? '' : d.active)) ? 0 : 1;
-  return { row: { kind, name, first: p.first, last_: p.last, firm: text(d.firm, 160), specialty: text(d.specialty, 160), phone, email, city: text(d.city, 80), state, website, active, last, comments: text(d.comments, 2000) } };
+  return { row: { kind, name, first: p.first, last_: p.last, firm: text(d.firm, 160), specialty: text(d.specialty, 160), license: text(d.license, 60), phone, email, city: text(d.city, 80), state, website, active, last, comments: text(d.comments, 2000) } };
 }
 
 /* vendor.save, vendor.delete, vendor.contacted. Returns a Response, or null for any other action. */
@@ -91,12 +93,12 @@ export async function vendorsAction(env, ctx, action, payload) {
     rowId = p + '-' + String((Number(max && max.n) || 0) + 1).padStart(4, '0');
   }
   await vendorsMigrate(env);
-  await env.DB.prepare(`INSERT INTO vendor_contacts (id, kind, name, first_name, last_name, firm, specialty, phone, email, city, state, website, active, last_contacted, comments, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  await env.DB.prepare(`INSERT INTO vendor_contacts (id, kind, name, first_name, last_name, firm, specialty, phone, email, city, state, website, active, last_contacted, comments, created_by, created_at, updated_at, license)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET name = excluded.name, first_name = excluded.first_name, last_name = excluded.last_name, firm = excluded.firm, specialty = excluded.specialty, phone = excluded.phone, email = excluded.email,
       city = excluded.city, state = excluded.state, website = excluded.website, active = excluded.active, last_contacted = excluded.last_contacted,
-      comments = excluded.comments, updated_at = excluded.updated_at`)
+      comments = excluded.comments, updated_at = excluded.updated_at, license = excluded.license`)
     .bind(rowId, r.kind, r.name, r.first, r.last_, r.firm || null, r.specialty || null, r.phone || null, r.email || null, r.city || null, r.state || null, r.website || null,
-      r.active, r.last || null, r.comments, by, now, now).run();
+      r.active, r.last || null, r.comments, by, now, now, r.license || null).run();
   return json({ ok: true, id: rowId });
 }

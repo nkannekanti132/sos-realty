@@ -24,6 +24,7 @@
  * DEV COPY: test accounts (Configuration > Test Accounts) and @sosrealty.demo accounts
  * skip sign-up/sign-in OTP verification while "Demo accounts skip the code" is Yes.
  */
+import { recordTermsAcceptance } from './agreements.js';
 import { lockState, recordFail, lockMessage, breachedCount, BREACHED_MSG, onSignIn, turnstileOk, TURNSTILE_MSG, secFlags } from './security.js';
 import { labelTitle, labelName, labelText, labelHtml } from './email-label.js';
 import { addColumn } from './db-columns.js';
@@ -449,6 +450,7 @@ export function makeAuth(h) {
     const passwordHash = emailFirst ? null : await hashPassword(password);
     if ((await isTestEmail(env, email)) && flags.signin_demo_skip === 'Yes') {
       const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: true });
+      if (body.terms === true) await recordTermsAcceptance(env, request, user).catch(e => console.log('terms record', e && e.message));
       if (emailFirst) return json({ ok: true, verified: true, needPassword: true, ...(await issueSetPassword(env, user)) });
       return json({ ok: true, user: publicUser(user), created: true }, 200, [await startSession(env, request, user.id)]);
     }
@@ -457,6 +459,8 @@ export function makeAuth(h) {
     if (!limits.ok) return json({ ok: false, error: limits.error }, limits.status || 429);
 
     const user = await createUser(env, request, { name, email, phone, passwordHash, emailVerified: false });
+    // Agreements (Dec 30, 2026): keep a record of "I agree to the Terms of use and Privacy policy", with a copy of both.
+    if (body.terms === true) await recordTermsAcceptance(env, request, user).catch(e => console.log('terms record', e && e.message));
     const ticketId = crypto.randomUUID();
     const sent = await sendAndPersistOtp(env, { ticketId, userId: user.id, email, purpose: PURPOSE_VERIFY_EMAIL, isNewTicket: true });
     if (!sent.ok) {
