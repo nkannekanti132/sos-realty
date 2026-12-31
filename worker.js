@@ -3,6 +3,8 @@
  * Serves the site through the ASSETS binding and stores our tables in D1.
  * Listing facts stay in the Trestle feed. This database stores everything we own.
  */
+import { calcPdfRoute } from './calc-pdf.js';
+import { taskImageRoute, TASK_IMAGE_SRC } from './task-images.js';
 import { seoRoute, seoPaths, isIndexable } from './seo.js';
 import { sitePage, featureHomes } from './site-pages.js';
 import { ROOMS_SCHEMA, ROOMS_RESET_TABLES, roomsColumns, roomsApi, roomsPage, roomsForgetUser } from './rooms.js';
@@ -488,7 +490,11 @@ const RICH_TAGS = /^(b|strong|i|em|u|ul|ol|li|br|div|p)$/i;
 function richSafe(s) {
   if (!/<[a-z/]/i.test(s)) return s;
   return s.replace(/<(script|style|iframe|object|embed|template)[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<\/?([a-z0-9]+)\b[^>]*>/gi, (m, tag) => RICH_TAGS.test(tag) ? (m[1] === '/' ? `</${tag.toLowerCase()}>` : `<${tag.toLowerCase()}>`) : '');
+    .replace(/<\/?([a-z0-9]+)\b[^>]*>/gi, (m, tag) => {
+      // Dec 30, 2026: a pasted screenshot is kept only as <img src="/api/task-image/…"> (stored on this site), with no other attributes.
+      if (/^img$/i.test(tag)) { const src = (m.match(/\ssrc\s*=\s*"([^"]*)"/i) || m.match(/\ssrc\s*=\s*'([^']*)'/i) || [])[1] || ''; return TASK_IMAGE_SRC.test(src) ? `<img src="${src}" alt="Screenshot">` : ''; }
+      return RICH_TAGS.test(tag) ? (m[1] === '/' ? `</${tag.toLowerCase()}>` : `<${tag.toLowerCase()}>`) : '';
+    });
 }
 const richPlain = s => String(s || '').replace(/<li>/gi, ' • ').replace(/<(br|\/div|\/p)>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const TASK_HIST = [['task', 'Task'], ['status', 'Status'], ['due_date', 'Due'], ['owner', 'Owner'], ['sub_owner', 'Sub-owner'], ['priority', 'Priority'], ['category', 'Category'], ['frequency', 'Repeats'], ['lead_id', 'Contact'], ['description', 'Description']];
@@ -1229,6 +1235,8 @@ export default {
         return json({ ok: true }, 200, [setCookie('sos_session', '', 0, true, request)]);
       }
       if ((url.pathname === '/api/gmail/connect' || url.pathname === '/api/gmail/callback') && request.method === 'GET') return gmailRoute(env, request, url);
+      if (url.pathname === '/api/calc-pdf' && request.method === 'POST') return await calcPdfRoute(env, request);
+      if (url.pathname === '/api/task-image' || url.pathname.startsWith('/api/task-image/')) { await ensure(env); return await taskImageRoute(env, request, url, await currentUser(env, request).catch(() => null)); }
       if (url.pathname === '/api/mutate' && request.method === 'POST') {
         const body = await request.json();
         try {

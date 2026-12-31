@@ -267,7 +267,7 @@ export async function linkLeads(env, a, b, rel, by, now, why, onlyIfNew) {
 /* Referral sources (Dec 21, 2026): who referred a contact. referred_by_ref points at the source's record: a contact
    (L-…), a Realtor partner (RP-…), a CPA (CPA-…), an attorney (ATT-…) or another referral source (RS-…, kept with
    CPAs and attorneys). referred_by keeps the source's name, or a typed name when the source has no record. */
-const REF_RE = /^(L|RP|CPA|ATT|RS)-[\w-]{1,40}$/;
+const REF_RE = /^(L|RP|CPA|ATT|RS|CON)-[\w-]{1,40}$/;
 const one = async (env, sql, ...b) => { try { return await env.DB.prepare(sql).bind(...b).first(); } catch { return null; } };
 const many = async (env, sql, ...b) => { try { return (await env.DB.prepare(sql).bind(...b).all()).results; } catch { return []; } };
 export async function referralSource(env, ref) {

@@ -231,12 +231,14 @@ flowchart LR
 
 ### Mortgage calculators
 
-The **Mortgage Calculator** menu has twelve calculators. Each recalculates as you type; nothing is saved or sent.
+The **Mortgage Calculator** menu has fourteen calculators. Each recalculates as you type; nothing is saved or sent.
 
 | Calculator | What it shows |
 |---|---|
-| **Mortgage payment** | The monthly payment: principal and interest, property tax, home insurance, HOA and mortgage insurance (when the down payment is under 20%) |
+| **Mortgage payment** | The monthly payment: principal and interest, property tax, home insurance, HOA and mortgage insurance (when the down payment is under 20%). Property tax can be typed as a % of the price per year, or as a dollar amount per year or per month (for example from the tax bill); switching the unit converts the number. The FHA / VA and Cash to close calculators have the same choice |
 | **Temporary buydown** | The payment for each bought-down year (3-2-1, 2-1, 1-0 or 1-1), what you save, and what the buydown costs (usually paid by the seller or builder) |
+| **Regular vs. buydown** | A loan at a regular rate against a loan at a higher note rate with a temporary buydown (1-0, 2-1, 3-2-1, 1-1, 1.5-0.5 or your own rates, for example 6.875% regular vs. 7.125% with 6.125% in year 1). Shows the payment each year and the running difference, one row per year until the running total turns red (the regular loan is ahead), then the break-even point after which the regular loan has paid less, what the buydown costs, and which loan costs less over the years you expect to keep it (payments plus the balance left) |
+| **Fixed vs. ARM** | A fixed-rate loan against an adjustable-rate loan (3/6, 5/6, 7/6, 10/6, 5/1, 7/1 or 10/1), with the same or a different start rate. Enter the index, margin, caps (first / each later / lifetime, filled in for the ARM type) and floor, and pick a scenario: the index stays as today, rates rise as fast as the caps allow, or fall to the floor. Shows the payment each year until the fixed loan comes out ahead, the break-even, the highest the ARM payment can go, and which costs less over the years you keep the loan |
 | **Amortization** | Interest, principal and balance for every payment, the payoff date, and how much an extra monthly payment saves. Tap a year to see its months |
 | **Amortization with buydown** | The same schedule when the first years are bought down: what you pay, what the buydown account pays, and the balance |
 | **Pre-paid interest** | The interest due at closing, from the closing day through the end of that month (daily interest × days), and the first payment date |
@@ -317,6 +319,47 @@ sequenceDiagram
 ```
 
 ---
+
+### Download a calculator as a PDF
+
+Every calculator has a **Download PDF** button under its title. The PDF has your numbers, the results (yearly tables, not every month), the date, and the agent and brokerage details. If the PDF can't be made, the button offers your browser's print dialog instead: choose **Save as PDF** there.
+
+```mermaid
+flowchart LR
+  A[Calculator page] -->|Download PDF| B[Your numbers and results<br/>sent as plain text]
+  B --> C[Site builds a branded page]
+  C --> D[Browser service prints it]
+  D --> E[PDF downloads]
+  B -.->|if it fails| F[Print dialog → Save as PDF]
+```
+
+### Regular rate vs. temporary buydown
+
+```mermaid
+flowchart LR
+  A[Price, down payment, term] --> B[Regular rate]
+  A --> C[Buydown note rate + buydown type<br/>1-0, 2-1, 3-2-1, 1-1, 1.5-0.5 or custom]
+  B --> D[Payment by year]
+  C --> D
+  D --> E[Running difference and break-even]
+  C --> F[Buydown cost<br/>seller/builder or buyer pays]
+  E --> G[Cost over the years you keep the loan<br/>payments + upfront + balance left]
+  F --> G
+```
+
+If you'll sell or refinance before the break-even point, the buydown loan usually costs less. After it, the regular rate does. **Who pays the buydown** can be the seller or builder, the **lender** (a lender credit, so you bring no funds for it), or you. If you pay for it yourself, it's counted as an upfront cost. You'll usually still qualify at the full note rate.
+
+### Fixed rate vs. ARM
+
+```mermaid
+flowchart LR
+  A[ARM start rate] -->|fixed period 3/5/7/10 years| B[First adjustment]
+  B -->|toward index + margin,<br/>at most the first cap| C[Later adjustments<br/>every 6 or 12 months]
+  C -->|at most the later cap each time,<br/>never above start + lifetime cap<br/>or below the floor| C
+  S[Scenario: same / worst case / best case] --> B
+  C --> D[Payment recalculated on the balance left]
+  D --> E[Compare with the fixed payment:<br/>running total, break-even, cost over N years]
+```
 
 ## 9. Mortgage calculator
 

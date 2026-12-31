@@ -42,6 +42,7 @@ mindmap
       Investor Access
       CPAs
       Attorneys
+      Contractors
       Other Referral Sources
     Settings
       Phone Notifications
@@ -371,7 +372,7 @@ flowchart LR
 
 - A typed name that exactly matches one contact, partner, CPA, attorney or referral source links itself.
 - **Not contacted in 90 days** filters to the sources that need a touch.
-- Partners, CPAs, Attorneys and Other Referral Sources each have a **Referrals** column.
+- Partners, CPAs, Attorneys, Contractors and Other Referral Sources each have a **Referrals** column.
 
 ---
 
@@ -542,7 +543,44 @@ All vendor lists use the same layout and fields:
 
 | Common columns | Each list's own columns |
 |---|---|
-| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+| ID · Name · Email · Phone · Company · Referrals · Active · Last Contacted · Comments | **Realtor Partners (RP-)**: Brokerage, State, ListReports accepted · **CPAs (CPA-)**: Firm, Specialty, City/State · **Attorneys (ATT-)**: Firm, Practice area, City/State · **Contractors (CON-)**: Company, Contractor type, City/State · **Other Referral Sources (RS-)**: Company, How you know them |
+
+**Fix a closed loan or closed home on the wrong contact (Dec 30, 2026).** Either side works:
+- **From the record:** open it in **Closed Loans** or **Closed Homes**, click **Edit**, change **Contact**, and save.
+- **From a contact:** in **Closed homes** or **Closed loans**, click **Link existing**, search by ID, address or the contact it is on now, and click **Link to this contact**. Or click **Move** next to one of the contact's own records and pick the right contact.
+
+The record keeps its ID (M-…, CH-…) and all details; only the contact changes. You confirm first, both contacts get a note, the new contact becomes Closed and a Client, and a contact left with no closings stops counting as a Client. A loan moved to someone who was a co-borrower on it is no longer listed twice.
+
+```mermaid
+flowchart LR
+  A[Closed loan or home<br/>on the wrong contact] --> B{Where you are}
+  B -->|Record: Edit → Contact| D[Confirm and save]
+  B -->|Right contact: Link existing| D
+  B -->|Wrong contact: Move| D
+  D --> E[Same ID, new contact<br/>notes on both contacts<br/>Client status updated]
+```
+
+**Screenshots in task descriptions (Dec 30, 2026).** In a task's **Description**, paste a screenshot (Ctrl+V / ⌘V) or drag a picture file in. It shows "Adding screenshot…", then the picture in place. PNG, JPEG, GIF and WebP up to 8 MB. Pictures are kept in the site's storage (R2, `task-images/`) and only signed-in admins can open them; click one in a saved task to open it full size. Spreadsheets and searches show it as "[screenshot]".
+
+```mermaid
+flowchart LR
+  A[Paste or drop a picture<br/>in Description] --> B[/api/task-image<br/>admins only, checked as a real image/]
+  B --> C[(R2 task-images/)]
+  C --> D[Description keeps<br/>img src=/api/task-image/…]
+  D --> E[Shown in the task;<br/>click to open full size]
+```
+
+**Contractors (Dec 30, 2026).** **Vendors → Contractors** lists the contractors you work with (IDs CON-0001…). Pick a **Contractor type** from the drop-down (General contractor, Construction, Electrical, Plumbing, HVAC, Roofing, Flooring, Painting, and more); filter the list by type. Edit the choices in **Admin → Dropdowns → Vendors → Contractor Type**. Contractors are referral partners too: pick one as **Referred by** on a contact, and their **Referrals** count and the **Referral Sources** page include them.
+
+```mermaid
+flowchart LR
+  A[Vendors → Contractors] -->|+ Add contractor| B[Name, phone, email, company,<br/>Contractor type from Dropdowns]
+  B --> C[CON-0001…]
+  C -->|Referred by on a contact| D[Referrals column and<br/>Referral Sources page]
+  E[Admin → Dropdowns → Contractor Type] --> B
+```
+
+**Save buttons show their state (Dec 30, 2026).** On a contact's forms (Contact details, profile, tasks, notes), **Save details** turns into **Saving…** while it saves, then **✓ Saved** in green for a couple of seconds. If the save is refused, the button goes back to normal and the message at the bottom explains why.
 
 - Forms start with **First Name, Last Name, Email, Phone**.
 - **Contacted today** sets Last Contacted. More than 90 days, or never, shows in red.
@@ -638,7 +676,10 @@ Menus saved before this were tidied automatically when shown (assumable and calc
 
 ### Mortgage Calculator menu
 
-The site menu has a **Mortgage Calculator** menu (after New Construction) with twelve calculators: payment, affordability, temporary buydown, amortization (with and without a buydown), pre-paid interest, cash to close, FHA / VA, refinance break-even, assumable vs. new loan, rent vs. buy, and investor DSCR. FHA premiums and VA funding fees are built in at the rates in effect in 2026; update calculators.js if HUD or the VA change them. Menus saved before Dec 26, 2026 get it added automatically; after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
+The site menu has a **Mortgage Calculator** menu (after New Construction) with fourteen calculators: payment, affordability, temporary buydown, regular rate vs. temporary buydown and fixed vs. ARM (added Dec 30, 2026), amortization (with and without a buydown), pre-paid interest, cash to close, FHA / VA, refinance break-even, assumable vs. new loan, rent vs. buy, and investor DSCR. FHA premiums and VA funding fees are built in at the rates in effect in 2026; update calculators.js if HUD or the VA change them. Menus saved before Dec 26, 2026 get it added automatically; Regular rate vs. temporary buydown (Dec 30, 2026) is added after Temporary buydown calculator in a saved menu that has that item (to take it off, hide it in the menu editor, since a deleted one is added again); after you save the menu again in the menu editor, your choice (keep, move, rename, hide or delete it) stands.
+
+
+**Calculator PDFs (Dec 30, 2026).** The **Download PDF** button sends the page's inputs and results as plain text to `/api/calc-pdf`. The Worker builds a branded page from **Admin → Branding** (company, agent, license, brokerage, colors) in `calc-pdf.js`, and Cloudflare Browser Run (the `BROWSER` binding, the same one Quick Move-ins uses) prints it with JavaScript off and no network loads. Each visitor can make up to 15 PDFs in 10 minutes. Browser Run time is billed with Workers; a PDF takes a few seconds, well inside the included hours. If Browser Run fails, visitors get the browser's print dialog instead.
 
 ### Featured listings
 
@@ -937,6 +978,10 @@ All buttons are the same height (36 px; 42 px on phones and tablets), the same c
 - wide tables scroll sideways inside their own box (swipe the table, not the page);
 - calculator fields side by side (for example *Housing limit* and *Total debt limit*) share the width evenly.
 The check is run with a headless Chrome at iPhone widths (375 px and 390 px) across the listing, search, assumable, rentals, new-construction, calculator and account pages.
+
+**Messages always on top (Dec 30, 2026).** The message box at the bottom of the screen (for example "Details saved." or an error like "This contact has 1 closed loan. Archive the contact instead…") used to sit underneath the admin pages, so a refused delete looked like nothing happened. It now shows above every page and dialog, and longer messages stay up longer (up to 9 seconds).
+
+A contact with closed homes or closed loans can't be deleted, because those records carry its name. Archive it, or merge it into the right contact (Possible duplicates), which moves the loans across and then removes it.
 
 ### QA fixes, Dec 28, 2026
 

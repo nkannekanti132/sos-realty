@@ -325,6 +325,9 @@
     async resetDropdown(key){if(!remote.on)return offline;const res=await mutate('dropdown.reset',{key});await pull();return res;},
     LOAN_TYPES:['Conventional','FHA','VA','USDA','Jumbo','Non-QM','DSCR','HELOC','Other'],LOAN_CHANNELS:['NDC','Broker','Loan Factory'],COMP_PAID:['Borrower Paid Comp','Lender Comp'],LOAN_PURPOSES:['Purchase','Rate/Term Refinance','Cash-Out Refinance','Streamline Refinance','Construction','Other'],OCCUPANCY_TYPES:['Primary Residence','Second Home','Investment Property'],HOUSE_STRUCTURES:['Single Family','Townhouse','Condo','PUD','2-4 Unit','Manufactured','Other'],
     async saveClosedLoan(row){if(!remote.on)return offline;const res=await mutate('closedloan.save',row);await pull();return res;},
+    /* Dec 30, 2026: move a closed loan / closed home to another contact. */
+    async relinkClosedLoan(id,leadId){if(!remote.on)return offline;const res=await mutate('closedloan.relink',{id,leadId});await pull();return res;},
+    async relinkClosed(id,leadId){if(!remote.on)return offline;const res=await mutate('closed.relink',{id,leadId});await pull();return res;},
     async deleteAllClosedLoans(confirm){if(!remote.on)return offline;const res=await mutate('closedloan.deleteAll',confirm?{confirm}:{});if(res&&res.ok&&!res.preview)await pull();return res;},
     async deleteClosedLoan(id){if(!remote.on)return offline;remote.loans=(remote.loans||[]).filter(c=>c.id!==id);const res=await mutate('closedloan.delete',{id});await pull();return res;},
     /* CPAs and Attorneys (kind 'cpa' or 'attorney'). */

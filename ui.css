@@ -122,3 +122,30 @@ label.adm-btn,label.adm-mini,label.adm-link,a.adm-btn,a.adm-mini{cursor:pointer;
 .mc-pair>*{min-width:0}
 .mc-pair.mc-pair-even{grid-template-columns:1fr 1fr}
 .mc-field{min-width:0;grid-template-columns:minmax(0,1fr)}
+
+/* Dec 30, 2026: the message box (toast) was under the page view (z-index 1100), so admin messages and errors were hidden. */
+.toast{z-index:2147483000;max-width:min(92vw,560px);text-align:center;line-height:1.45;font-size:13px}
+.mc-table .mc-bad,.mc-kv .mc-bad{color:#a3402c}
+
+/* Calculator "Download PDF" button (Dec 30, 2026) */
+.mc-head{position:relative}
+.mc-pdf-btn{display:inline-flex;align-items:center;gap:8px;margin-top:12px;height:36px;padding:0 16px;border-radius:999px;border:1px solid #0a1830;background:#fff;color:#0a1830;font:600 13px 'DM Sans',sans-serif;cursor:pointer}
+.mc-pdf-btn:hover{background:#0a1830;color:#fff}.mc-pdf-btn svg{width:16px;height:16px}.mc-pdf-btn:disabled{opacity:.6;cursor:wait}
+@media print{body.mc-printing *{visibility:hidden}body.mc-printing .mc-page,body.mc-printing .mc-page *{visibility:visible}body.mc-printing .mc-page{position:absolute;inset:0 auto auto 0;width:100%}body.mc-printing .mc-tabs,body.mc-printing .mc-pdf-btn{display:none}body.mc-printing .studio-overlay{position:static;overflow:visible}}
+.mc-pair.mc-pair-tax{grid-template-columns:1fr 104px}
+.mc-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}.mc-trio>*{min-width:0}
+
+/* Save buttons show their state (Dec 30, 2026) */
+button.is-busy{opacity:.75;cursor:wait}
+button.is-saved{background:#2f6b3f !important;border-color:#2f6b3f !important;color:#fff !important;transition:background .2s}
+
+/* Link existing / Move a closed loan or home (Dec 30, 2026) */
+.crm-relink{display:grid;gap:8px;margin:10px 0;padding:12px;border:1px solid #e3dfd2;border-radius:10px;background:#fbfaf6}
+.crm-relink label{display:grid;gap:4px;font-size:13px;font-weight:600}.crm-relink-acts{display:flex;gap:12px;align-items:center}
+.crm-move{margin-left:6px;font-size:12px}
+
+/* Screenshots in task descriptions (Dec 30, 2026) */
+#studioOverlay img[src^="/api/task-image/"]{display:block;max-width:min(100%,560px);max-height:340px;height:auto;margin:6px 0;border:1px solid #dcd7c9;border-radius:6px;cursor:zoom-in}
+#studioOverlay [contenteditable="true"] img[src^="/api/task-image/"]{cursor:default}
+#studioOverlay td img[src^="/api/task-image/"]{max-height:90px;max-width:160px;display:inline-block}
+.rt-uploading{display:inline-block;padding:2px 8px;border-radius:6px;background:#f1ede2;color:#6b6457;font-size:12px}

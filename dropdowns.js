@@ -52,6 +52,8 @@ export const DROPDOWNS = [
   { key: 'showing.reject', table: 'Showings', label: 'Reason a home was rejected', def: ['Price', 'Location', 'Layout', 'Condition', 'Size', 'HOA', 'Schools', 'Lot / yard', 'Noise / traffic', 'Sold to someone else', 'Other'], use: ['client_homes', 'reject_reason'], note: 'Why a buyer passed on a home (Contacts → Homes & showings). Buyers pick from the same list when they answer Not for me.' },
   { key: 'contact.relationship', table: 'Contacts', label: 'Relationship', def: ['Partner', 'Parent', 'Child', 'Sibling', 'Grandparent', 'Grandchild', 'Relative', 'Friend', 'Business partner', 'Roommate', 'Other'], use: ['lead_links', 'relationship'], note: 'How two linked contacts are related (Spouse is set in Contact details). Parent and Child, Grandparent and Grandchild, and Employer and Employee read the other way from the other contact; any other value reads the same from both sides.' },
 
+  { key: 'vendor.contractorType', table: 'Vendors', label: 'Contractor Type', def: ['General contractor', 'Construction', 'Electrical', 'Plumbing', 'HVAC', 'Roofing', 'Flooring', 'Painting', 'Kitchen & bath remodeling', 'Windows & doors', 'Concrete & masonry', 'Landscaping', 'Pool & spa', 'Solar', 'Pest control', 'Handyman', 'Home inspector', 'Cleaning', 'Other'], use: ['vendor_contacts', 'specialty'], where: "kind = 'contractor'" },
+
   { key: 'lost.reason', table: 'Lost Clients', label: 'Why we lost it', def: ['Rate', 'Fees / closing costs', 'Went with another lender', 'Realtor referral elsewhere', 'Credit / qualification', 'Timing', 'Stopped responding', 'Other'], use: ['lost_loans', 'lost_reason'] },
   { key: 'lost.lender', table: 'Lost Clients', label: 'Lender they went with', open: true, use: ['lost_loans', 'lender'] }
 ];
@@ -64,7 +66,7 @@ const parse = v => { try { const a = JSON.parse(v); return Array.isArray(a) ? a.
 async function inUse(env, d) {
   const [table, col] = d.use;
   try {
-    const rows = (await env.DB.prepare(`SELECT ${col} AS v, COUNT(*) AS n FROM ${table} WHERE ${col} IS NOT NULL AND TRIM(CAST(${col} AS TEXT)) <> '' GROUP BY ${col}`).all()).results;
+    const rows = (await env.DB.prepare(`SELECT ${col} AS v, COUNT(*) AS n FROM ${table} WHERE ${d.where ? d.where + ' AND ' : ''}${col} IS NOT NULL AND TRIM(CAST(${col} AS TEXT)) <> '' GROUP BY ${col}`).all()).results;
     return rows.map(r => ({ v: String(r.v).trim(), n: Number(r.n) }));
   } catch { return []; }
 }
