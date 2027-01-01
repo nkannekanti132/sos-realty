@@ -57,7 +57,7 @@ export async function nextLeadId(env) {
 }
 
 /* Tables that store a lead's ID, so renumbering keeps every link. */
-const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['client_homes', 'lead_id'], ['leads', 'spouse_id'], ['leads', 'referred_by_ref']];
+const LEAD_REFS = [['closed_homes', 'lead_id'], ['closed_loans', 'lead_id'], ['lost_loans', 'lead_id'], ['refi_tracking', 'lead_id'], ['lead_notes', 'lead_id'], ['tasks', 'lead_id'], ['greeting_log', 'lead_id'], ['loan_borrowers', 'lead_id'], ['lead_links', 'a'], ['lead_links', 'b'], ['client_homes', 'lead_id'], ['leads', 'spouse_id'], ['leads', 'referred_by_ref'], ['plan_entries', 'ref']];
 
 /* Same person by name: the first word of the first name and the last word of the last name, lower case,
    letters only ("Purushotham Reddy | Yadavalli" and "Purushotham | Yadavalli" match). */

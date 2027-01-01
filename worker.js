@@ -35,6 +35,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { loadBrand, brandAsset, brandResponse, brandEmailBinding, brandAction } from './brand.js';
 import { workAction } from './work-hours.js';
+import { PLAN_SCHEMA, PLAN_RESET_TABLES, planApi, planPage } from './plan.js';
 import { armAction, armMigrate, ARM_RESET_TABLES } from './arm-records.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
@@ -45,7 +46,8 @@ import { PRICE_REVIEW_SCHEMA, PRICE_REVIEW_RESET_TABLES, pricesAction, runPriceN
 import { REFI_SCHEMA, REFI_RESET_TABLES, refiState, refiAction } from './refi.js';
 import { DEALS_SCHEMA, DEALS_RESET_TABLES, dealsSeed, dealsState, dealsAction } from './deals.js';
 import { menuState, menuAction } from './site-menu.js';
-import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured } from './auth.js';
+import { AUTH_SCHEMA, AUTH_RESET_TABLES, authMigrate, makeAuth, smsConfigured, sendCloudflareOtpEmail } from './auth.js';
+import { inboxMigrate, emailToTask, tokenAction, inboxRoute, shareTaskRedirect } from './task-inbox.js';
 import { CRM_SCHEMA, CRM_RESET_TABLES, crmMigrate, crmSeed, crmState, crmAction, captureLead, leadFromSignUp, syncClients, accountMatchAction } from './crm.js';
 
 // Keys come from Cloudflare secrets first, then from app-secrets.js.
@@ -119,6 +121,7 @@ const SCHEMA = [
   ...LOAN_PAYMENTS_SCHEMA,
   ...RENTALS_SCHEMA,
   ...ROOMS_SCHEMA,
+  ...PLAN_SCHEMA,
   ...INVESTOR_SCHEMA
 ];
 
@@ -241,6 +244,7 @@ async function migrate(env) {
   await vendorsMigrate(env).catch(e => console.log('vendorsMigrate', e && e.message));
   await securityMigrate(env).catch(e => console.log('securityMigrate', e && e.message));
   await agreementsMigrate(env).catch(e => console.log('agreementsMigrate', e && e.message));
+  await inboxMigrate(env).catch(e => console.log('inboxMigrate', e && e.message));
   await tasksContactMigrate(env);
   await closedLoansMigrate(env);
   await lostLoansMigrate(env);
@@ -529,6 +533,17 @@ function taskOut(r) {
 }
 function taskNotes(r) {
   try { const a = JSON.parse(r && r.running_notes || '[]'); return Array.isArray(a) ? a.filter(n => n && n.id && n.text) : []; } catch { return []; }
+}
+/* Task inbox (Dec 31, 2026): a new task from an email or the Share menu, saved like one added on screen. */
+async function inboxCreateTask(env, fields, actor) {
+  const lists = await getDropdowns(env).catch(() => ({}));
+  const t = cleanTask({ ...fields, priority: '3', status: 'Not started', frequency: 'One-time' }, lists, {});
+  const now = new Date().toISOString(), id = 'T-' + crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO tasks (id, task, owner, sub_owner, priority, frequency, status, due_date, category, lead_id, created_at, updated_at, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, t.task || 'Task', t.owner, t.subOwner, t.priority, t.frequency, t.status, t.dueDate || null, t.category, fields.leadId ? String(fields.leadId) : null, now, now, t.description || null).run();
+  const row = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
+  await auditLog(env, actor, 'task.create', id + ' · ' + String(row.task).slice(0, 120), null, null).catch(() => {});
+  return { id, task: row.task };
 }
 function cleanTask(input, lists = {}, cur = {}) {
   const text = v => String(v == null ? '' : v).trim().slice(0, 500);
@@ -1091,7 +1106,7 @@ async function resetDatabase(env, request) {
   const body = await request.json().catch(() => ({}));
   if (body.confirm !== 'RESET') return json({ ok: false, error: 'Type RESET to confirm.' }, 400);
   if (env.BACKUPS) await saveBackup(env, { label: 'Before database reset', by: user.name || 'admin' }).catch(() => {});
-  await env.DB.batch([...SECURITY_RESET_TABLES, 'user_agreements', 'sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch([...SECURITY_RESET_TABLES, 'user_agreements', 'sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...PLAN_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1139,6 +1154,12 @@ async function withBrand(env) {
   return brand;
 }
 const WORKER = {
+  /* Task inbox (Dec 31, 2026): Cloudflare Email Routing sends tasks@<domain> here. */
+  async email(message, rawEnv, ctx) {
+    const env = withSecrets(rawEnv);
+    try { await ensure(env); await emailToTask(message, env, { createTask: inboxCreateTask, sendEmail: sendCloudflareOtpEmail }); }
+    catch (e) { console.log('task inbox email', e && e.message); try { message.setReject('The task could not be created. Please try again or add it on the site.'); } catch { } }
+  },
   async scheduled(event, rawEnv, ctx) {
     const env = withSecrets(rawEnv);
     ctx.waitUntil((async () => {
@@ -1182,6 +1203,7 @@ const WORKER = {
     // The admin iPhone app (Dec 22, 2026): "Add to Home Screen" reads this. QA gets its own name and icon.
     // Newsletter confirm / unsubscribe / change pages (links in the emails).
     if (url.pathname.startsWith('/nl/')) { await env.DB.batch(NEWSLETTER_SCHEMA.map(q => env.DB.prepare(q))).catch(() => {}); const r = await newsletterRoute(env, request, url); if (r) return r; }
+    if (url.pathname === '/share-task') return shareTaskRedirect(url);   // Android Share menu → new task
     if (url.pathname === '/app.webmanifest') {
       const qa = /(^|\.)qa\.|sos-realty-qa\./i.test(url.hostname), s = qa ? '-qa' : '';
       return new Response(JSON.stringify({
@@ -1189,6 +1211,8 @@ const WORKER = {
         description: 'Cherish Homes Realty admin: today, tasks, contacts and showings.',
         id: '/?app=admin', start_url: '/?app=admin#studio/admin', scope: '/', display: 'standalone', orientation: 'portrait',
         background_color: '#0a1830', theme_color: qa ? '#3b1d5e' : '#0a1830',
+        // Android: the installed app appears in the Share menu; shared text becomes a new task (Dec 31, 2026).
+        share_target: { action: '/share-task', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } },
         icons: [{ src: `/assets/app/icon-192${s}.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: `/assets/app/icon-512${s}.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
           { src: `/assets/app/apple-touch-icon${s}.png`, sizes: '180x180', type: 'image/png' }]
@@ -1205,6 +1229,8 @@ const WORKER = {
     }
     // Rooms & Roommates (rooms.js): its own page at /rooms.
     if (url.pathname === '/rooms' || url.pathname === '/rooms/') { const r = roomsPage(url, isIndexable(url.hostname)); return brand ? brandResponse(r, brand) : r; }
+    // 100 Day Plan (plan.js): its own page at /plan, admins only.
+    if (url.pathname === '/plan' || url.pathname === '/plan/') { await ensure(env); return planPage(url, await currentUser(env, request).catch(() => null)); }
     // Tax cap checker, moving hub and homes by feature (site-pages.js).
     if (request.method === 'GET' && !url.pathname.startsWith('/api/')) { const r = sitePage(url, isIndexable(url.hostname)); if (r) return brand && r.status === 200 ? brandResponse(r, brand) : r; }
     // SEO and AI search (Dec 27, 2026): robots.txt, sitemap.xml, llms.txt and the crawlable page addresses (seo.js).
@@ -1230,6 +1256,7 @@ const WORKER = {
         return new Response(JSON.stringify(body), { status: 200, headers });
       }
       if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return await roomsApi(env, request, url, await currentUser(env, request));
+      if (url.pathname === '/api/plan' || url.pathname.startsWith('/api/plan/')) return await planApi(env, request, url, await currentUser(env, request));
       if (url.pathname.startsWith('/api/homes/') && request.method === 'GET') return await featureHomes(env, url);
       if (url.pathname === '/api/session' && request.method === 'GET') {
         const user = await currentUser(env, request);
@@ -1263,6 +1290,8 @@ const WORKER = {
       if ((url.pathname === '/api/gmail/connect' || url.pathname === '/api/gmail/callback') && request.method === 'GET') return gmailRoute(env, request, url);
       if (url.pathname === '/api/calc-pdf' && request.method === 'POST') return await calcPdfRoute(env, request);
       if (url.pathname === '/api/security/not-me' && request.method === 'GET') { await ensure(env); return await notMeRoute(env, url); }
+      if (url.pathname === '/api/task-inbox' && request.method === 'POST') { await ensure(env); return await inboxRoute(env, request, { createTask: inboxCreateTask }); }
+      if (url.pathname === '/api/task-tokens' && request.method === 'POST') { await ensure(env); return await tokenAction(env, await currentUser(env, request), await request.json().catch(() => ({}))); }
       if (url.pathname === '/api/agreements' || url.pathname.startsWith('/api/agreements/')) { await ensure(env); return await agreementsRoute(env, request, url, await currentUser(env, request)); }
       if (url.pathname === '/api/sessions' && request.method === 'POST') { await ensure(env); return await sessionsAction(env, await currentUser(env, request), cookie(request, 'sos_session'), await request.json().catch(() => ({}))); }
       if (url.pathname === '/api/task-image' || url.pathname.startsWith('/api/task-image/')) { await ensure(env); return await taskImageRoute(env, request, url, await currentUser(env, request).catch(() => null)); }

@@ -333,6 +333,15 @@ export const FLAGS = [
     info: 'The sign-in email of the regular (non-admin) account used for testing what visitors see. Saving changes that account\'s email at once (it is created if it does not exist yet).' },
   { key: 'test_user_password', group: 'Test Accounts', name: 'Test user password', type: 'password', def: 'Set',
     info: 'Type a new password (at least 8 characters) and Save to change the test user\'s password at once. Stored only in coded form, so it is never shown.' },
+  // Task inbox (Dec 31, 2026): tasks from forwarded emails and the phone's Share menu. See task-inbox.js.
+  { key: 'task_email', group: 'Task inbox', name: 'Create tasks from forwarded emails', type: 'yesno', def: 'Yes',
+    info: 'Yes = an email forwarded to tasks@ your domain becomes a task (subject = task, body = description, pictures attached). Needs Cloudflare → Email → Email Routing: route tasks@ to this Worker.' },
+  { key: 'task_email_senders', group: 'Task inbox', name: 'Also accept tasks from these emails', type: 'text', optional: true, def: '',
+    info: 'Admin accounts\' emails are always accepted. Add other addresses you forward from (for example your Gmail), separated by commas. Emails from anyone else are refused.' },
+  { key: 'task_email_reply', group: 'Task inbox', name: 'Reply when an email becomes a task', type: 'yesno', def: 'Yes',
+    info: 'Yes = a short "Task created" email comes back to you with the task name.' },
+  { key: 'task_share', group: 'Task inbox', name: 'Create tasks from the phone Share menu', type: 'yesno', def: 'Yes',
+    info: 'Yes = the iPhone "Cherish task" Shortcut (with a key from Account → Settings → Task inbox keys) and the Android app\'s Share menu can add tasks. No = keys stop working.' },
   // Security (Dec 30, 2026): each protection can be switched off here. See security.js.
   { key: 'sec_lockout', group: 'Security', name: 'Limit wrong passwords', type: 'yesno', def: 'Yes', confirm: 'No',
     info: 'Yes = after too many wrong passwords for one email (or from one network), sign-in for it pauses for the minutes below. Stops people guessing passwords. Forgot password still works.',

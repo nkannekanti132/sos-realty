@@ -576,6 +576,27 @@ flowchart LR
 
 **Insurance Agents (Dec 30, 2026).** **Vendors → Insurance Agents** (IDs INS-0001…) works like Contractors: pick an **Insurance type** (Home, Auto, Home & auto, Flood, Earthquake, Umbrella, Landlord / rental property, Condo / HO-6, Builder's risk, Life, Commercial, Other; edit in **Admin → Dropdowns → Vendors → Insurance Type**), and insurance agents are referral sources too.
 
+### Task inbox: tasks from emails, texts and WhatsApp (Dec 31, 2026)
+
+**Email.** Forward any email to **tasks@cherishhomesrealty.com**. The subject (without "Fwd:") becomes the task, the email text goes in the description, pictures in the email are attached, and if it is a forwarded client email, the task is linked to the contact with that email. You get a short "Task created" reply. The owner is the admin whose email sent it.
+- Accepted only from admin accounts' emails and the addresses in **Configurations → Task inbox → Also accept tasks from these emails** (add your Gmail there), and only when the email passed the mail checks (SPF or DKIM), so a faked From address is refused.
+- **One-time setup in Cloudflare:** Cloudflare dashboard → **cherishhomesrealty.com** → **Email** → **Email Routing** → **Routing rules** → **Create address**: custom address `tasks`, action **Send to a Worker**, destination **sos-realty** → Save. (Email Routing adds its MX records if they are not there; if the domain already receives mail elsewhere, use a subdomain such as `tasks@in.cherishhomesrealty.com` instead.)
+
+**Texts, WhatsApp and any app (iPhone).** **Account → Settings → Task inbox → Make a key**, then build the **Cherish task** Shortcut with the steps shown there (Share Sheet → Ask for Input → Get Contents of URL with the key → Show Notification). In Messages or WhatsApp: press and hold a message → Share (or Copy, then run the Shortcut). The task can carry a due date and a picture. Keys only add tasks; **Turn off** a key if a phone is lost. **Android:** install the admin app (SOS Admin) and use **Share → SOS Admin**: a new task opens with the shared text filled in.
+
+Settings: **Configurations → Task inbox** (create tasks from forwarded emails, extra senders, reply, Share menu on/off). Code: `task-inbox.js`; tests: `tests/task-inbox.test.mjs`.
+
+```mermaid
+flowchart LR
+  A[Forward email to tasks@] --> B{Allowed sender<br/>and SPF/DKIM pass?}
+  B -->|No| R[Refused]
+  B -->|Yes| C[Task: subject, text,<br/>pictures, linked contact]
+  C --> D[Reply: Task created]
+  E[iPhone: Share → Cherish task] -->|private key| F[/api/task-inbox/]
+  G[Android: Share → SOS Admin] --> H[New task form, filled in]
+  F --> C2[Task with due date, picture]
+```
+
 ### Agreements and device records (Dec 30, 2026)
 
 - **Terms of use and Privacy policy:** when someone ticks "I agree…" at Create account, the site saves the date and time, network (IP) address, browser, and an exact copy of both documents as they read then. Accounts made before Dec 30, 2026, or with Google / Facebook, have no such record.
@@ -925,11 +946,41 @@ flowchart LR
 - **Live site:** no label, because buyers, clients and agents read those emails.
 - This covers every sender: sign-in codes, inquiries, Rooms, the newsletter and Gmail outreach. It follows `SITE_URL` in `wrangler.jsonc`. Code: `email-label.js`.
 
+## 17. 100 Day Plan
+
+Sign in, then open **/plan** (admins only). It holds the daily, weekly, monthly and one-time goals, and connects the people you reach to your closed loans and homes.
+
+- **Checklist**: pick a day. Each goal shows how many are done and how many are due. Click an empty line to add one, or **Plan ahead** to paste several names, one per line; they are spread out at the goal's pace. Tick the box when it's done. To add something after the fact, go back to that day, or change the date in the form. Anything planned and missed stays at the top until you tick it, move it or delete it.
+- **Catching up and getting ahead**: goals keep a running balance. What you do counts for that day (or week, or month) first. Anything extra fills the earliest one you missed, then the ones ahead. So two friends on Monday cover Monday and Tuesday. Today's card shows **Catch up** with the number still missed, and each goal shows how many you are ahead or behind. Always enter the day you really did it; there's no need to change dates.
+- **100 days**: one square per day, colored by the daily goals, plus progress for every goal. A missed day turns green once an extra covers it. Weeks and months count from the plan's start date.
+- **Ideas**: paste your list, one per line. **Use this week** puts an idea on the weekly goal; ticking that off marks the idea Done.
+- **Loan officers**: the people you recruit, the loans they close (typed in by hand), what you earn on each, and whether you've been paid. The usual amount is in Settings and can differ per person or per loan. **Export CSV** downloads the list.
+- **Results**: people reached, the contacts they sent, and the closed loans and homes that came from them.
+- **Settings**: start date, number of days, the amount per loan, and the goals themselves.
+
+```mermaid
+flowchart TD
+  A[Reach a Realtor, friend, vendor or old client] --> B{Already a saved record?}
+  B -- Yes --> C[Pick it from the list]
+  B -- No --> D[Saved as a Realtor partner, referral source or vendor]
+  C --> E[Tick it Done]
+  D --> E
+  E --> F[They send a client: set Referred by on the contact]
+  F --> G[Loan or home closes]
+  G --> H{Closed on or after the day you reached them?}
+  H -- Yes --> I[Counts for that person in Results]
+  H -- No --> J[Shows only under business sent before]
+```
+
+- A closing counts for a person when the client's **Referred by** is that person's saved record, or the client is the old client you reached, and it closed on or after the day you first reached them. In Results, click **Came from** to set a missing source; it saves to the contact's own **Referred by**.
+- Ticking someone off updates **Last contacted** on Realtor partners and vendors. Suggestions leave out people already reached in this plan, and anyone on the do-not-contact list.
+- Code: `plan.js` (server), `plan-core.js` (dates and targets), `plan-ui.js` and `plan.css` (page), `tests/plan.test.mjs`.
+
 ## Keeping this guide current
 
 These guides are the files `docs/user-guide.md` and `docs/admin-guide.md` in the site's repository. The Help pages read them directly, so every feature change updates the matching section **in the same commit**. Diagrams are written in Mermaid, so they can be edited as text.
 
-*Last updated: December 25, 2026 (Multi-Family Homes page).*
+*Last updated: January 1, 2027 (100 Day Plan).*
 
 ### Showing instructions and mortgage records (admins only)
 

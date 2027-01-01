@@ -2617,7 +2617,39 @@ const hasPoint=h=>{if(!h||!h.latlng)return false;const lat=Number(h.latlng[0]),l
         <p class="acct-note">${u.hasPassword?'Forgot your current password? Sign out and use “Forgot password?” on the sign-in page. ':''}Changing it signs you out on your other devices.</p></form>
       <div class="acct-card" id="acctDevices"><h3>Signed-in devices</h3>${devicesCard()}</div>
       <div class="acct-card" id="acctAgreements"><h3>Agreements</h3>${agreementsCard()}</div>
+      ${u.role==='admin'?`<div class="acct-card" id="acctInbox"><h3>Task inbox</h3>${inboxCard()}</div>`:''}
     </div></section>`;}
+  /* Task inbox (Dec 31, 2026): forward emails to tasks@…, or share texts / WhatsApp from the phone with a private key. */
+  function inboxCard(){const K=window.__keys,host=location.hostname.replace(/^www\./,''),addr='tasks@'+host.replace(/^qa\./,'');
+    if(!K||Date.now()-K.at>60000){if(!window.__keysLoading){window.__keysLoading=true;fetch('/api/task-tokens',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:'{"action":"list"}'}).then(r=>r.json()).then(j=>{window.__keys={at:Date.now(),list:j.keys||[]};}).catch(()=>{window.__keys={at:Date.now(),list:[]};}).finally(()=>{window.__keysLoading=false;const c=$('#acctInbox');if(c)c.innerHTML='<h3>Task inbox</h3>'+inboxCard();});}
+      if(!K)return '<p class="acct-note">Loading…</p>';}
+    const dt=s=>{const x=new Date(s);return isNaN(x)?'never':x.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
+    const fresh=window.__newKey;
+    return `<p class="acct-note"><b>Email:</b> forward any email to <b>${esc(addr)}</b> from your admin email (or an address added in Admin → Configurations → Task inbox). The subject becomes the task, the email goes in the description with its pictures, and a forwarded client's email links the task to their contact.</p>
+      <p class="acct-note"><b>Texts, WhatsApp and any app on iPhone:</b> make a key below, then set up the "Cherish task" Shortcut once. On Android, install the admin app and use <b>Share → SOS Admin</b>.</p>
+      ${fresh?`<div class="inbox-new"><p><b>Your new key</b> (shown only now, copy it into the Shortcut):</p><code class="inbox-key">${esc(fresh)}</code><button type="button" class="adm-mini" data-inbox="copy">Copy key</button>
+        <details open><summary>Set up the iPhone Shortcut (2 minutes)</summary><ol class="inbox-steps">
+          <li>Open the <b>Shortcuts</b> app → <b>+</b> → name it <b>Cherish task</b>.</li>
+          <li>Tap the <b>ⓘ</b> (Details) → turn on <b>Show in Share Sheet</b>; set it to receive <b>Text</b>, <b>URLs</b> and <b>Images</b>. If there is no input, choose <b>Get Clipboard</b>.</li>
+          <li>Add <b>Ask for Input</b> (Text) with the prompt <i>Task</i> and default answer <b>Shortcut Input</b>. Optional: add another <b>Ask for Input</b> (Date) named <i>Due</i>, and <b>Format Date</b> as <b>yyyy-MM-dd</b>.</li>
+          <li>Add <b>Get Contents of URL</b>: URL <code>${esc(location.origin)}/api/task-inbox</code>, Method <b>POST</b>, Headers: <code>Authorization</code> = <code>Bearer ${esc(fresh)}</code>, Request Body <b>JSON</b> with <code>text</code> = <b>Provided Input</b>, <code>due</code> = <b>Formatted Date</b> (optional), <code>source</code> = <i>iPhone</i>. For pictures, add <b>Base64 Encode</b> of the Shortcut Input and send it as <code>image</code>.</li>
+          <li>Add <b>Show Notification</b> with <b>Contents of URL → message</b>.</li>
+          <li>Test: in Messages or WhatsApp, press and hold a message → <b>Share</b> (or Copy, then run the Shortcut) → <b>Cherish task</b>.</li></ol></details></div>`:''}
+      <h4 class="inbox-h">Keys</h4>${K.list.length?`<ul class="dev-list">${K.list.map(k=>`<li><span><b>${esc(k.label||'Key')}</b><small>made ${esc(dt(k.created_at))} · last used ${esc(dt(k.last_used_at))}</small></span><button type="button" class="adm-link danger" data-inbox="revoke" data-id="${esc(k.id)}">Turn off</button></li>`).join('')}</ul>`:'<p class="acct-note">No keys yet.</p>'}
+      <div class="acct-card-foot"><span class="acct-note">A key only adds tasks. Turn it off if a phone is lost.</span><button type="button" class="studio-btn ghost" data-inbox="make">Make a key</button></div>`;}
+  if(!window.__inboxBound){window.__inboxBound=true;document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-inbox]');if(!b)return;const act=b.dataset.inbox;
+    const post=body=>fetch('/api/task-tokens',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).catch(()=>({ok:false}));
+    if(act==='copy'){try{await navigator.clipboard.writeText(window.__newKey||'');feedback('Key copied.');}catch{feedback('Select the key and copy it.');}return;}
+    if(act==='make'){const label=prompt('Name this key (for example "My iPhone"):','My iPhone');if(label===null)return;const r=await post({action:'create',label});if(!r.ok){feedback(r.error||'Could not make a key.');return;}window.__newKey=r.token;}
+    if(act==='revoke'){if(!confirm('Turn off this key? The Shortcut using it stops working.'))return;await post({action:'revoke',id:b.dataset.id});window.__newKey=null;feedback('Key turned off.');}
+    window.__keys=null;const c=$('#acctInbox');if(c)c.innerHTML='<h3>Task inbox</h3>'+inboxCard();});}
+  /* Android Share menu → /share-task → here: open a new task with the shared text filled in. */
+  {const q=new URLSearchParams(location.search),st=q.get('share_title'),sx=q.get('share_text'),su=q.get('share_url');
+    if(st||sx||su){let n=0;const iv=setInterval(()=>{n++;const f=document.getElementById('admTaskForm');
+      if(!f){const add=[...document.querySelectorAll('#studioOverlay button')].find(b=>/^\+ Add task$/.test(b.textContent.trim()));if(add)add.click();if(n>40)clearInterval(iv);return;}
+      clearInterval(iv);const text=[sx,su].filter(Boolean).join('\n');const title=(st||text.split('\n').find(l=>l.trim())||'').slice(0,200);
+      if(f.elements.task)f.elements.task.value=title;const ed=f.querySelector('.rt-edit');if(ed){ed.textContent=text;ed.dispatchEvent(new Event('input',{bubbles:true}));}
+      try{history.replaceState(history.state,'',location.pathname+'?app=admin'+location.hash);}catch{}feedback('Shared text added to a new task. Set the details and press Add task.');},500);}}
   /* Agreements (Dec 30, 2026): what this person has agreed to, with a copy of each document as it read then. */
   function agreementsCard(){const G=window.__agr;
     if(!G||Date.now()-G.at>120000){if(!window.__agrLoading){window.__agrLoading=true;fetch('/api/agreements',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:'{"action":"mine"}'}).then(r=>r.json()).then(j=>{window.__agr={at:Date.now(),list:j.agreements||[]};}).catch(()=>{window.__agr={at:Date.now(),list:[],err:true};}).finally(()=>{window.__agrLoading=false;const c=$('#acctAgreements');if(c)c.innerHTML='<h3>Agreements</h3>'+agreementsCard();});}

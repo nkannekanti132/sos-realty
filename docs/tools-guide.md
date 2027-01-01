@@ -46,6 +46,7 @@ flowchart LR
 | **Web Push** | Phone notifications for the admin app (showings, 7 AM task summary) | `VAPID_PRIVATE_JWK`, `PUSH_CONTACT` | Free |
 | **Facebook Login** | Optional "Sign in with Facebook" | developers.facebook.com; `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Free |
 | **Cloudflare Turnstile** | Optional bot check on Create account and website message forms (Configurations → Security) | Cloudflare dashboard → Turnstile; site key in Configurations, `TURNSTILE_SECRET` | Free |
+| **Cloudflare Email Routing** | Receives tasks@cherishhomesrealty.com and hands each email to the Worker, which makes a task (Task inbox) | Cloudflare → Email → Email Routing → route `tasks` to the Worker | Free |
 | **Have I Been Pwned** (Pwned Passwords) | Refuses new passwords known from data leaks; only the first 5 characters of a one-way code of the password are sent (Configurations → Security) | No account (api.pwnedpasswords.com) | Free |
 | **Maps** | Leaflet map library (unpkg.com) with OpenStreetMap tiles | No account | Free; keep usage fair (OpenStreetMap tile policy) |
 | **Google Fonts** | DM Sans, Manrope, Playfair Display | No account | Free |
