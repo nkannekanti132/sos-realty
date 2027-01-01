@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-31T21:37:25.028Z",
+ "generatedAt": "2027-01-01T21:29:42.850Z",
  "timezone": "Pacific",
  "method": {
   "passive": "AI commits grouped into sessions (gap under 45 min), each from 20 min before its first commit to its last. A lower bound.",
@@ -197,17 +197,17 @@
   {
    "date": "2026-12-12",
    "passiveMin": 201,
-   "passiveOtherMin": 68,
+   "passiveOtherMin": 146,
    "sessions": 2,
    "otherSessions": 0,
    "cursorSessions": 2,
    "requests": 23,
-   "otherAiCommits": 4,
+   "otherAiCommits": 12,
    "janardhanMerges": 0,
-   "nikhilCommits": 9,
+   "nikhilCommits": 10,
    "nikhilMerges": 4,
    "janardhanActiveMin": 30,
-   "nikhilActiveMin": 75,
+   "nikhilActiveMin": 80,
    "firstAt": "2026-12-12T08:00:52.000Z",
    "lastAt": "2026-12-13T07:40:44.000Z"
   },
@@ -299,12 +299,12 @@
   {
    "date": "2026-12-18",
    "passiveMin": 269,
-   "passiveOtherMin": 20,
+   "passiveOtherMin": 80,
    "sessions": 3,
    "otherSessions": 0,
    "cursorSessions": 1,
    "requests": 19,
-   "otherAiCommits": 1,
+   "otherAiCommits": 5,
    "janardhanMerges": 0,
    "nikhilCommits": 8,
    "nikhilMerges": 5,
@@ -400,12 +400,12 @@
   },
   {
    "date": "2026-12-25",
-   "passiveMin": 226,
+   "passiveMin": 242,
    "passiveOtherMin": 40,
    "sessions": 3,
    "otherSessions": 2,
    "cursorSessions": 0,
-   "requests": 18,
+   "requests": 20,
    "otherAiCommits": 2,
    "janardhanMerges": 6,
    "nikhilCommits": 0,
@@ -492,13 +492,30 @@
    "cursorSessions": 0,
    "requests": 0,
    "otherAiCommits": 19,
-   "janardhanMerges": 2,
+   "janardhanMerges": 3,
    "nikhilCommits": 0,
    "nikhilMerges": 0,
-   "janardhanActiveMin": 10,
+   "janardhanActiveMin": 15,
    "nikhilActiveMin": 0,
    "firstAt": "2026-12-30T18:41:33.000Z",
-   "lastAt": "2026-12-31T03:29:23.000Z"
+   "lastAt": "2026-12-31T03:41:53.000Z"
+  },
+  {
+   "date": "2026-12-31",
+   "passiveMin": 0,
+   "passiveOtherMin": 20,
+   "sessions": 0,
+   "otherSessions": 1,
+   "cursorSessions": 0,
+   "requests": 0,
+   "otherAiCommits": 1,
+   "janardhanMerges": 0,
+   "nikhilCommits": 0,
+   "nikhilMerges": 0,
+   "janardhanActiveMin": 0,
+   "nikhilActiveMin": 0,
+   "firstAt": "2026-12-31T21:37:25.000Z",
+   "lastAt": "2026-12-31T21:37:25.000Z"
   }
  ]
 }

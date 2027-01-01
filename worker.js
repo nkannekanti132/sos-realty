@@ -35,6 +35,7 @@ import { GREETINGS_SCHEMA, GREETINGS_RESET_TABLES, greetingsState, greetingsActi
 import { CLOSED_LOANS_SCHEMA, CLOSED_LOANS_RESET_TABLES, closedLoansState, closedLoansAction, closedLoansMigrate, LOAN_CHANNELS, COMP_PAID } from './closed-loans.js';
 import { loadBrand, brandAsset, brandResponse, brandEmailBinding, brandAction } from './brand.js';
 import { workAction } from './work-hours.js';
+import { PLAN_SCHEMA, PLAN_RESET_TABLES, planApi, planPage } from './plan.js';
 import { armAction, armMigrate, ARM_RESET_TABLES } from './arm-records.js';
 import { LOST_LOANS_SCHEMA, LOST_LOANS_RESET_TABLES, lostLoansState, lostLoansAction, lostLoansMigrate } from './lost-loans.js';
 import { BUILDER_RATES_SCHEMA, BUILDER_RATES_RESET_TABLES, builderRatesState, builderRatesAction, runBuilderRates } from './builder-rates.js';
@@ -120,6 +121,7 @@ const SCHEMA = [
   ...LOAN_PAYMENTS_SCHEMA,
   ...RENTALS_SCHEMA,
   ...ROOMS_SCHEMA,
+  ...PLAN_SCHEMA,
   ...INVESTOR_SCHEMA
 ];
 
@@ -1104,7 +1106,7 @@ async function resetDatabase(env, request) {
   const body = await request.json().catch(() => ({}));
   if (body.confirm !== 'RESET') return json({ ok: false, error: 'Type RESET to confirm.' }, 400);
   if (env.BACKUPS) await saveBackup(env, { label: 'Before database reset', by: user.name || 'admin' }).catch(() => {});
-  await env.DB.batch([...SECURITY_RESET_TABLES, 'user_agreements', 'sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
+  await env.DB.batch([...SECURITY_RESET_TABLES, 'user_agreements', 'sessions','ended_sessions','favorites','saved_searches','alerts','events','leads','tasks','task_trash','custom_values','custom_fields','custom_categories','assumable_data','users',...ROOMS_RESET_TABLES,...PLAN_RESET_TABLES,...VENDORS_RESET_TABLES,...SHOWINGS_RESET_TABLES,...AUTOMATION_RESET_TABLES,...AUTH_RESET_TABLES,...PARTNERS_RESET_TABLES,...CRM_RESET_TABLES,...DEALS_RESET_TABLES,...CLOSED_RESET_TABLES,...CLOSED_LOANS_RESET_TABLES,...LOST_LOANS_RESET_TABLES,...REFI_RESET_TABLES,...PRICE_REVIEW_RESET_TABLES,...BUILDER_RATES_RESET_TABLES,...QMI_RESET_TABLES,...PAGE_ACCESS_RESET_TABLES,...NEWSLETTER_RESET_TABLES,...GREETINGS_RESET_TABLES,...PAYMENTS_RESET_TABLES,...LOAN_PAYMENTS_RESET_TABLES,...RENTALS_RESET_TABLES,...INVESTOR_RESET_TABLES].map(table => env.DB.prepare('DELETE FROM ' + table)));
   await ensure(env);
   return json({ ok: true });
 }
@@ -1227,6 +1229,8 @@ const WORKER = {
     }
     // Rooms & Roommates (rooms.js): its own page at /rooms.
     if (url.pathname === '/rooms' || url.pathname === '/rooms/') { const r = roomsPage(url, isIndexable(url.hostname)); return brand ? brandResponse(r, brand) : r; }
+    // 100 Day Plan (plan.js): its own page at /plan, admins only.
+    if (url.pathname === '/plan' || url.pathname === '/plan/') { await ensure(env); return planPage(url, await currentUser(env, request).catch(() => null)); }
     // Tax cap checker, moving hub and homes by feature (site-pages.js).
     if (request.method === 'GET' && !url.pathname.startsWith('/api/')) { const r = sitePage(url, isIndexable(url.hostname)); if (r) return brand && r.status === 200 ? brandResponse(r, brand) : r; }
     // SEO and AI search (Dec 27, 2026): robots.txt, sitemap.xml, llms.txt and the crawlable page addresses (seo.js).
@@ -1252,6 +1256,7 @@ const WORKER = {
         return new Response(JSON.stringify(body), { status: 200, headers });
       }
       if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return await roomsApi(env, request, url, await currentUser(env, request));
+      if (url.pathname === '/api/plan' || url.pathname.startsWith('/api/plan/')) return await planApi(env, request, url, await currentUser(env, request));
       if (url.pathname.startsWith('/api/homes/') && request.method === 'GET') return await featureHomes(env, url);
       if (url.pathname === '/api/session' && request.method === 'GET') {
         const user = await currentUser(env, request);
