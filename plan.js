@@ -32,7 +32,7 @@ const START = '2027-01-01', DAYS = 100, LO_FEE = 100;
 const GOALS = [
   ['Realtor: existing or new', 'realtor', 'referral', 'day', 1], ['Reach out to a friend', 'friend', 'referral', 'day', 1],
   ['Vendor', 'vendor', 'referral', 'week', 1], ['Idea', 'idea', 'ideas', 'week', 1], ['Old clients', 'client', 'referral', 'week', 3],
-  ['Website presentation', 'website', 'clients', 'once', 1], ['Non-Desi friend', 'friend', 'referral', 'week', 1],
+  ['Website presentation', 'website', 'clients', 'week', 2], ['Non-Desi friend', 'friend', 'referral', 'week', 1],
   ['Recruit a loan officer', 'lo', 'recruiting', 'week', 1], ['Assumable partner in another city', 'assumable', 'product', 'month', 1],
   ['Product sale', 'product', 'product', 'once', 1, 6], ['Landlord for Rooms and Roommates', 'landlord', 'rooms', 'once', 1]
 ];
@@ -48,8 +48,10 @@ const newId = p => p + '-' + crypto.randomUUID().slice(0, 13);
 const money = (v, max = 1e8) => { const n = Number(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null; };
 
 async function seed(env) {
-  if (await one(env, 'SELECT id FROM plan_settings WHERE id = 1')) return;
-  const now = new Date().toISOString();
+  const now = new Date().toISOString(), made = await one(env, 'SELECT updated_at FROM plan_settings WHERE id = 1');
+  // Plans made before Jan 1, 2027, 2:30 PM had one website presentation in total. Moved once to 2 per week; the new date stops it running again.
+  if (made && made.updated_at < '2027-01-01T22:30') await env.DB.batch([env.DB.prepare("UPDATE plan_goals SET cadence = 'week', target = 2 WHERE id = 'G-6' AND cadence = 'once' AND target = 1"), env.DB.prepare('UPDATE plan_settings SET updated_at = ? WHERE id = 1').bind(now)]);
+  if (made) return;
   // Fixed ids and OR IGNORE: two first visits at once make one plan.
   await env.DB.batch([...GOALS.map(([title, kind, purpose, cadence, target], i) => env.DB.prepare('INSERT OR IGNORE INTO plan_goals (id, sort, title, kind, purpose, cadence, target, due_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .bind('G-' + (i + 1), i + 1, title, kind, purpose, cadence, target, kind === 'product' ? '2027-06-30' : null)),

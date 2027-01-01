@@ -45,7 +45,12 @@ test('admins only', async () => {
 test('the eleven goals are there, once', async () => {
   const s = await state(); await state();
   assert.equal(s.goals.length, 11); assert.equal((await state()).goals.length, 11); assert.equal(s.plan.start, '2027-01-01');
-  assert.deepEqual(s.goals.map(g => g.target + g.cadence), ['1day', '1day', '1week', '1week', '3week', '1once', '1week', '1week', '1month', '1once', '1once']);
+  assert.deepEqual(s.goals.map(g => g.target + g.cadence), ['1day', '1day', '1week', '1week', '3week', '2week', '1week', '1week', '1month', '1once', '1once']);
+  const six = async () => { const g = (await state()).goals[5]; return g.target + g.cadence; };
+  db.exec("UPDATE plan_goals SET cadence = 'once', target = 1 WHERE id = 'G-6'; UPDATE plan_settings SET updated_at = '2027-01-01T21:40:00.000Z'");
+  assert.equal(await six(), '2week', 'a plan made earlier moves to two a week');
+  db.exec("UPDATE plan_goals SET cadence = 'once', target = 1 WHERE id = 'G-6'; UPDATE plan_settings SET updated_at = '2027-01-02T00:00:00.000Z'");
+  assert.equal(await six(), '1once', 'a later choice in Settings is kept');
 });
 
 test('plan ahead, tick off, and add after the fact', async () => {
