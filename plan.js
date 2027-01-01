@@ -308,9 +308,9 @@ export function planPage(url, user) {
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0a1830">
 <title>${qa ? '[QA] ' : ''}100 Day Plan</title><meta name="robots" content="noindex, nofollow"><link rel="icon" href="/favicon.ico?v=1">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet"><link href="/plan.css?v=1" rel="stylesheet"></head>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet"><link href="/plan.css?v=2" rel="stylesheet"></head>
 <body>${qa ? '<div class="pl-qa" role="note">QA test site · not the live website</div>' : ''}<header class="pl-top"><a href="/#studio/admin">← Admin</a><nav id="plNav" aria-label="Plan menu"></nav></header>
 <main id="plan">${admin ? '<p>Loading your plan…</p>' : '<h1>Admins only</h1><p>Sign in with your admin account, then open this page again.</p><p><a class="pl-btn" href="/#studio/admin">Sign in</a></p>'}</main>
-<dialog id="plDialog"></dialog><div id="plToast" role="status" aria-live="polite"></div>${admin ? '<script type="module" src="/plan-ui.js?v=1"></script>' : ''}</body></html>`;
+<dialog id="plDialog"></dialog><div id="plToast" role="status" aria-live="polite"></div>${admin ? '<script type="module" src="/plan-ui.js?v=2"></script>' : ''}</body></html>`;
   return new Response(html, { status: admin ? 200 : 403, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
 }

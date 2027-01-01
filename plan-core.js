@@ -43,3 +43,22 @@ export function progress(goal, plan, done, today) {
         : Math.min(total, goal.target * (period(goal, plan, addDays(plan.start, gone)).no - 1));
   return { done, total, expected, behind: Math.max(0, expected - done) };
 }
+/** Running balance for a repeating goal. `days` is the date of each thing done. What is done in a period counts there
+    first; anything extra fills the earliest missed period, then the periods ahead.
+    Returns { slots: Map(period start -> {due, own, extra}), behind, ahead }. Nothing is behind until its period is over. */
+export function standing(goal, plan, days, today) {
+  const slots = new Map(), end = planEnd(plan), total = targetFor(goal, plan, plan.days);
+  if (goal.cadence === 'once') return { slots, behind: progress(goal, plan, days.length, today).behind, ahead: 0 };
+  let sum = 0;
+  for (let d = plan.start; d <= end;) {
+    const p = period(goal, plan, d), due = goal.cadence === 'day' && goal.weekdaysOnly && isWeekend(d) ? 0 : Math.min(goal.target, total - sum);
+    slots.set(p.from, { to: p.to, due, own: 0, extra: 0 }); sum += due; d = addDays(p.to, 1);
+  }
+  let spare = 0, behind = 0, ahead = 0;
+  for (const d of days) { const x = slots.get(period(goal, plan, d).from); if (x && x.own < x.due) x.own++; else spare++; }
+  for (const x of slots.values()) {
+    x.extra = Math.min(spare, x.due - x.own); spare -= x.extra;
+    if (x.to < today) behind += x.due - x.own - x.extra; else ahead += x.extra;
+  }
+  return { slots, behind, ahead: ahead + spare };
+}

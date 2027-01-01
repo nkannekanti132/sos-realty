@@ -951,7 +951,8 @@ flowchart LR
 Sign in, then open **/plan** (admins only). It holds the daily, weekly, monthly and one-time goals, and connects the people you reach to your closed loans and homes.
 
 - **Checklist**: pick a day. Each goal shows how many are done and how many are due. Click an empty line to add one, or **Plan ahead** to paste several names, one per line; they are spread out at the goal's pace. Tick the box when it's done. To add something after the fact, go back to that day, or change the date in the form. Anything planned and missed stays at the top until you tick it, move it or delete it.
-- **100 days**: one square per day, colored by the daily goals, plus progress for every goal. Weeks and months count from the plan's start date.
+- **Catching up and getting ahead**: goals keep a running balance. What you do counts for that day (or week, or month) first. Anything extra fills the earliest one you missed, then the ones ahead. So two friends on Monday cover Monday and Tuesday. Today's card shows **Catch up** with the number still missed, and each goal shows how many you are ahead or behind. Always enter the day you really did it; there's no need to change dates.
+- **100 days**: one square per day, colored by the daily goals, plus progress for every goal. A missed day turns green once an extra covers it. Weeks and months count from the plan's start date.
 - **Ideas**: paste your list, one per line. **Use this week** puts an idea on the weekly goal; ticking that off marks the idea Done.
 - **Loan officers**: the people you recruit, the loans they close (typed in by hand), what you earn on each, and whether you've been paid. The usual amount is in Settings and can differ per person or per loan. **Export CSV** downloads the list.
 - **Results**: people reached, the contacts they sent, and the closed loans and homes that came from them.

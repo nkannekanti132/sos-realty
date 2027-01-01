@@ -31,3 +31,4 @@ dialog{border:0;border-radius:14px;padding:0;width:min(620px,calc(100vw - 24px))
 .pl-linked{margin:2px 0;color:var(--green);font-size:14px;font-weight:600}.pl-new{background:var(--soft);border-radius:8px;padding:4px 12px 10px;margin-bottom:14px}.pl-new select{margin-bottom:6px}.pl-err{color:var(--red);font-weight:600;margin:8px 0}
 #plToast{position:fixed;left:50%;bottom:20px;translate:-50% 90px;background:var(--navy);color:#fff;border-radius:8px;padding:12px 18px;transition:translate .2s;max-width:calc(100vw - 32px);z-index:20;visibility:hidden}#plToast.on{translate:-50% 0;visibility:visible}#plToast.err{background:var(--red)}
 @media (max-width:640px){.pl-day label{margin-left:0}.pl-top{gap:10px}}@media (prefers-reduced-motion:reduce){#plToast{transition:none}}
+.pl-credit{color:var(--green);font-size:14.5px;padding:8px 0}small.good{color:var(--green)!important}.pl-row.owe button{color:#9a4a00}.pl-row.owe i{border-color:#d08a3c}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../worker.js';
-import { period, targetFor, progress, addMonths, planEnd } from '../plan-core.js';
+import { period, targetFor, progress, standing, addMonths, planEnd } from '../plan-core.js';
 
 /* 100 Day Plan (/plan), end to end through the worker on in-memory SQLite. Made-up people only. */
 const db = new DatabaseSync(':memory:'), now = new Date().toISOString();
@@ -30,6 +30,18 @@ test('dates, periods and targets', () => {
   assert.equal(p({ cadence: 'day', target: 1 }, 2, '2027-01-04'), 1, 'today is not counted as missed yet');
   assert.equal(p({ cadence: 'week', target: 3 }, 0, '2027-01-07'), 0); assert.equal(p({ cadence: 'week', target: 3 }, 1, '2027-01-08'), 2);
   assert.equal(p({ cadence: 'once', target: 1, dueOn: '2027-06-30' }, 0, '2027-04-11'), 0);
+});
+
+test('catch up on missed days and carry extras forward', () => {
+  const g = { cadence: 'day', target: 1 }, f = (days, today, x) => standing({ ...g, ...x }, plan, days.map(d => '2027-01-' + d), '2027-01-' + today), at = (r, d) => { const x = r.slots.get('2027-01-' + d); return [x.own, x.extra]; };
+  let r = f(['01', '01'], '02'); assert.deepEqual([r.behind, r.ahead], [0, 1]); assert.deepEqual(at(r, '02'), [0, 1], 'two on one day cover the next');
+  r = f(['01', '01', '02'], '02'); assert.deepEqual(at(r, '02'), [1, 0]); assert.deepEqual(at(r, '03'), [0, 1], 'the extra moves on');
+  r = f(['01'], '03'); assert.deepEqual([r.behind, r.ahead], [1, 0], 'today is not missed yet');
+  r = f(['01', '03'], '03'); assert.equal(r.behind, 1, 'today counts for today first');
+  r = f(['01', '03', '03'], '03'); assert.deepEqual([r.behind, r.ahead], [0, 0]); assert.deepEqual(at(r, '02'), [0, 1], 'the extra makes up the missed day');
+  r = f(['02'], '04', { weekdaysOnly: true }); assert.deepEqual([r.behind, r.ahead], [0, 0], 'a weekend extra makes up a missed weekday');
+  r = f(['01', '02', '03', '04'], '08', { cadence: 'week', target: 3 }); assert.deepEqual([r.behind, r.ahead], [0, 1]);
+  for (const [c, t] of [['day', 1], ['week', 1], ['week', 2], ['week', 3], ['month', 1]]) assert.equal([...standing({ cadence: c, target: t }, plan, [], '2027-01-01').slots.values()].reduce((a, x) => a + x.due, 0), targetFor({ cadence: c, target: t }, plan, 100), 'due amounts add up to the plan total');
 });
 
 test('admins only', async () => {

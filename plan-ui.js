@@ -1,5 +1,5 @@
 /* 100 Day Plan page (/plan). Draws everything from /api/plan. */
-import { addDays, daysBetween, period, planEnd, progress, targetFor, isWeekend, CADENCES } from './plan-core.js';
+import { addDays, daysBetween, period, planEnd, progress, standing, targetFor, isWeekend, CADENCES } from './plan-core.js?v=2';
 const $ = (q, r = document) => r.querySelector(q), main = $('#plan'), dlg = $('#plDialog');
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d, o = { weekday: 'short', month: 'short', day: 'numeric' }) => d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o }) : '';
@@ -23,6 +23,7 @@ async function save(action, payload, msg) {
 }
 const goalOf = id => S.goals.find(g => g.id === id), live = () => S.goals.filter(g => g.active);
 const inRange = (g, p) => S.entries.filter(e => e.goalId === g.id && e.day >= p.from && e.day <= p.to);
+const stand = g => standing(g, S.plan, S.entries.filter(e => e.goalId === g.id && e.status === 'done').map(e => e.day), S.today);
 const doneCount = g => S.entries.filter(e => e.goalId === g.id && e.status === 'done').length;
 
 /* ---------- Checklist ---------- */
@@ -34,11 +35,13 @@ function row(e, late) {
 }
 function card(g) {
   const p = period(g, S.plan, day), list = inRange(g, p), done = list.filter(e => e.status === 'done').length, off = g.cadence === 'day' && g.weekdaysOnly && isWeekend(day), pr = progress(g, S.plan, doneCount(g), S.today);
-  const empty = off ? 0 : Math.max(0, g.target - list.length);
+  const st = stand(g), slot = st.slots.get(p.from), due = slot ? slot.due : g.target, extra = slot ? slot.extra : 0, now = S.today >= p.from && S.today <= p.to, unit = { day: 'day', week: 'week', month: 'month' }[g.cadence];
+  const empty = off ? 0 : Math.max(0, due - extra - list.length), full = !off && done + extra >= due, owe = now ? st.behind : 0;
+  const notes = (extra ? `<li class="pl-credit">✓ ${extra === 1 ? 'Covered by an extra' : extra + ' covered by extras'} from another ${unit}</li>` : '') + (owe ? `<li class="pl-row blank owe"><button data-do="add" data-goal="${g.id}"><i aria-hidden="true"></i>Catch up: ${owe} missed earlier</button></li>` : '');
   const when = { day: 'today', week: 'this week', month: 'this month', once: g.dueOn ? 'by ' + short(g.dueOn) : 'in the plan' }[g.cadence];
-  return `<article class="pl-card${done >= g.target ? ' full' : ''}"><header><h3>${esc(g.title)}</h3><span class="pl-count" title="Done ${when}">${off ? 'Day off' : `${done} of ${g.target}`}</span></header>
-    <ul>${list.map(e => row(e)).join('')}${Array.from({ length: empty }, () => `<li class="pl-row blank"><button data-do="add" data-goal="${g.id}"><i aria-hidden="true"></i>${g.kind === 'idea' ? 'Pick or add an idea' : 'Add who or what'}</button></li>`).join('')}</ul>
-    <footer><button class="pl-link" data-do="add" data-goal="${g.id}">+ Add</button><button class="pl-link" data-do="bulk" data-goal="${g.id}">Plan ahead</button><small${pr.behind ? ' class="warn"' : ''}>${g.cadence === 'once' && g.dueOn ? 'Due ' + fmt(g.dueOn, { month: 'short', day: 'numeric', year: 'numeric' }) : `${pr.done} of ${pr.total} overall`}${pr.behind ? ` · ${pr.behind} behind` : ''}</small></footer></article>`;
+  return `<article class="pl-card${full ? ' full' : ''}"><header><h3>${esc(g.title)}</h3><span class="pl-count" title="Done ${when}">${off ? 'Day off' : `${done} of ${due}`}</span></header>
+    <ul>${list.map(e => row(e)).join('')}${Array.from({ length: empty }, () => `<li class="pl-row blank"><button data-do="add" data-goal="${g.id}"><i aria-hidden="true"></i>${g.kind === 'idea' ? 'Pick or add an idea' : 'Add who or what'}</button></li>`).join('')}${notes}</ul>
+    <footer><button class="pl-link" data-do="add" data-goal="${g.id}">+ Add</button><button class="pl-link" data-do="bulk" data-goal="${g.id}">Plan ahead</button><small${st.behind ? ' class="warn"' : st.ahead ? ' class="good"' : ''}>${g.cadence === 'once' && g.dueOn ? 'Due ' + fmt(g.dueOn, { month: 'short', day: 'numeric', year: 'numeric' }) : `${pr.done} of ${pr.total} overall`}${st.behind ? ` · ${st.behind} behind` : st.ahead ? ` · ${st.ahead} ahead` : ''}</small></footer></article>`;
 }
 function viewCheck() {
   const n = daysBetween(S.plan.start, day) + 1, end = planEnd(S.plan), where = n < 1 ? `Starts in ${1 - n} day${n === 0 ? '' : 's'}` : n > S.plan.days ? 'After the plan' : `Day ${n} of ${S.plan.days}`;
@@ -54,14 +57,14 @@ function viewCheck() {
 
 /* ---------- 100 days ---------- */
 function viewDays() {
-  const daily = live().filter(g => g.cadence === 'day');
+  const daily = live().filter(g => g.cadence === 'day').map(stand);
   const cells = Array.from({ length: S.plan.days }, (_, i) => {
-    const d = addDays(S.plan.start, i), due = daily.reduce((a, g) => a + (g.weekdaysOnly && isWeekend(d) ? 0 : g.target), 0), did = daily.reduce((a, g) => a + Math.min(g.target, S.entries.filter(e => e.goalId === g.id && e.day === d && e.status === 'done').length), 0);
-    const all = S.entries.filter(e => e.day === d && e.status === 'done').length, cls = d > S.today ? 'next' : due && did >= due ? 'full' : all ? 'part' : d === S.today ? 'now' : 'none';
-    return `<button class="pl-cell ${cls}${d === S.today ? ' today' : ''}" data-do="goto" data-day="${d}" title="${fmt(d)}: ${all} done" aria-label="Day ${i + 1}, ${fmt(d)}: ${all} done"><b>${i + 1}</b><small>${short(d)}</small></button>`;
+    const d = addDays(S.plan.start, i), x = daily.map(t => t.slots.get(d)).filter(Boolean), due = x.reduce((a, t) => a + t.due, 0), did = x.reduce((a, t) => a + t.own + t.extra, 0), extra = x.reduce((a, t) => a + t.extra, 0);
+    const all = S.entries.filter(e => e.day === d && e.status === 'done').length, cls = due && did >= due ? 'full' : d > S.today ? 'next' : all || did ? 'part' : d === S.today ? 'now' : 'none';
+    return `<button class="pl-cell ${cls}${d === S.today ? ' today' : ''}" data-do="goto" data-day="${d}" title="${fmt(d)}: ${all} done${extra ? `, ${extra} covered by extras` : ''}" aria-label="Day ${i + 1}, ${fmt(d)}: ${all} done${extra ? `, ${extra} covered by extras` : ''}"><b>${i + 1}</b><small>${short(d)}</small></button>`;
   }).join('');
-  return `<h1>100 days</h1><p>Green: every daily goal done. Gold: something done. Red: nothing recorded. Click a day to open it.</p><div class="pl-cells">${cells}</div><h2>Progress by goal</h2>
-    <div class="pl-scroll"><table><thead><tr><th>Goal</th><th>How often</th><th>Done</th><th>Plan total</th><th>Status</th></tr></thead><tbody>${live().map(g => { const p = progress(g, S.plan, doneCount(g), S.today); return `<tr><td>${esc(g.title)}</td><td>${g.target} ${CADENCES[g.cadence]}</td><td>${p.done}</td><td>${p.total}</td><td>${p.done >= p.total ? '<b class="ok">Complete</b>' : p.behind ? `<b class="warn">${p.behind} behind</b>` : 'On track'}</td></tr>`; }).join('')}</tbody></table></div>`;
+  return `<h1>100 days</h1><p>Green: every daily goal done, or covered by extras from other days. Gold: partly done. Red: missed and not made up yet. Click a day to open it.</p><div class="pl-cells">${cells}</div><h2>Progress by goal</h2>
+    <div class="pl-scroll"><table><thead><tr><th>Goal</th><th>How often</th><th>Done</th><th>Plan total</th><th>Status</th></tr></thead><tbody>${live().map(g => { const p = progress(g, S.plan, doneCount(g), S.today), b = stand(g); return `<tr><td>${esc(g.title)}</td><td>${g.target} ${CADENCES[g.cadence]}</td><td>${p.done}</td><td>${p.total}</td><td>${p.done >= p.total ? '<b class="ok">Complete</b>' : b.behind ? `<b class="warn">${b.behind} behind</b>` : b.ahead ? `<b class="ok">${b.ahead} ahead</b>` : 'On track'}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
 /* ---------- Ideas ---------- */
